@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.26
+### Internal runtime
+- Updated Electron to 45.8.2, Vue to 3.5.48, vue-i18n to 11.5.2, and Vuetify to 4.4.1.
+
+### Development tooling
+- Updated Electron Forge to 8.1.2, Vite to 8.4.4, @vitejs/plugin-vue to 6.1.2, and Sass to 1.109.0.
+- Updated Vitest to 5.1.2, Playwright to 1.66.1, vue-tsc to 3.4.3, and @types/node to 26.6.12.
+
 ## 1.1.25
 This desktop release includes the ESPImageServer Maker Tool and device connection fixes documented in the [1.1.24 changelog](https://github.com/thelastoutpostworkshop/ESPConnect/blob/v1.1.24/CHANGELOG.md#1124).
 
