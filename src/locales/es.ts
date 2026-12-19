@@ -16,74 +16,13 @@ const es = {
     console: 'Monitor serie',
     log: 'Registro de sesión',
     about: 'Acerca de',
-    makerTools: 'Herramientas Maker',
   },
   resources: {
     tutorial: 'Tutorial',
     buyCoffee: 'Invítame a un café',
     donatePaypal: 'Donar vía PayPal',
     getHelp: 'Obtener ayuda',
-  },
-  makerTools: {
-    title: 'Herramientas Maker',
-    subtitle:
-      'Utilidades maker de The Last Outpost Workshop para proyectos con ESP32 y sistemas embebidos.',
-    thumbnailAlt: 'Miniatura del tutorial {title}',
-    support: {
-      title: 'Apoya el proyecto',
-      description:
-        'Estas utilidades maker y ESPConnect son de uso gratuito. Si te son útiles en tu banco de trabajo, un café ayuda a sostener el desarrollo continuo.',
-      action: 'Invítame a un café',
-    },
-    actions: {
-      openTool: 'Abrir herramienta',
-      watchTutorial: 'Ver tutorial',
-      watchSpecific: 'Ver tutorial de {title}',
-    },
-    items: {
-      espImageServer: {
-        title: 'ESPImageServer',
-        description:
-          'Una aplicación gratuita para generar imágenes y vídeos con IA en tu PC, sin claves de API, suscripciones ni costes de generación. Crea contenido a partir de indicaciones de texto, anima imágenes y reproduce tus creaciones en muchas pantallas ESP32.',
-        sourceLabel: 'thelastoutpostworkshop/ESPImageServer',
-      },
-      espPinoutExplorer: {
-        title: 'ESP Pinout Explorer',
-        description:
-          'Una referencia interactiva de banco de trabajo para placas de desarrollo, módulos y paquetes de chips ESP. Encuentra pines, funciones, etiquetas de cabeceras y restricciones de cableado documentadas antes de conectar el hardware.',
-        sourceLabel: 'thelastoutpostworkshop/esp-pinout-explorer',
-      },
-      espBoardVault: {
-        title: 'ESP Board Vault',
-        description:
-          'ESP Board Vault es una aplicación de inventario de escritorio gratuita y local primero que ayuda a los makers de ESP32 a escanear, identificar, organizar y rastrear sus placas. Crea registros de placas con detalles de hardware, mapas de particiones, fotos, proyectos, listas de verificación y copias de seguridad. Sin cuenta, sin backend en la nube, sin telemetría: todo permanece en tu computadora.',
-        sourceLabel: 'thelastoutpostworkshop/ESPVault',
-      },
-      partitionBuilder: {
-        title: 'ESP32 Partition Builder',
-        description:
-          'ESP32 Partition Builder ayuda a planificar y crear diseños de particiones personalizados para placas ESP32.',
-        sourceLabel: 'thelastoutpostworkshop/ESP32PartitionBuilder',
-      },
-      videoConversion: {
-        title: 'Video Conversion Studio',
-        description:
-          'Video Conversion Studio convierte activos de video para pantallas embebidas. Usa archivos de video o audio comunes y transfórmalos en salidas que se adapten a tus proyectos de pantallas ESP32.',
-        sourceLabel: 'thelastoutpostworkshop/video_conversion',
-      },
-      gpioViewer: {
-        title: 'GPIOViewer',
-        description:
-          'GPIOViewer ofrece visualización en tiempo real de la actividad de los pines GPIO directamente en el navegador, facilitando la inspección de estados, la confirmación del comportamiento de la placa y la depuración de cableado o actividad de señales.',
-        sourceLabel: 'thelastoutpostworkshop/gpio_viewer',
-      },
-      arduinoMakerWorkshop: {
-        title: 'Arduino Maker Workshop',
-        description:
-          'Arduino Maker Workshop es una extensión de VS Code para el desarrollo maker centrado en Arduino, que ofrece un flujo de trabajo de editor enfocado para proyectos basados en sketches y una iteración orientada a la placa.',
-        sourceLabel: 'Extensión de VS Code Marketplace',
-      },
-    },
+    makerTools: 'Herramientas Maker',
   },
   actions: {
     connect: 'Conectar',

@@ -16,73 +16,13 @@ const zh = {
     console: '串口监视器',
     log: '会话日志',
     about: '关于',
-    makerTools: '创客工具',
   },
   resources: {
     tutorial: '教程',
     buyCoffee: '请我喝杯咖啡',
     donatePaypal: '通过 PayPal 捐款',
     getHelp: '获取帮助',
-  },
-  makerTools: {
-    title: '创客工具',
-    subtitle: 'The Last Outpost Workshop 为 ESP32 和嵌入式项目提供的创客实用工具。',
-    thumbnailAlt: '{title} 教程缩略图',
-    support: {
-      title: '支持项目',
-      description:
-        '这些创客工具和 ESPConnect 都可免费使用。如果它们在你的工作台上帮到了你，一杯咖啡可以支持持续开发。',
-      action: '请我喝杯咖啡',
-    },
-    actions: {
-      openTool: '打开工具',
-      watchTutorial: '观看教程',
-      watchSpecific: '观看 {title} 教程',
-    },
-    items: {
-      espImageServer: {
-        title: 'ESPImageServer',
-        description:
-          '这款免费应用可在你的电脑上本地使用 AI 生成图像和视频，无需 API 密钥或订阅，也不收取生成费用。你可以通过文字提示创作，让静态图像动起来，并在多种 ESP32 显示屏上播放作品。',
-        sourceLabel: 'thelastoutpostworkshop/ESPImageServer',
-      },
-      espPinoutExplorer: {
-        title: 'ESP Pinout Explorer',
-        description:
-          '\u9762\u5411 ESP \u5f00\u53d1\u677f\u3001\u6a21\u5757\u548c\u82af\u7247\u5c01\u88c5\u7684\u4ea4\u4e92\u5f0f\u5de5\u4f5c\u53f0\u53c2\u8003\u5de5\u5177\u3002\u5728\u8fde\u63a5\u786c\u4ef6\u524d\uff0c\u67e5\u627e\u5f15\u811a\u3001\u529f\u80fd\u3001\u6392\u9488\u6807\u7b7e\u548c\u5df2\u8bb0\u5f55\u7684\u63a5\u7ebf\u9650\u5236\u3002',
-        sourceLabel: 'thelastoutpostworkshop/esp-pinout-explorer',
-      },
-      espBoardVault: {
-        title: 'ESP Board Vault',
-        description:
-          'ESP Board Vault 是一款免费的本地优先桌面库存应用，可帮助 ESP32 创客扫描、识别、整理并跟踪他们的开发板。你可以创建包含硬件详情、分区图、照片、项目、清单和备份的开发板记录。无需账号、没有云端后端、没有遥测 - 一切都保留在你的电脑上。',
-        sourceLabel: 'thelastoutpostworkshop/ESPVault',
-      },
-      partitionBuilder: {
-        title: 'ESP32 Partition Builder',
-        description:
-          'ESP32 Partition Builder 可帮助为 ESP32 开发板规划并创建自定义分区布局。',
-        sourceLabel: 'thelastoutpostworkshop/ESP32PartitionBuilder',
-      },
-      videoConversion: {
-        title: 'Video Conversion Studio',
-        description:
-          'Video Conversion Studio 可为嵌入式显示屏转换视频素材。你可以使用普通视频或音频文件，并将其转换为适合 ESP32 显示项目的输出。',
-        sourceLabel: 'thelastoutpostworkshop/video_conversion',
-      },
-      gpioViewer: {
-        title: 'GPIOViewer',
-        description:
-          'GPIOViewer 可直接在网页浏览器中实时显示 GPIO 引脚活动，便于检查引脚状态、确认开发板行为，并排查接线或信号活动问题。',
-        sourceLabel: 'thelastoutpostworkshop/gpio_viewer',
-      },
-      arduinoMakerWorkshop: {
-        title: 'Arduino Maker Workshop',
-        description:
-          'Arduino Maker Workshop 是面向 Arduino 创客开发的 VS Code 扩展，为基于 sketch 的项目和围绕开发板的迭代提供更专注的编辑器工作流。',
-        sourceLabel: 'VS Code Marketplace 扩展',
-      },
-    },
+    makerTools: '创客工具',
   },
   actions: {
     connect: '连接',

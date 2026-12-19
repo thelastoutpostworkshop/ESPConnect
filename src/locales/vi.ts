@@ -16,73 +16,13 @@ const vi = {
     console: 'Trình giám sát serial',
     log: 'Nhật ký phiên',
     about: 'Giới thiệu',
-    makerTools: 'Maker Tools',
   },
   resources: {
     tutorial: 'Hướng dẫn',
     buyCoffee: 'Mua cho tôi một ly cà phê',
     donatePaypal: 'Ủng hộ qua PayPal',
     getHelp: 'Nhận trợ giúp',
-  },
-  makerTools: {
-    title: 'Maker Tools',
-    subtitle: 'Các tiện ích Maker từ The Last Outpost Workshop cho ESP32 và các dự án nhúng.',
-    thumbnailAlt: 'Ảnh thu nhỏ của hướng dẫn {title}',
-    support: {
-      title: 'Hỗ trợ dự án',
-      description:
-        'Những tiện ích Maker này và ESPConnect đều miễn phí để sử dụng. Nếu chúng giúp ích cho bạn ở bàn làm việc, một ly cà phê sẽ hỗ trợ quá trình phát triển tiếp tục.',
-      action: 'Mua cho tôi một ly cà phê',
-    },
-    actions: {
-      openTool: 'Mở công cụ',
-      watchTutorial: 'Xem hướng dẫn',
-      watchSpecific: 'Xem hướng dẫn {title}',
-    },
-    items: {
-      espImageServer: {
-        title: 'ESPImageServer',
-        description:
-          'Ứng dụng miễn phí cho phép bạn dùng AI để tạo hình ảnh và video ngay trên máy tính, không cần khóa API, mua gói đăng ký hay trả phí cho mỗi lần tạo. Tạo nội dung từ mô tả bằng văn bản, biến ảnh tĩnh thành ảnh động và phát tác phẩm trên nhiều loại màn hình ESP32.',
-        sourceLabel: 'thelastoutpostworkshop/ESPImageServer',
-      },
-      espPinoutExplorer: {
-        title: 'ESP Pinout Explorer',
-        description:
-          'Một tài liệu tham khảo tương tác ở bàn làm việc cho các bo mạch phát triển, mô-đun và chip packages. Tìm chân, chức năng, header labels và các ràng buộc về dây dẫn đã được ghi nhận trước khi kết nối phần cứng.',
-        sourceLabel: 'thelastoutpostworkshop/esp-pinout-explorer',
-      },
-      espBoardVault: {
-        title: 'ESP Board Vault',
-        description:
-          'ESP Board Vault là ứng dụng quản lý bo mạch miễn phí trên máy tính, ưu tiên lưu trữ cục bộ, giúp người dùng ESP32 quét, nhận diện, sắp xếp và theo dõi các bo mạch của mình. Tạo hồ sơ bo mạch với thông tin phần cứng, sơ đồ phân vùng, ảnh, dự án, danh sách kiểm tra và bản sao lưu. Không cần tài khoản, không có máy chủ đám mây, không thu thập dữ liệu sử dụng - mọi thứ đều được lưu trên máy tính của bạn.',
-        sourceLabel: 'thelastoutpostworkshop/ESPVault',
-      },
-      partitionBuilder: {
-        title: 'ESP32 Partition Builder',
-        description:
-          'ESP32 Partition Builder giúp lên kế hoạch và tạo bố cục phân vùng tùy chỉnh cho các bo mạch ESP32.',
-        sourceLabel: 'thelastoutpostworkshop/ESP32PartitionBuilder',
-      },
-      videoConversion: {
-        title: 'Video Conversion Studio',
-        description:
-          'Video Conversion Studio chuyển đổi video assets cho màn hình nhúng. Sử dụng tệp video hoặc âm thanh thông thường và biến chúng thành đầu ra phù hợp với các dự án hiển thị ESP32.',
-        sourceLabel: 'thelastoutpostworkshop/video_conversion',
-      },
-      gpioViewer: {
-        title: 'GPIOViewer',
-        description:
-          'GPIOViewer cung cấp trực quan hóa thời gian thực về hoạt động chân GPIO trực tiếp trong trình duyệt web, giúp dễ dàng kiểm tra trạng thái chân, xác nhận hành vi bo mạch và khắc phục lỗi dây dẫn hoặc hoạt động tín hiệu.',
-        sourceLabel: 'thelastoutpostworkshop/gpio_viewer',
-      },
-      arduinoMakerWorkshop: {
-        title: 'Arduino Maker Workshop',
-        description:
-          'Arduino Maker Workshop là một tiện ích mở rộng của VS Code dành cho phát triển maker theo hướng Arduino, mang đến luồng làm việc tập trung trong trình soạn thảo cho các dự án dựa trên sketch và lặp lại theo hướng bo mạch.',
-        sourceLabel: 'Tiện ích mở rộng VS Code Marketplace',
-      },
-    },
+    makerTools: 'Maker Tools',
   },
   actions: {
     connect: 'Kết nối',

@@ -24,10 +24,6 @@
           target="_blank" rel="noopener" class="app-drawer__list-item" rounded="lg">
           <v-list-item-title>{{ link.title }}</v-list-item-title>
         </v-list-item>
-        <v-list-item value="makerTools" prepend-icon="mdi-tools" :active="activeTab === 'makerTools'"
-          class="app-drawer__list-item" rounded="lg" @click="activeTab = 'makerTools'">
-          <v-list-item-title>{{ t('navigation.makerTools') }}</v-list-item-title>
-        </v-list-item>
       </v-list>
     </v-navigation-drawer>
     <v-app-bar app :elevation="8">
@@ -242,10 +238,6 @@
 
             <v-window-item value="about">
               <AboutTab />
-            </v-window-item>
-
-            <v-window-item value="makerTools">
-              <MakerToolsTab />
             </v-window-item>
           </v-window>
         </v-card>
@@ -715,7 +707,6 @@ import FilesystemManagerTab from './components/FilesystemManagerTab.vue';
 import LittlefsManagerTab from './components/LittlefsManagerTab.vue';
 import NvsInspectorTab from './components/NvsInspectorTab.vue';
 import AboutTab from './components/AboutTab.vue';
-import MakerToolsTab from './components/MakerToolsTab.vue';
 import PartitionsTab from './components/PartitionsTab.vue';
 import SessionLogTab from './components/SessionLogTab.vue';
 import SerialMonitorTab from './components/SerialMonitorTab.vue';
@@ -4413,6 +4404,11 @@ const resourceLinks = computed(() => [
     title: t('resources.getHelp'),
     href: 'https://github.com/thelastoutpostworkshop/ESPConnect',
     icon: 'mdi-lifebuoy',
+  },
+  {
+    title: t('resources.makerTools'),
+    href: 'https://thelastoutpostworkshop.github.io/makertools/',
+    icon: 'mdi-tools',
   },
 ]);
 const flashSizeBytes = ref<number | null>(null);

@@ -16,73 +16,13 @@ const en = {
     console: 'Serial Monitor',
     log: 'Session Log',
     about: 'About',
-    makerTools: 'Maker Tools',
   },
   resources: {
     tutorial: 'Tutorial',
     buyCoffee: 'Buy Me a Coffee',
     donatePaypal: 'Donate via PayPal',
     getHelp: 'Get Help',
-  },
-  makerTools: {
-    title: 'Maker Tools',
-    subtitle: 'Maker utilities from The Last Outpost Workshop for ESP32 and embedded projects.',
-    thumbnailAlt: '{title} tutorial thumbnail',
-    support: {
-      title: 'Support the project',
-      description:
-        'These maker utilities and ESPConnect are free to use. If they help at your bench, a coffee supports ongoing development.',
-      action: 'Buy Me a Coffee',
-    },
-    actions: {
-      openTool: 'Open tool',
-      watchTutorial: 'Watch tutorial',
-      watchSpecific: 'Watch {title} tutorial',
-    },
-    items: {
-      espImageServer: {
-        title: 'ESPImageServer',
-        description:
-          'A free app to generate AI images and videos locally on your PC—no API keys, subscriptions, or generation fees. Create from text prompts, animate images, and play your creations on many ESP32 displays.',
-        sourceLabel: 'thelastoutpostworkshop/ESPImageServer',
-      },
-      espPinoutExplorer: {
-        title: 'ESP Pinout Explorer',
-        description:
-          'An interactive bench-side reference for ESP development boards, modules, and chip packages. Find pins, functions, header labels, and documented wiring constraints before connecting hardware.',
-        sourceLabel: 'thelastoutpostworkshop/esp-pinout-explorer',
-      },
-      espBoardVault: {
-        title: 'ESP Board Vault',
-        description:
-          'ESP Board Vault is a free local-first desktop inventory app that helps ESP32 makers scan, identify, organize, and track their boards. Create board records with hardware details, partition maps, photos, projects, checklists, and backups. No account, no cloud backend, no telemetry - everything stays on your computer.',
-        sourceLabel: 'thelastoutpostworkshop/ESPVault',
-      },
-      partitionBuilder: {
-        title: 'ESP32 Partition Builder',
-        description:
-          'ESP32 Partition Builder helps plan and create custom partition layouts for ESP32 boards.',
-        sourceLabel: 'thelastoutpostworkshop/ESP32PartitionBuilder',
-      },
-      videoConversion: {
-        title: 'Video Conversion Studio',
-        description:
-          'Video Conversion Studio converts video assets for embedded displays. Use regular video or audio files and turn them into output that fits ESP32 display projects.',
-        sourceLabel: 'thelastoutpostworkshop/video_conversion',
-      },
-      gpioViewer: {
-        title: 'GPIOViewer',
-        description:
-          'GPIOViewer offers real-time visualization of GPIO pin activity directly in a web browser, making it easier to inspect pin states, confirm board behavior, and troubleshoot wiring or signal activity.',
-        sourceLabel: 'thelastoutpostworkshop/gpio_viewer',
-      },
-      arduinoMakerWorkshop: {
-        title: 'Arduino Maker Workshop',
-        description:
-          'Arduino Maker Workshop is a VS Code extension for Arduino-centered maker development, giving makers a focused editor workflow for sketch-driven projects and board-oriented iteration.',
-        sourceLabel: 'VS Code Marketplace extension',
-      },
-    },
+    makerTools: 'Maker Tools',
   },
   actions: {
     connect: 'Connect',

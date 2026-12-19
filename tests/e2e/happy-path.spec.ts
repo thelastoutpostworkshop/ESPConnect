@@ -96,6 +96,18 @@ test('Navigation unlock', async ({ page }) => {
   await expect(page.locator('.partition-map')).toBeVisible();
 });
 
+test('Maker Tools opens in a new tab and keeps the device view active', async ({ page, context }) => {
+  await connectHappyPath(page);
+  const url = 'https://thelastoutpostworkshop.github.io/makertools/';
+  await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '' }));
+
+  const newTab = context.waitForEvent('page');
+  await page.getByRole('link', { name: 'Maker Tools', exact: true }).click();
+  await expect(await newTab).toHaveURL(url);
+  await expect(page.getByTestId('device-summary')).toBeVisible();
+  await expect(page.getByTestId('connection-status')).toContainText('Connected');
+});
+
 test('Security facts render', async ({ page }) => {
   await connectHappyPath(page);
 

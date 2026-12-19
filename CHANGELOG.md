@@ -1,6 +1,9 @@
 # Changelog
 
 ## 1.1.26
+### Improvement
+- Selecting [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) under Resources now opens the website in a new tab or window, keeping your current ESPConnect view active.
+
 ### Internal runtime
 - Updated Electron to 45.8.2, Vue to 3.5.48, vue-i18n to 11.5.2, and Vuetify to 4.4.1.
 
