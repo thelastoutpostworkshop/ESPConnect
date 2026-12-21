@@ -10,6 +10,7 @@ export const FACT_ICONS: Record<string, string> = {
   'Flash Device': 'mdi-chip',
   'Package Form Factor': 'mdi-package-variant-closed',
   'USB Bridge': 'mdi-usb-port',
+  'Interface': 'mdi-usb-port',
   'Connection Baud': 'mdi-speedometer',
   'eFuse Block Version': 'mdi-shield-key',
   'PWM/LEDC': 'mdi-waveform',
@@ -23,6 +24,7 @@ export const PRIMARY_FACTS = [
   'Embedded PSRAM',
   'Flash Device',
   'USB Bridge',
+  'Interface',
   'Connection Baud',
   'Embedded Flash',
 ];
@@ -92,6 +94,7 @@ export const FACT_GROUP_CONFIG: FactGroupConfig[] = [
     icon: 'mdi-usb-port',
     labels: [
       { label: 'USB Bridge', key: 'usbBridge' },
+      { label: 'Interface', key: 'connectionInterface' },
       { label: 'Connection Baud', key: 'connectionBaud' },
     ],
   },

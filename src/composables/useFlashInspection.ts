@@ -50,7 +50,7 @@ export function useFlashInspection(
   blocked: Readonly<Ref<boolean>>,
   maintenanceBusy: Ref<boolean>,
   capacity: Readonly<Ref<number | null>>,
-  baud: Readonly<Ref<number>>,
+  baud: Readonly<Ref<number | null>>,
   save: (name: string, data: Uint8Array) => void,
   onFailure: () => Promise<void>,
 ) {
@@ -102,7 +102,7 @@ export function useFlashInspection(
     maintenanceBusy.value = true;
     computingMd5.value = checksum;
     downloadCancelRequested.value = false;
-    const rate = baud.value.toLocaleString();
+    const rate = baud.value?.toLocaleString();
     const total = files.reduce((sum, file) => sum + file.length, 0);
     downloadProgress.label = checksum
       ? t('flashFirmware.inspection.calculating', { size: total.toLocaleString() })
@@ -131,7 +131,7 @@ export function useFlashInspection(
             : files[rangeIndex].label;
           downloadProgress.indeterminate = false;
           downloadProgress.value = Math.min(100, Math.floor(bytesRead * 100 / totalBytes));
-          downloadProgress.label = t('flashFirmware.inspection.progress', {
+          downloadProgress.label = t(rate ? 'flashFirmware.inspection.progress' : 'dialogs.usbReadProgress', {
             target, baud: rate, read: bytesRead.toLocaleString(), total: totalBytes.toLocaleString(),
           });
         },

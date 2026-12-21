@@ -29,6 +29,7 @@ const tr = {
     disconnect: 'Bağlantıyı Kes',
   },
   forms: {
+    uartBaudRate: 'UART baud hızı',
     baudRate: 'Baud hızı',
   },
   tooltips: {
@@ -90,6 +91,8 @@ const tr = {
     },
   },
   dialogs: {
+    usbReading: '{target} USB Serial/JTAG üzerinden okunuyor...',
+    usbReadProgress: '{target} USB Serial/JTAG üzerinden okunuyor - {total} baytın {read} baytı okundu',
     connecting: 'Bağlanıyor',
     littlefsBackup: 'LittleFS Yedeği',
     littlefsLoading: 'LittleFS Yükleniyor',
@@ -153,6 +156,7 @@ const tr = {
         documentation: 'Belgeler',
       },
       labels: {
+        connectionInterface: 'Arabirim',
         chipVariant: 'Çip Varyantı',
         packageFormFactor: 'Paket Form Faktörü',
         revision: 'Revizyon',

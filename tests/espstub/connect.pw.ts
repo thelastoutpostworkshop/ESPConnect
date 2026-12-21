@@ -396,7 +396,10 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
         // Pause before the first byte and again after one complete 4 KiB block.
         const filesystemPause = scenario.endsWith('-pause') && window.trial.opens === 2 &&
           (address === 0x320000 || address === 0x321000);
-        const flashPause = scenario === 'flash-pause-uart' && window.trial.opens === 2 && address === 0xdc00;
+        const flashPause = window.trial.opens === 2 && (
+          (scenario === 'flash-pause-uart' && address === 0xdc00) ||
+          (scenario === 'flash-blank' && window.trial.reads.length === 2)
+        );
         if (flashPause || baudPause || filesystemPause || (scenario === 'nvs-pause' && address === 0x312000) ||
           (scenario === 'lfs-v21' && window.trial.opens === 3 && address === 0x320000) ||
           (scenario === 'lfs-cancel-refresh' && window.trial.opens === 3 && address === 0x328000)) {
@@ -505,9 +508,19 @@ for (const transport of ['usb', 'uart'] as const) {
     const summary = page.getByTestId('device-summary');
     await expect(summary).toContainText('ESP32-S3');
     const baud = page.getByTestId('baud-select');
-    await expect(baud).toContainText(transport === 'usb' ? '115200' : '921600');
-    if (transport === 'usb') await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
-    else await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
+    const connection = summary.locator('.detail-card__item').filter({
+      has: page.getByText(transport === 'usb' ? 'Interface' : 'Connection Baud', { exact: true }),
+    });
+    await expect(connection.locator('.detail-card__item-value'))
+      .toHaveText(transport === 'usb' ? 'USB Serial/JTAG' : '921,600 bps');
+    await expect(baud).toContainText(transport === 'usb' ? '1500000' : '921600');
+    if (transport === 'usb') {
+      await expect(summary).not.toContainText('Connection Baud');
+      await expect(baud).toContainText('UART baud rate');
+      await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
+    } else {
+      await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
+    }
     await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
     await expect(summary).toContainText('Secure Boot');
     await expect(summary).toContainText(/0x164068/i);
@@ -534,6 +547,7 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(page.getByTestId('device-summary')).toHaveCount(0);
     expect(await page.evaluate(() => window.trial.closes)).toBe(1);
     await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
+    await expect(baud).not.toContainText('UART baud rate');
     await expect(baud).toContainText(transport === 'usb' ? '1500000' : '921600');
   });
 
@@ -837,7 +851,12 @@ test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up 
     await length.fill(String(tail.length));
   }
   expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+  await expect(page.getByTestId('baud-select')).toContainText('921600');
   await region.click();
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  await expect(page.getByRole('dialog').locator('.progress-dialog__label'))
+    .toHaveText('Reading 0x1F0DB via USB Serial/JTAG - 3,072 of 3,877 bytes');
+  await resumeRead(page);
   await expect.poll(() => files.length).toBe(1);
   await checkBinary(files[0], 'manual_flash_region_0x1F0DB_0xF25.bin', tail);
   await compute.click();
@@ -1270,7 +1289,7 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-pause'], ['FATFS', 'fat-pause'],
     const label = dialog.locator('.progress-dialog__label');
     const bar = dialog.getByRole('progressbar');
     const target = { LittleFS: 'LittleFS', FATFS: 'fat12', SPIFFS: 'littlefs' }[fs];
-    const reading = `Reading ${target} @ 115,200 bps`;
+    const reading = `Reading ${target} via USB Serial/JTAG`;
     await expect(dialog.locator('.v-card-title')).toContainText(fs === 'LittleFS' ? 'Loading LittleFS' : `Reading ${fs}...`);
     await expect(label).toHaveText(`${reading}...`);
     await expect(bar).not.toHaveAttribute('aria-valuenow');

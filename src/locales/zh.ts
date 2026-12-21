@@ -29,6 +29,7 @@ const zh = {
     disconnect: '断开连接',
   },
   forms: {
+    uartBaudRate: 'UART 波特率',
     baudRate: '波特率',
   },
   tooltips: {
@@ -90,6 +91,8 @@ const zh = {
     chipId: 'Chip ID: {chipId}',
   },
   dialogs: {
+    usbReading: '正在通过 USB Serial/JTAG 读取 {target}...',
+    usbReadProgress: '正在通过 USB Serial/JTAG 读取 {target} - 已读取 {read} 字节，共 {total} 字节',
     connecting: '连接中',
     littlefsBackup: 'LittleFS 备份',
     littlefsLoading: '正在读取 LittleFS',
@@ -153,6 +156,7 @@ const zh = {
         documentation: '文档',
       },
       labels: {
+        connectionInterface: '接口',
         chipVariant: '芯片变种',
         packageFormFactor: '封装形式',
         revision: '修订号',

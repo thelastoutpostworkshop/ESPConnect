@@ -109,7 +109,7 @@ export function useFilesystemInspection(
     return bytes;
   }
 
-  async function read(baud: number, partitionLabel?: string) {
+  async function read(baud: number | null, partitionLabel?: string) {
     const device = reader.value;
     const offset = state.selectedId;
     if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset, expectedFormat)) return;
@@ -121,15 +121,16 @@ export function useFilesystemInspection(
     state.loading = true;
     dialog.visible = true;
     dialog.value = 0;
-    const target = { name: partitionLabel || expected, baud: baud.toLocaleString() };
-    dialog.label = t('filesystem.inspection.reading', target);
+    const name = partitionLabel || expected;
+    const target = baud === null ? { target: name } : { name, baud: baud.toLocaleString() };
+    dialog.label = t(baud === null ? 'dialogs.usbReading' : 'filesystem.inspection.reading', target);
     try {
       const result = await device.readFilesystem({
         expectedFormat,
         offset, signal,
         onProgress(bytesRead, totalBytes) {
           if (!current() || signal.aborted) return;
-          dialog.label = t('filesystem.inspection.progress', {
+          dialog.label = t(baud === null ? 'dialogs.usbReadProgress' : 'filesystem.inspection.progress', {
             ...target, read: bytesRead.toLocaleString(), total: totalBytes.toLocaleString(),
           });
           dialog.value = totalBytes ? Math.min(100, Math.floor((bytesRead / totalBytes) * 100)) : 0;

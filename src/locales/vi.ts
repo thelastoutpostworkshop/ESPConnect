@@ -29,6 +29,7 @@ const vi = {
     disconnect: 'Ngắt kết nối',
   },
   forms: {
+    uartBaudRate: 'Tốc độ baud UART',
     baudRate: 'Tốc độ Baud',
   },
   tooltips: {
@@ -90,6 +91,8 @@ const vi = {
     },
   },
   dialogs: {
+    usbReading: 'Đang đọc {target} qua USB Serial/JTAG...',
+    usbReadProgress: 'Đang đọc {target} qua USB Serial/JTAG - {read} trên {total} byte',
     connecting: 'Đang kết nối',
     littlefsBackup: 'Sao lưu LittleFS',
     littlefsLoading: 'Đang tải LittleFS',
@@ -153,6 +156,7 @@ const vi = {
         documentation: 'Tài liệu',
       },
       labels: {
+        connectionInterface: 'Giao diện',
         chipVariant: 'Biến thể Chip',
         packageFormFactor: 'Hình thức Gói',
         revision: 'Phiên bản',

@@ -29,6 +29,7 @@ const de = {
     disconnect: 'Trennen',
   },
   forms: {
+    uartBaudRate: 'UART-Baudrate',
     baudRate: 'Baudrate',
   },
   tooltips: {
@@ -90,6 +91,8 @@ const de = {
     },
   },
   dialogs: {
+    usbReading: '{target} wird über USB Serial/JTAG gelesen...',
+    usbReadProgress: '{target} wird über USB Serial/JTAG gelesen - {read} von {total} Bytes',
     connecting: 'Verbinde',
     littlefsBackup: 'LittleFS-Backup',
     littlefsLoading: 'LittleFS wird geladen',
@@ -153,6 +156,7 @@ const de = {
         documentation: 'Dokumentation',
       },
       labels: {
+        connectionInterface: 'Schnittstelle',
         chipVariant: 'Chip-Variante',
         packageFormFactor: 'Bauform',
         revision: 'Revision',

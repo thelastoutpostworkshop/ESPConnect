@@ -29,6 +29,7 @@ const fr = {
     disconnect: 'Déconnecter',
   },
   forms: {
+    uartBaudRate: 'Débit UART',
     baudRate: 'Cadence',
   },
   tooltips: {
@@ -90,6 +91,8 @@ const fr = {
     },
   },
   dialogs: {
+    usbReading: 'Lecture de {target} via USB Serial/JTAG...',
+    usbReadProgress: 'Lecture de {target} via USB Serial/JTAG - {read} sur {total} octets',
     connecting: 'Connexion en cours',
     littlefsBackup: 'Sauvegarde du LittleFS',
     littlefsLoading: 'Chargement de LittleFS',
@@ -153,6 +156,7 @@ const fr = {
         documentation: 'Documentation',
       },
       labels: {
+        connectionInterface: 'Interface',
         chipVariant: 'Variante du processeur',
         packageFormFactor: 'Format du composant',
         revision: 'Révision',

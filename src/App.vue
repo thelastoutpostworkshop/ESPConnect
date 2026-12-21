@@ -38,7 +38,7 @@
           <v-icon start>mdi-close-circle</v-icon>
           {{ t('actions.disconnect') }}
         </v-btn>
-        <v-select v-model="selectedBaud" :items="baudrateOptions" :label="t('forms.baudRate')" density="compact"
+        <v-select v-model="selectedBaud" :items="baudrateOptions" :label="trialNativeUsb ? t('forms.uartBaudRate') : t('forms.baudRate')" density="compact"
           variant="outlined" hide-details class="status-select" data-testid="baud-select"
           :disabled="trialNativeUsb || inspectionBusy || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
         <v-menu offset-y>
@@ -126,7 +126,7 @@
                 :error="spiffsInspectionError || spiffsState.error" :load-cancelled="spiffsState.loadCancelled"
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="id => selectInspectedSpiffs(normalizePartitionId(id))"
-                @refresh="readInspectedSpiffs(selectedBaud, spiffsSelectedPartition?.label)"
+                @refresh="readInspectedSpiffs(inspectionBaud, spiffsSelectedPartition?.label)"
                 @navigate="navigateInspectedSpiffs" @navigate-up="navigateInspectedSpiffsUp"
                 @download-file="handleSpiffsDownloadFile" @view-file="handleSpiffsView" />
               <FilesystemManagerTab v-else-if="connected && !readOnlyTrial" :partitions="spiffsPartitions"
@@ -1273,7 +1273,7 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
 // Reload the active LittleFS partition.
 async function handleRefreshLittlefs() {
   if (readOnlyTrial) {
-    await readInspectedLittlefs(selectedBaud.value);
+    await readInspectedLittlefs(inspectionBaud.value);
     return;
   }
   const partition = littlefsSelectedPartition.value;
@@ -2094,7 +2094,7 @@ function handleSelectFatfsPartition(partitionId: string | number | null) {
 // Reload the active FATFS partition.
 async function handleRefreshFatfs() {
   if (readOnlyTrial) {
-    await readInspectedFatfs(selectedBaud.value, fatfsSelectedPartition.value?.label);
+    await readInspectedFatfs(inspectionBaud.value, fatfsSelectedPartition.value?.label);
     return;
   }
   const partition = fatfsSelectedPartition.value;
@@ -4147,11 +4147,9 @@ const flashCancelRequested = ref(false);
 const ERASE_CANCEL_MESSAGE = 'Flash erase cancelled by user';
 let eraseFillBlock: number[] | null = null;
 const trialNativeUsb = ref(false);
-const preferredBaud = ref<BaudRate>(DEFAULT_FLASH_BAUD);
-const selectedBaud = computed<BaudRate>({
-  get: () => trialNativeUsb.value ? DEFAULT_ROM_BAUD : preferredBaud.value,
-  set: value => { preferredBaud.value = value; },
-});
+// Native USB has no UART line rate. Keep the toolbar preference independent of the port setting.
+const selectedBaud = ref<BaudRate>(DEFAULT_FLASH_BAUD);
+const inspectionBaud = computed(() => trialNativeUsb.value ? null : selectedBaud.value);
 const baudrateOptions = deviceBackend.kind === 'espstub' ? deviceBackend.uartBaudRates : SUPPORTED_BAUDRATES;
 const flashOffset = ref('0x0');
 const partitionTableOffset = ref(0x8000);
@@ -4553,7 +4551,7 @@ const {
   md5Result, md5Status, md5StatusType, flashReadStatus, flashReadStatusType,
   downloadProgress, downloadCancelRequested, computingMd5, inspectFlash, stopInspection,
 } = useFlashInspection(
-  inspectionReader, inspectionBusy, maintenanceBusy, flashSizeBytes, selectedBaud, saveBinaryFile,
+  inspectionReader, inspectionBusy, maintenanceBusy, flashSizeBytes, inspectionBaud, saveBinaryFile,
   async () => {
     appendLog('Flash inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
     await disconnect();
@@ -4693,7 +4691,7 @@ async function setConnectionBaud(targetBaud: string | number, options: SetBaudOp
 }
 
 watch(selectedBaud, async (value, oldValue) => {
-  if (suspendBaudWatcher) {
+  if (suspendBaudWatcher || trialNativeUsb.value) {
     return;
   }
   if (value === oldValue) {
@@ -6270,7 +6268,7 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     const result = await deviceBackend.inspect(port, controller.signal, appendLog, () => selectedBaud.value);
     controller.signal.throwIfAborted();
     trialNativeUsb.value = result.transport === 'usb';
-    currentBaud.value = selectedBaud.value;
+    currentBaud.value = inspectionBaud.value ?? DEFAULT_ROM_BAUD;
     return { client: null, ...result };
   }
 
@@ -6647,7 +6645,11 @@ async function connect() {
       pushFact('USB Bridge', usbBridge);
     }
 
-    pushFact('Connection Baud', `${currentBaud.value.toLocaleString()} bps`);
+    if (trialNativeUsb.value) {
+      pushFact('Interface', 'USB Serial/JTAG');
+    } else {
+      pushFact('Connection Baud', `${currentBaud.value.toLocaleString()} bps`);
+    }
 
     const featuresDisplay = featureList.filter(Boolean).map(humanizeFeature);
     // const orderedFacts = sortFacts(facts);

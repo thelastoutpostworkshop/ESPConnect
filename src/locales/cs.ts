@@ -29,6 +29,7 @@ const cs = {
     disconnect: 'Odpojit',
   },
   forms: {
+    uartBaudRate: 'Rychlost UART',
     baudRate: 'Baudrate',
   },
   tooltips: {
@@ -90,6 +91,8 @@ const cs = {
     },
   },
   dialogs: {
+    usbReading: 'Čtení {target} přes USB Serial/JTAG...',
+    usbReadProgress: 'Čtení {target} přes USB Serial/JTAG - {read} z {total} bajtů',
     connecting: 'Připojování',
     littlefsBackup: 'Záloha LittleFS',
     littlefsLoading: 'Načítání LittleFS',
@@ -153,6 +156,7 @@ const cs = {
         documentation: 'Dokumentace',
       },
       labels: {
+        connectionInterface: 'Rozhraní',
         chipVariant: 'Varianta čipu',
         packageFormFactor: 'Typ pouzdra čipu',
         revision: 'Revize',
