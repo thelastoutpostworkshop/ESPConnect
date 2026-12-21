@@ -91,6 +91,7 @@ export function useFilesystemInspection(
   function cancel() {
     if (!active) return;
     stopping.value = true;
+    dialog.label = t('filesystem.inspection.stopping', { fs: expected });
     active.abort();
   }
 
@@ -108,7 +109,7 @@ export function useFilesystemInspection(
     return bytes;
   }
 
-  async function read() {
+  async function read(baud: number, partitionLabel?: string) {
     const device = reader.value;
     const offset = state.selectedId;
     if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset, expectedFormat)) return;
@@ -120,15 +121,18 @@ export function useFilesystemInspection(
     state.loading = true;
     dialog.visible = true;
     dialog.value = 0;
-    dialog.label = t('dialogs.connectingToDevice');
+    const target = { name: partitionLabel || expected, baud: baud.toLocaleString() };
+    dialog.label = t('filesystem.inspection.reading', target);
     try {
       const result = await device.readFilesystem({
         expectedFormat,
         offset, signal,
         onProgress(bytesRead, totalBytes) {
           if (!current() || signal.aborted) return;
-          dialog.label = t('filesystem.inspection.progress', { size: formatBytes(bytesRead) });
-          if (totalBytes) dialog.value = 100 * bytesRead / totalBytes;
+          dialog.label = t('filesystem.inspection.progress', {
+            ...target, read: bytesRead.toLocaleString(), total: totalBytes.toLocaleString(),
+          });
+          dialog.value = totalBytes ? Math.min(100, Math.floor((bytesRead / totalBytes) * 100)) : 0;
         },
       });
       if (!current()) return;

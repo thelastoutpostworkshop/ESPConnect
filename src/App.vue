@@ -125,7 +125,8 @@
                 :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
                 :error="spiffsInspectionError || spiffsState.error" :load-cancelled="spiffsState.loadCancelled"
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
-                @select-partition="id => selectInspectedSpiffs(normalizePartitionId(id))" @refresh="readInspectedSpiffs()"
+                @select-partition="id => selectInspectedSpiffs(normalizePartitionId(id))"
+                @refresh="readInspectedSpiffs(selectedBaud, spiffsSelectedPartition?.label)"
                 @navigate="navigateInspectedSpiffs" @navigate-up="navigateInspectedSpiffsUp"
                 @download-file="handleSpiffsDownloadFile" @view-file="handleSpiffsView" />
               <FilesystemManagerTab v-else-if="connected && !readOnlyTrial" :partitions="spiffsPartitions"
@@ -1268,7 +1269,7 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
 // Reload the active LittleFS partition.
 async function handleRefreshLittlefs() {
   if (readOnlyTrial) {
-    await readInspectedLittlefs();
+    await readInspectedLittlefs(selectedBaud.value);
     return;
   }
   const partition = littlefsSelectedPartition.value;
@@ -2089,7 +2090,7 @@ function handleSelectFatfsPartition(partitionId: string | number | null) {
 // Reload the active FATFS partition.
 async function handleRefreshFatfs() {
   if (readOnlyTrial) {
-    await readInspectedFatfs();
+    await readInspectedFatfs(selectedBaud.value, fatfsSelectedPartition.value?.label);
     return;
   }
   const partition = fatfsSelectedPartition.value;

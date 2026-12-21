@@ -38,7 +38,7 @@ In **NVS Inspector**, select a partition and choose **Read NVS**. The trial chec
 
 NVS contents may be sensitive. The host decodes them locally. The trial excludes encrypted partitions and key storage and withholds entries if validation fails. Use synthetic data in screenshots, traces and test fixtures.
 
-In any filesystem tab, select a partition and choose **Read**. ESPStub verifies the device, partition table and format, then finishes reading the entire selected partition in the same session. The TypeScript decoders validate the directory tree and extract all live files into browser memory. The progress bar tracks the full physical size. The board restarts and the port is released after the read.
+In any filesystem tab, select a partition and choose **Read**. ESPStub verifies the device, partition table and format, then finishes reading the entire selected partition in the same session. The TypeScript decoders validate the directory tree and extract all live files into browser memory. The progress dialog shows `LittleFS` or the selected FATFS or SPIFFS partition label, the baud rate and the bytes read out of the full physical partition size. The board restarts and the port is released after the read.
 
 **LittleFS Tools** can open a LittleFS volume even if the label says `spiffs`. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. The Files card shows the partition label separately from the detected disk format, along with block size, block count, the filename limit in bytes, capacity, and allocated and free space. A formatted empty volume still uses two blocks for its root directory. LittleFS includes metadata and file pointers in its allocation, so the free space is an upper bound for a new file.
 

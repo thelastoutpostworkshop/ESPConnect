@@ -347,10 +347,12 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
         // Hold the table on Connect and the selected volume on Read so the test can check both locks.
         const baudPause = scenario === 'lfs-baud-uart' && (
           (window.trial.opens === 1 && address === 0xc000) ||
-          (window.trial.opens === 2 && address === 0x320000)
+          (window.trial.opens === 2 && address === 0x321000)
         );
-        if (baudPause || (scenario === 'nvs-pause' && address === 0x312000) ||
-          (scenario.endsWith('-pause') && window.trial.opens === 2 && address === 0x320000) ||
+        // Pause before the first byte and again after one complete 4 KiB block.
+        const filesystemPause = scenario.endsWith('-pause') && window.trial.opens === 2 &&
+          (address === 0x320000 || address === 0x321000);
+        if (baudPause || filesystemPause || (scenario === 'nvs-pause' && address === 0x312000) ||
           (scenario === 'lfs-v21' && window.trial.opens === 3 && address === 0x320000) ||
           (scenario === 'lfs-cancel-refresh' && window.trial.opens === 3 && address === 0x328000)) {
           window.trial.resume = () => reply(data);
@@ -736,22 +738,29 @@ async function checkDetails(panel: Locator, fs: 'LittleFS' | 'FATFS', values: st
   await expect(usage.locator('.v-progress-linear')).toBeVisible();
 }
 
+async function resumeRead(page: Page) {
+  await page.evaluate(() => {
+    const resume = window.trial.resume!;
+    delete window.trial.resume;
+    resume();
+  });
+}
+
 test('uses the selected UART rate per session and keeps cached files across idle changes', async ({ page }) => {
   const forbidden = await connect(page, 'lfs-baud-uart', 460800);
   const baudField = page.getByTestId('baud-select').locator('.v-field');
   async function resumeWhileLocked() {
     await page.waitForFunction(() => Boolean(window.trial.resume));
     await expect(baudField).toHaveClass(/v-field--disabled/);
-    await page.evaluate(() => {
-      window.trial.resume!();
-      delete window.trial.resume;
-    });
+    await resumeRead(page);
   }
   await resumeWhileLocked();
   const { read, table } = await openFilesystem(page, 'LittleFS');
   await selectBaud(page, 1500000);
   expect(await page.evaluate(() => window.trial.baudRates)).toEqual([460800]);
   await read.click();
+  await expect(page.getByRole('dialog').locator('.progress-dialog__label'))
+    .toHaveText('Reading LittleFS @ 1,500,000 bps - 4,096 of 65,536 bytes');
   await resumeWhileLocked();
   await expect(table).toContainText('hello.txt');
   await checkFilesystemReads(page, 16);
@@ -1028,19 +1037,35 @@ for (const fs of ['LittleFS', 'FATFS'] as const) {
 }
 
 for (const [fs, scenario] of [['LittleFS', 'lfs-pause'], ['FATFS', 'fat-pause'], ['SPIFFS', 'spi-pause']] as const) {
-  test('cancels a pending ' + fs + ' read and retries without competing with Apps', async ({ page }) => {
+  test('shows ' + fs + ' read progress, cancels and retries without competing with Apps', async ({ page }) => {
     await connect(page, scenario);
     const { selector, table, read } = await openFilesystem(page, fs);
     await read.click();
     await page.waitForFunction(() => Boolean(window.trial.resume));
+    const dialog = page.getByRole('dialog');
+    const label = dialog.locator('.progress-dialog__label');
+    const bar = dialog.getByRole('progressbar');
+    const target = { LittleFS: 'LittleFS', FATFS: 'fat12', SPIFFS: 'littlefs' }[fs];
+    const reading = `Reading ${target} @ 115,200 bps`;
+    await expect(dialog.locator('.v-card-title')).toContainText(fs === 'LittleFS' ? 'Loading LittleFS' : `Reading ${fs}...`);
+    await expect(label).toHaveText(`${reading}...`);
+    await expect(bar).not.toHaveAttribute('aria-valuenow');
+    await resumeRead(page);
+    await page.waitForFunction(() => Boolean(window.trial.resume));
+    const total = fs === 'SPIFFS' ? '16,384' : '65,536';
+    await expect(label).toHaveText(`${reading} - 4,096 of ${total} bytes`);
+    await expect(bar).toHaveAttribute('aria-valuenow', fs === 'SPIFFS' ? '25' : '6');
     await expect(read).toBeDisabled();
     await expect(selector.locator('.v-field')).toHaveClass(/v-field--disabled/);
     await expect(page.locator('.app-drawer__list-item').filter({ hasText: 'Apps' }))
       .toHaveClass(/v-list-item--disabled/);
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await page.evaluate(() => window.trial.resume!());
+    const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+    await cancel.click();
+    await expect(label).toHaveText(`Stopping ${fs} load...`);
+    await expect(cancel).toBeDisabled();
+    await resumeRead(page);
     await expect(read).toBeEnabled();
-    expect(await page.evaluate(() => window.trial.reads.at(-1))).toEqual([0x320000, 3072]);
+    expect(await page.evaluate(() => window.trial.reads.at(-1))).toEqual([0x321000, 3072]);
     await read.click();
     await expect(table).toContainText('hello.txt');
     const { requests, opens, closes } = await page.evaluate(() => window.trial);
