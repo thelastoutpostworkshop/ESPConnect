@@ -1,37 +1,45 @@
 import { computed, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import type { FatfsDetails } from '../types/filesystem';
 import type { LittlefsDetails } from '../types/littlefs';
-import type { InspectionReader, LittlefsReadResult } from '../services/deviceBackend';
+import type { InspectionReader, FilesystemReadResult } from '../services/deviceBackend';
 import { SPIFFS_VIEWER_MAX_BYTES } from '../constants/filesystems';
 import { formatBytes } from '../utils/formatBytes';
-import type { useLittlefsManager } from './useFilesystemManagers';
+import type { useFatfsManager, useLittlefsManager } from './useFilesystemManagers';
 
-type Issue = Exclude<LittlefsReadResult, { status: 'ok' }> | { status: 'tooLarge' };
+type Issue = Exclude<FilesystemReadResult, { status: 'ok' }> | { status: 'tooLarge' };
 
 // Keep the directory tree and at most one file per selection. Never construct a
 // writable WASM client or estimate free space from the number of bytes inspected.
-export function useLittlefsInspection(
-  manager: ReturnType<typeof useLittlefsManager>,
+export function useFilesystemInspection(
+  manager: ReturnType<typeof useLittlefsManager | typeof useFatfsManager>,
   reader: Readonly<Ref<InspectionReader | null>>,
   blocked: Readonly<Ref<boolean>>,
-  onConnectionFailure: () => Promise<void>,
+  onConnectionFailure: (expected: string) => Promise<void>,
 ) {
   const { t } = useI18n();
-  const { littlefsState: state, littlefsLoadCancelRequested: stopping, littlefsLoadingDialog: dialog } = manager;
-  const details = ref<LittlefsDetails | null>(null);
+  const littlefs = 'littlefsState' in manager;
+  const expected = littlefs ? 'LittleFS' : 'FATFS';
+  const state = littlefs ? manager.littlefsState : manager.fatfsState;
+  const stopping = littlefs ? manager.littlefsLoadCancelRequested : manager.fatfsLoadCancelRequested;
+  const dialog = littlefs ? manager.littlefsLoadingDialog : manager.fatfsLoadingDialog;
+  const details = ref<LittlefsDetails | FatfsDetails | null>(null);
   const usage = computed(() => {
-    if (!details.value) return undefined;
-    const { blockSize, blockCount, usedBlocks } = details.value;
-    const capacityBytes = blockCount * blockSize;
-    const usedBytes = usedBlocks * blockSize;
+    const info = details.value;
+    if (!info) return undefined;
+    // FAT capacity is its data area. LittleFS allocates metadata within its block pool.
+    const fat = 'fatBits' in info;
+    const unit = fat ? info.sectorSize * info.sectorsPerCluster : info.blockSize;
+    const capacityBytes = (fat ? info.clusterCount : info.blockCount) * unit;
+    const usedBytes = (fat ? info.usedClusters : info.usedBlocks) * unit;
     return { capacityBytes, usedBytes, freeBytes: capacityBytes - usedBytes };
   });
   const issue = ref<Issue | null>(null);
   const error = computed(() => {
     const problem = issue.value;
     if (!problem) return null;
-    if (problem.status === 'otherFormat') return t('filesystem.inspection.otherFormat', { fs: problem.format });
-    return t(`filesystem.inspection.${problem.status}`, { limit: formatBytes(SPIFFS_VIEWER_MAX_BYTES) });
+    if (problem.status === 'otherFormat') return t('filesystem.inspection.otherFormat', { fs: problem.format, expected });
+    return t(`filesystem.inspection.${problem.status}`, { expected, limit: formatBytes(SPIFFS_VIEWER_MAX_BYTES) });
   });
   let active: AbortController | null = null;
   let cached: { path: string; bytes: Uint8Array } | null = null;
@@ -44,6 +52,17 @@ export function useLittlefsInspection(
     state.files = [];
     state.currentPath = '/';
     state.loadCancelled = false;
+  }
+
+  function select(offset: number | null) {
+    if (offset !== state.selectedId) clear();
+    state.selectedId = offset;
+  }
+
+  function navigate(path: string) {
+    if (!state.loading && (path === '/' || state.files.some(f => f.type === 'dir' && f.path === path))) {
+      state.currentPath = path;
+    }
   }
 
   function cancel() {
@@ -80,7 +99,8 @@ export function useLittlefsInspection(
     dialog.value = 0;
     dialog.label = t('dialogs.connectingToDevice');
     try {
-      const result = await device.readLittlefs({
+      const result = await device.readFilesystem({
+        expectedFormat: littlefs ? 'littlefs' : 'fatfs',
         offset, path, signal,
         onProgress(bytesRead) {
           if (current() && !signal.aborted) dialog.label = t('filesystem.inspection.progress', { size: formatBytes(bytesRead) });
@@ -115,7 +135,7 @@ export function useLittlefsInspection(
         state.loadCancelled = path === undefined;
         return;
       }
-      await onConnectionFailure();
+      await onConnectionFailure(expected);
     } finally {
       active = null;
       state.loading = false;
@@ -124,5 +144,5 @@ export function useLittlefsInspection(
     }
   }
 
-  return { read, clear, cancel, error, details, usage };
+  return { read, select, navigate, clear, cancel, error, details, usage };
 }

@@ -79,22 +79,42 @@
             <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.format') }}</dt>
             <dd>
               <v-chip size="small" variant="outlined" color="info">
-                {{ t('filesystem.versionLabel', { version: inspectionDetails.version }) }}
+                {{ inspectionFormat }}
               </v-chip>
             </dd>
           </div>
-          <div>
-            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.blockSize') }}</dt>
-            <dd>{{ byteCount(inspectionDetails.blockSize) }}</dd>
-          </div>
-          <div>
-            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.blockCount') }}</dt>
-            <dd>{{ inspectionDetails.blockCount.toLocaleString(locale) }}</dd>
-          </div>
-          <div>
-            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.nameMax') }}</dt>
-            <dd>{{ byteCount(inspectionDetails.nameMax) }}</dd>
-          </div>
+          <template v-if="'fatBits' in inspectionDetails">
+            <div>
+              <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.wearLevelling') }}</dt>
+              <dd>{{ t(inspectionDetails.wearLevelled ? 'filesystem.inspection.idfV2' : 'filesystem.inspection.none') }}</dd>
+            </div>
+            <div>
+              <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.sectorSize') }}</dt>
+              <dd>{{ byteCount(inspectionDetails.sectorSize) }}</dd>
+            </div>
+            <div>
+              <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.clusterSize') }}</dt>
+              <dd>{{ byteCount(inspectionDetails.sectorSize * inspectionDetails.sectorsPerCluster) }}</dd>
+            </div>
+            <div>
+              <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.clusterCount') }}</dt>
+              <dd>{{ inspectionDetails.clusterCount.toLocaleString(locale) }}</dd>
+            </div>
+          </template>
+          <template v-else>
+            <div>
+              <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.blockSize') }}</dt>
+              <dd>{{ byteCount(inspectionDetails.blockSize) }}</dd>
+            </div>
+            <div>
+              <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.blockCount') }}</dt>
+              <dd>{{ inspectionDetails.blockCount.toLocaleString(locale) }}</dd>
+            </div>
+            <div>
+              <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.nameMax') }}</dt>
+              <dd>{{ byteCount(inspectionDetails.nameMax) }}</dd>
+            </div>
+          </template>
         </dl>
         <div v-if="usage?.capacityBytes" class="filesystem-usage">
           <div class="d-flex justify-space-between align-center">
@@ -114,7 +134,8 @@
           <div class="text-caption text-medium-emphasis d-flex justify-space-between flex-wrap ga-2">
             <span>{{ t('filesystem.usage.free', { free: formatSize(usage.freeBytes) }) }}</span>
             <span v-if="inspectionDetails">
-              {{ t('filesystem.inspection.capacity', { size: byteCount(usage.capacityBytes) }) }}
+              {{ t('fatBits' in inspectionDetails ? 'filesystem.inspection.dataCapacity' : 'filesystem.inspection.capacity',
+                { size: byteCount(usage.capacityBytes) }) }}
             </span>
           </div>
         </div>
@@ -280,6 +301,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DataTableHeader } from 'vuetify';
 import type {
+  FatfsDetails,
   FilePreviewInfo,
   FilePreviewInfoResolver,
   FilePreviewMode,
@@ -304,7 +326,7 @@ const props = withDefaults(
     busy?: boolean;
     saving?: boolean;
     inspectionOnly?: boolean;
-    inspectionDetails?: LittlefsDetails | null;
+    inspectionDetails?: LittlefsDetails | FatfsDetails | null;
     readOnly?: boolean;
     readOnlyReason?: string;
     dirty?: boolean;
@@ -500,7 +522,15 @@ const fileCountLabel = computed(() => {
   return t('filesystem.filterCount.partial', { filtered, total });
 });
 
-watch([() => props.selectedPartitionId, () => props.currentPath, () => props.inspectionDetails?.version], () => {
+const inspectionFormat = computed(() => {
+  const details = props.inspectionDetails;
+  if (!details) return '';
+  return 'fatBits' in details
+    ? t('filesystem.inspection.fatFormat', { bits: details.fatBits })
+    : t('filesystem.versionLabel', { version: details.version });
+});
+
+watch([() => props.selectedPartitionId, () => props.currentPath, inspectionFormat], () => {
   if (!props.inspectionOnly) return;
   fileSearch.value = '';
   fileTypeFilter.value = 'all';
@@ -520,7 +550,7 @@ const readOnly = computed(() => props.readOnly);
 const emptyMessage = computed(() => {
   if (props.files.length) return t('filesystem.noMatches');
   if (props.inspectionDetails) return t('filesystem.filterCount.noFiles');
-  return t('filesystemStatus.littlefs');
+  return t(props.fsLabel === 'FATFS' ? 'filesystemStatus.fatfs' : 'filesystemStatus.littlefs');
 });
 const readOnlyMessage = computed(() => {
   const detail = props.inspectionOnly

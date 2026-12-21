@@ -1,4 +1,5 @@
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
+import type { FatfsDetails } from '../types/filesystem';
 import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
 import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
@@ -8,12 +9,13 @@ export type NvsReadResult =
   | { status: 'ok'; result: NvsViewResult }
   | { status: 'unsupported' | 'unavailable' | 'corrupt' };
 
-export type LittlefsReadResult =
-  | { status: 'ok'; entries: LittlefsEntry[]; details: LittlefsDetails; bytes?: Uint8Array }
-  | { status: 'otherFormat'; format: 'SPIFFS' | 'FATFS' }
+export type FilesystemReadResult =
+  | { status: 'ok'; entries: LittlefsEntry[]; details: LittlefsDetails | FatfsDetails; bytes?: Uint8Array }
+  | { status: 'otherFormat'; format: 'LittleFS' | 'SPIFFS' | 'FATFS' }
   | { status: 'unavailable' | 'corrupt' | 'changed' };
 
-export interface LittlefsRequest {
+export interface FilesystemRequest {
+  expectedFormat: 'littlefs' | 'fatfs';
   offset: number;
   /** Omit the path to list directories without fetching file data blocks. */
   path?: string;
@@ -28,7 +30,7 @@ export interface InspectionReader {
   canReadNvs(offset: number): boolean;
   readNvs(offset: number): Promise<NvsReadResult>;
   canReadFilesystem(offset: number): boolean;
-  readLittlefs(request: LittlefsRequest): Promise<LittlefsReadResult>;
+  readFilesystem(request: FilesystemRequest): Promise<FilesystemReadResult>;
   close(): Promise<void>;
 }
 

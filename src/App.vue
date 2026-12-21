@@ -141,7 +141,7 @@
               <LittlefsManagerTab v-if="connected && littleFsAvailable" :partitions="littleFsPartitions"
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
-                :loading="littlefsState.loading" :busy="littlefsState.busy || littlefsBlocked" :saving="littlefsState.saving"
+                :loading="littlefsState.loading" :busy="littlefsState.busy || filesystemBlocked" :saving="littlefsState.saving"
                 :inspection-only="readOnlyTrial" :inspection-details="littlefsInspectionDetails"
                 :read-only="readOnlyTrial || littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
                 :dirty="littlefsState.dirty" :backup-done="littlefsState.backupDone || littlefsState.sessionBackupDone"
@@ -168,16 +168,18 @@
               <LittlefsManagerTab v-if="connected && fatfsAvailable" :partitions="fatfsPartitions"
                 :selected-partition-id="fatfsState.selectedId" :files="fatfsVisibleFiles"
                 :current-path="fatfsState.currentPath" :status="fatfsState.status" :loading="fatfsState.loading"
-                :busy="fatfsState.busy" :saving="fatfsState.saving" :read-only="fatfsState.readOnly"
-                :read-only-reason="fatfsState.readOnlyReason" :dirty="fatfsState.dirty"
-                :backup-done="fatfsState.backupDone || fatfsState.sessionBackupDone" :error="fatfsState.error"
-                :has-partition="hasFatfsPartitionSelected" :has-client="Boolean(fatfsState.client)"
-                :usage="fatfsState.usage" :upload-blocked="fatfsState.uploadBlocked"
+                :busy="fatfsState.busy || filesystemBlocked" :saving="fatfsState.saving"
+                :inspection-only="readOnlyTrial" :inspection-details="fatfsInspectionDetails"
+                :read-only="readOnlyTrial || fatfsState.readOnly" :read-only-reason="fatfsState.readOnlyReason"
+                :dirty="fatfsState.dirty" :backup-done="fatfsState.backupDone || fatfsState.sessionBackupDone"
+                :error="fatfsInspectionError || fatfsState.error" :has-partition="hasFatfsPartitionSelected"
+                :has-client="Boolean(fatfsState.client)" :usage="readOnlyTrial ? fatfsInspectionUsage : fatfsState.usage"
+                :upload-blocked="fatfsState.uploadBlocked"
                 :upload-blocked-reason="fatfsState.uploadBlockedReason" :load-cancelled="fatfsState.loadCancelled"
                 :load-cancelled-message="t('filesystem.loadCancelled', {
                   fs: 'FATFS',
                   action: t('filesystem.controls.read'),
-                })" fs-label="FATFS" partition-title="FATFS Partition"
+                })" fs-label="FATFS" :partition-title="readOnlyTrial ? undefined : 'FATFS Partition'"
                 empty-state-message="No FATFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="handleSelectFatfsPartition" @refresh="handleRefreshFatfs" @backup="handleFatfsBackup"
@@ -397,7 +399,7 @@
           <v-card>
             <v-card-title class="text-h6">
               <v-icon start color="primary">mdi-folder-sync</v-icon>
-              Loading FATFS
+              {{ t('dialogs.fatfsLoading') }}
             </v-card-title>
             <v-card-text class="progress-dialog__body">
               <div class="progress-dialog__label">
@@ -409,7 +411,7 @@
             <v-card-actions class="progress-dialog__actions">
               <v-spacer />
               <v-btn variant="text" :disabled="fatfsLoadCancelRequested" @click="cancelFatfsLoad">
-                Cancel
+                {{ t('dialogs.cancel') }}
               </v-btn>
             </v-card-actions>
           </v-card>
@@ -717,7 +719,7 @@ import SerialMonitorTab from './components/SerialMonitorTab.vue';
 import DisconnectedState from './components/DisconnectedState.vue';
 import registerGuides from './data/register-guides.json';
 import { createSpiffsFromImage, SpiffsErrorCode } from './wasm/spiffs';
-import { useLittlefsInspection } from './composables/useLittlefsInspection';
+import { useFilesystemInspection } from './composables/useFilesystemInspection';
 import { useFatfsManager, useLittlefsManager, useSpiffsManager } from './composables/useFilesystemManagers';
 import { useDialogs } from './composables/useDialogs';
 import { getLanguage, setLanguage, supportedLocales, SupportedLocale } from './plugins/i18n';
@@ -1248,8 +1250,7 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
   }
   const id = normalizePartitionId(partitionId);
   if (readOnlyTrial) {
-    if (id !== littlefsState.selectedId) clearInspectedLittlefs();
-    littlefsState.selectedId = id;
+    selectInspectedLittlefs(id);
     return;
   }
   littlefsState.selectedId = id;
@@ -1673,9 +1674,7 @@ async function handleLittlefsDelete(path: string) {
 async function handleLittlefsNavigate(path: string) {
   const target = normalizeFsPath(path || '/');
   if (readOnlyTrial) {
-    if (!littlefsState.loading && (target === '/' || littlefsState.files.some(f => f.type === 'dir' && f.path === target))) {
-      littlefsState.currentPath = target;
-    }
+    navigateInspectedLittlefs(target);
     return;
   }
   if (littlefsState.currentPath === target || !littlefsState.client) return;
@@ -2072,6 +2071,10 @@ function handleSelectFatfsPartition(partitionId: string | number | null) {
     return;
   }
   const id = normalizePartitionId(partitionId);
+  if (readOnlyTrial) {
+    selectInspectedFatfs(id);
+    return;
+  }
   fatfsState.selectedId = id;
   fatfsState.client = null;
   fatfsState.files = [];
@@ -2086,6 +2089,10 @@ function handleSelectFatfsPartition(partitionId: string | number | null) {
 
 // Reload the active FATFS partition.
 async function handleRefreshFatfs() {
+  if (readOnlyTrial) {
+    await readInspectedFatfs();
+    return;
+  }
   const partition = fatfsSelectedPartition.value;
   if (!partition) {
     return;
@@ -2164,6 +2171,10 @@ function cancelFatfsBackup() {
 // Request cancellation of an in-progress FATFS load.
 function cancelFatfsLoad() {
   if (!fatfsLoadingDialog.visible || fatfsLoadCancelRequested.value) {
+    return;
+  }
+  if (readOnlyTrial) {
+    cancelInspectedFatfs();
     return;
   }
   fatfsLoadCancelRequested.value = true;
@@ -2421,6 +2432,10 @@ async function removeFatfsEntry(targetPath: string) {
 // Navigate to a specific path within FATFS.
 async function handleFatfsNavigate(path: string) {
   const target = normalizeFsPath(path || '/');
+  if (readOnlyTrial) {
+    navigateInspectedFatfs(target);
+    return;
+  }
   if (fatfsState.currentPath === target || !fatfsState.client) return;
   fatfsState.currentPath = target;
   await refreshFatfsListing();
@@ -2606,24 +2621,25 @@ async function readFatfsFile(targetPath: string) {
 
 // Download a FATFS file to the host.
 async function handleFatfsDownloadFile(path: string) {
-  if (!fatfsState.client || !path) return;
+  if ((!readOnlyTrial && !fatfsState.client) || !path) return;
   try {
-    const data = await readFatfsFile(path);
+    const data = readOnlyTrial ? await readInspectedFatfs(path) : await readFatfsFile(path);
+    if (!data || (readOnlyTrial && !inspectionReader.value)) return;
     const fileName = path.split('/').filter(Boolean).pop() || 'fatfs-file';
     saveBinaryFile(fileName, data);
     appendLog(
-      `FATFS downloaded ${path} (${data.length.toLocaleString()} bytes).`,
+      `FATFS file downloaded (${data.length.toLocaleString()} bytes).`,
       '[ESPConnect-Debug]',
     );
   } catch (error) {
-    fatfsState.error = formatErrorMessage(error);
+    fatfsState.error = readOnlyTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
     fatfsState.status = 'FATFS download failed.';
   }
 }
 
 // Preview a FATFS file using the SPIFFS viewer dialog.
 async function handleFatfsView(path: string) {
-  if (!fatfsState.client) return;
+  if (!readOnlyTrial && !fatfsState.client) return;
   const fileName = path.split('/').filter(Boolean).pop() || path;
   const viewInfo = resolveSpiffsViewInfo(fileName);
   if (!viewInfo) {
@@ -2631,6 +2647,8 @@ async function handleFatfsView(path: string) {
     showToast(fatfsState.status, { color: 'info' });
     return;
   }
+  const inspected = readOnlyTrial ? await readInspectedFatfs(path, true) : undefined;
+  if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
   spiffsViewerDialog.name = path;
@@ -2640,7 +2658,7 @@ async function handleFatfsView(path: string) {
   spiffsViewerDialog.mode = viewInfo.mode;
   spiffsViewerDialog.source = 'fatfs';
   try {
-    const data = await readFatfsFile(path);
+    const data = inspected ?? await readFatfsFile(path);
     if (data.length > SPIFFS_VIEWER_MAX_BYTES) {
       throw new Error(
         `File too large to preview (limit ${formatBytes(SPIFFS_VIEWER_MAX_BYTES) ?? SPIFFS_VIEWER_MAX_BYTES} bytes).`,
@@ -3252,7 +3270,7 @@ async function handleReadNvs() {
   if (readOnlyTrial) {
     const reader = inspectionReader.value;
     const selected = nvsSelectedPartition.value;
-    if (!connected.value || !reader || !selected || nvsState.loading || appMetadataLoading.value || littlefsState.loading) return;
+    if (!connected.value || !reader || !selected || nvsState.loading || appMetadataLoading.value || filesystemLoading.value) return;
     await readInspectedNvs(reader, selected.offset);
     return;
   }
@@ -4153,6 +4171,7 @@ const {
   littlefsRestoreDialog,
 } = littlefsManager;
 let littlefsUploadQueue = Promise.resolve();
+const fatfsManager = useFatfsManager(FATFS_DEFAULT_BLOCK_SIZE);
 const {
   fatfsState,
   fatfsLoadCancelRequested,
@@ -4160,7 +4179,7 @@ const {
   fatfsLoadingDialog,
   fatfsSaveDialog,
   fatfsRestoreDialog,
-} = useFatfsManager(FATFS_DEFAULT_BLOCK_SIZE);
+} = fatfsManager;
 let fatfsUploadQueue = Promise.resolve();
 const nvsState = reactive<{
   selectedId: number | null;
@@ -4208,19 +4227,37 @@ const flashReadStatus = ref<string | null>(null);
 const flashReadStatusType = ref<AlertType>('info');
 const appPartitions = ref<AppPartitionMetadata[]>([]);
 const appMetadataLoading = ref(false);
-const littlefsBlocked = computed(() => readOnlyTrial && (appMetadataLoading.value || nvsState.loading));
+const filesystemLoading = computed(() => littlefsState.loading || fatfsState.loading);
+const filesystemBlocked = computed(() => readOnlyTrial && (
+  appMetadataLoading.value || nvsState.loading || filesystemLoading.value
+));
+
+async function onFilesystemConnectionFailure(expected: string) {
+  appendLog(`${expected} inspection failed. Discarding the device snapshot.`, '[ESPConnect-Warn]');
+  await disconnect();
+  showToast(t('filesystem.inspection.connection', { expected }), { color: 'error' });
+}
+
 const {
   read: readInspectedLittlefs,
+  select: selectInspectedLittlefs,
+  navigate: navigateInspectedLittlefs,
   clear: clearInspectedLittlefs,
   cancel: cancelInspectedLittlefs,
   error: littlefsInspectionError,
   details: littlefsInspectionDetails,
   usage: littlefsInspectionUsage,
-} = useLittlefsInspection(littlefsManager, inspectionReader, littlefsBlocked, async () => {
-  appendLog('LittleFS inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
-  await disconnect();
-  showToast(t('filesystem.inspection.connection'), { color: 'error' });
-});
+} = useFilesystemInspection(littlefsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
+const {
+  read: readInspectedFatfs,
+  select: selectInspectedFatfs,
+  navigate: navigateInspectedFatfs,
+  clear: clearInspectedFatfs,
+  cancel: cancelInspectedFatfs,
+  error: fatfsInspectionError,
+  details: fatfsInspectionDetails,
+  usage: fatfsInspectionUsage,
+} = useFilesystemInspection(fatfsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
 const appMetadataError = ref<string | null>(null);
 const activeAppSlotId = ref<string | null>(null);
 const appActiveSummary = ref('Active slot unknown.');
@@ -4249,7 +4286,7 @@ const nvsSelectedPartition = computed(() =>
   nvsPartitions.value.find(partition => partition.id === nvsState.selectedId) ?? null,
 );
 const hasNvsPartitionSelected = computed(() =>
-  Boolean(nvsSelectedPartition.value) && (!readOnlyTrial || (!appMetadataLoading.value && !littlefsState.loading)),
+  Boolean(nvsSelectedPartition.value) && (!readOnlyTrial || (!appMetadataLoading.value && !filesystemLoading.value)),
 );
 const spiffsPartitions = computed(() =>
   partitionTable.value
@@ -4311,6 +4348,7 @@ const fatfsVisibleFiles = computed(() => {
 const fatfsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
+      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset);
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4400,14 +4438,14 @@ const navigationItems = computed(() => [
     value: 'apps',
     icon: 'mdi-application',
     disabled: !connected.value || (readOnlyTrial
-      ? (nvsState.loading || littlefsState.loading) && !appMetadataLoaded.value
+      ? (nvsState.loading || filesystemLoading.value) && !appMetadataLoaded.value
       : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.nvs'),
     value: 'nvs',
     icon: 'mdi-database-search',
-    disabled: !connected.value || !nvsAvailable.value || (readOnlyTrial ? littlefsState.loading : maintenanceNavigationLocked.value),
+    disabled: !connected.value || !nvsAvailable.value || (readOnlyTrial ? filesystemLoading.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.spiffs'),
@@ -4428,7 +4466,7 @@ const navigationItems = computed(() => [
     value: 'fatfs',
     icon: 'mdi-alpha-f-circle-outline',
     disabled:
-      !connected.value || !fatfsAvailable.value || maintenanceNavigationLocked.value,
+      !connected.value || !fatfsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.flash'),
@@ -4700,7 +4738,11 @@ watch(
       resetNvsState();
       nvsState.selectedId = nvsPartitions.value[0]?.id ?? null;
       clearInspectedLittlefs();
-      littlefsState.selectedId = littleFsPartitions.value[0]?.id ?? null;
+      clearInspectedFatfs();
+      // Subtypes suggest a default only. The selected volume's signature decides its format.
+      const candidates = partitionTable.value.filter(entry => inspectionReader.value?.canReadFilesystem(entry.offset));
+      littlefsState.selectedId = (candidates.find(entry => entry.subtype !== 0x81) ?? candidates[0])?.offset ?? null;
+      fatfsState.selectedId = (candidates.find(entry => entry.subtype === 0x81) ?? candidates[0])?.offset ?? null;
       return;
     }
     if (activeTab.value === 'apps' && connected.value) {
@@ -5062,7 +5104,7 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
   }
   if (readOnlyTrial) {
     const reader = inspectionReader.value;
-    if (connected.value && reader && !nvsState.loading && !littlefsState.loading && partitionTable.value.some(entry => entry.type === 0)) {
+    if (connected.value && reader && !nvsState.loading && !filesystemLoading.value && partitionTable.value.some(entry => entry.type === 0)) {
       await loadInspectedApps(reader);
     }
     return;
@@ -6110,6 +6152,7 @@ async function disconnectTransport() {
   inspectionReader.value = null;
   if (readOnlyTrial) {
     clearInspectedLittlefs();
+    clearInspectedFatfs();
     closeSpiffsViewer();
   }
   try {

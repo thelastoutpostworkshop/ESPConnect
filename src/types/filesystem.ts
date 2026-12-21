@@ -14,6 +14,16 @@ export type FilesystemUsage = {
   freeBytes: number;
 };
 
+export interface FatfsDetails {
+  fatBits: 12 | 16;
+  wearLevelled: boolean;
+  sectorSize: number;
+  sectorsPerCluster: number;
+  /** Data area only. Reserved sectors, tables and the fixed root directory are excluded. */
+  clusterCount: number;
+  usedClusters: number;
+}
+
 export type FilesystemEntryType = 'file' | 'dir';
 
 export type FilesystemEntry = {

@@ -11,6 +11,8 @@ import { describeEsp32S3 } from '../src/services/chipMetadata/esp32s3';
 import { buildSecurityFacts } from '../src/services/securityInfo';
 import type { DeviceBackend, InspectionReader, InspectS3 } from '../src/services/deviceBackend';
 
+const formatNames = { littlefs: 'LittleFS', fatfs: 'FATFS', spiffs: 'SPIFFS' } as const;
+
 function appDetails({ applications, applicationReads, ota }: Scan): ApplicationInspection {
   if (!applications || !applicationReads || !ota) throw new Error('Incomplete application inspection');
   // Encrypted or malformed entries have no prefix. Never pair these arrays by index.
@@ -98,15 +100,16 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       return nvsDetails(nvs[0]);
     },
     canReadFilesystem: offset => filesystemOffsets.has(offset),
-    async readLittlefs({ offset, path, signal: cancel, onProgress }) {
+    async readFilesystem({ expectedFormat, offset, path, signal: cancel, onProgress }) {
       if (!filesystemOffsets.has(offset)) throw new Error('Invalid filesystem partition selection');
-      log('info', path ? 'Reading a LittleFS file.' : 'Reading LittleFS directories.');
+      const name = formatNames[expectedFormat];
+      log('info', path ? `Reading a ${name} file.` : `Reading ${name} directories.`);
       let scan: Scan;
       try {
         scan = await read({
           filesystems: {
             partitionOffset: offset,
-            expectedFormat: 'littlefs',
+            expectedFormat,
             files: path === undefined ? [] : [{ offset, path }],
           },
           onFilesystemProgress: ({ bytesRead }) => onProgress(bytesRead),
@@ -117,20 +120,28 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       }
       const volumes = scan.filesystems;
       if (volumes?.length !== 1 || volumes[0].offset !== offset) throw new Error('Unexpected filesystem response');
-      const { format, status, version, littlefs, entries, files, bytesRead } = volumes[0];
-      log('info', `LittleFS inspection: ${status}, ${bytesRead} bytes. Port released.`);
-      if (status === 'detected' && (format === 'spiffs' || format === 'fatfs')) {
-        return { status: 'otherFormat', format: format === 'spiffs' ? 'SPIFFS' : 'FATFS' };
+      const { format, status, entries, files, bytesRead, version, littlefs, fatfs, fatBits, wearLevelled } = volumes[0];
+      log('info', `${name} inspection: ${status}, ${bytesRead} bytes. Port released.`);
+      if (status === 'detected' && format !== 'unknown' && format !== expectedFormat) {
+        return { status: 'otherFormat', format: formatNames[format] };
       }
-      if (format !== 'littlefs' || (status !== 'ok' && status !== 'empty')) {
+      if (format !== expectedFormat || (status !== 'ok' && status !== 'empty')) {
         return { status: status === 'corrupt' ? 'corrupt' : 'unavailable' };
       }
-      if (!version || !littlefs || files.length !== (path === undefined ? 0 : 1) || files[0]?.path !== path) {
-        throw new Error('Incomplete LittleFS response');
+      if (files.length !== (path === undefined ? 0 : 1) || files[0]?.path !== path) {
+        throw new Error('Unexpected filesystem file response');
+      }
+      let details;
+      if (format === 'littlefs') {
+        if (!version || !littlefs) throw new Error('Incomplete LittleFS response');
+        details = { version, ...littlefs };
+      } else {
+        if (!fatBits || wearLevelled === undefined || !fatfs) throw new Error('Incomplete FATFS response');
+        details = { fatBits, wearLevelled, ...fatfs };
       }
       return {
         status: 'ok',
-        details: { version, ...littlefs },
+        details,
         entries: entries.map(entry => ({ ...entry, name: entry.path.slice(entry.path.lastIndexOf('/') + 1) })),
         bytes: files[0]?.bytes,
       };
