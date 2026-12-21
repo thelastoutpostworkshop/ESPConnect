@@ -110,7 +110,17 @@
               <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.blockCount') }}</dt>
               <dd>{{ inspectionDetails.blockCount.toLocaleString(locale) }}</dd>
             </div>
-            <div>
+            <template v-if="'pageSize' in inspectionDetails">
+              <div>
+                <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.pageSize') }}</dt>
+                <dd>{{ byteCount(inspectionDetails.pageSize) }}</dd>
+              </div>
+              <div>
+                <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.pagesInUse') }}</dt>
+                <dd>{{ inspectionDetails.usedPages.toLocaleString(locale) }} / {{ inspectionDetails.totalPages.toLocaleString(locale) }}</dd>
+              </div>
+            </template>
+            <div v-else>
               <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.nameMax') }}</dt>
               <dd>{{ byteCount(inspectionDetails.nameMax) }}</dd>
             </div>
@@ -302,6 +312,7 @@ import { useI18n } from 'vue-i18n';
 import type { DataTableHeader } from 'vuetify';
 import type {
   FatfsDetails,
+  SpiffsDetails,
   FilePreviewInfo,
   FilePreviewInfoResolver,
   FilePreviewMode,
@@ -326,7 +337,7 @@ const props = withDefaults(
     busy?: boolean;
     saving?: boolean;
     inspectionOnly?: boolean;
-    inspectionDetails?: LittlefsDetails | FatfsDetails | null;
+    inspectionDetails?: LittlefsDetails | FatfsDetails | SpiffsDetails | null;
     readOnly?: boolean;
     readOnlyReason?: string;
     dirty?: boolean;
@@ -525,6 +536,7 @@ const fileCountLabel = computed(() => {
 const inspectionFormat = computed(() => {
   const details = props.inspectionDetails;
   if (!details) return '';
+  if ('pageSize' in details) return 'SPIFFS';
   return 'fatBits' in details
     ? t('filesystem.inspection.fatFormat', { bits: details.fatBits })
     : t('filesystem.versionLabel', { version: details.version });
@@ -550,11 +562,13 @@ const readOnly = computed(() => props.readOnly);
 const emptyMessage = computed(() => {
   if (props.files.length) return t('filesystem.noMatches');
   if (props.inspectionDetails) return t('filesystem.filterCount.noFiles');
+  if (props.fsLabel === 'SPIFFS') return t('filesystemStatus.spiffs');
   return t(props.fsLabel === 'FATFS' ? 'filesystemStatus.fatfs' : 'filesystemStatus.littlefs');
 });
 const readOnlyMessage = computed(() => {
   const detail = props.inspectionOnly
-    ? t('filesystem.inspection.hint', { action: t('filesystem.controls.read') })
+    ? t(props.fsLabel === 'SPIFFS' ? 'filesystem.inspection.spiffsHint' : 'filesystem.inspection.hint',
+      { action: t('filesystem.controls.read') })
     : props.readOnlyReason?.trim() || t('filesystem.readOnlyDetail');
   return t('filesystem.readOnly', {
     fs: props.fsLabel,

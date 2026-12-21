@@ -1,5 +1,5 @@
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
-import type { FatfsDetails } from '../types/filesystem';
+import type { FatfsDetails, SpiffsDetails } from '../types/filesystem';
 import type { PartitionTableEntry } from '../types/partitions';
 import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
 import type { ApplicationInspection } from '../types/app-partitions';
@@ -11,17 +11,24 @@ export type NvsReadResult =
   | { status: 'unsupported' | 'unavailable' | 'corrupt' };
 
 export type FilesystemReadResult =
-  | { status: 'ok'; entries: LittlefsEntry[]; details: LittlefsDetails | FatfsDetails; bytes?: Uint8Array }
+  | {
+      status: 'ok';
+      entries: LittlefsEntry[];
+      details: LittlefsDetails | FatfsDetails | SpiffsDetails;
+      bytes?: Uint8Array;
+      /** SPIFFS reads the entire partition. Retain only its live files. */
+      cachedFiles?: ReadonlyMap<string, Uint8Array>;
+    }
   | { status: 'otherFormat'; format: 'LittleFS' | 'SPIFFS' | 'FATFS' }
   | { status: 'unavailable' | 'corrupt' | 'changed' };
 
 export interface FilesystemRequest {
-  expectedFormat: 'littlefs' | 'fatfs';
+  expectedFormat: 'littlefs' | 'fatfs' | 'spiffs';
   offset: number;
-  /** Omit the path to list directories without fetching file data blocks. */
+  /** Omit to list directories. SPIFFS always returns all files in that listing. */
   path?: string;
   signal: AbortSignal;
-  onProgress: (bytesRead: number) => void;
+  onProgress: (bytesRead: number, totalBytes: number) => void;
 }
 
 // A reader keeps the chosen port and verified identity between short sessions.

@@ -7,7 +7,8 @@ type Scenario =
   | 'skipped-prefix' | 'pause-apps'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
-  | 'fs-unknown' | 'lfs-usb' | 'lfs-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
+  | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
+  | 'lfs-usb' | 'lfs-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
   | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-file'
   | 'fat-usb' | 'fat-uart' | 'fat-format' | 'fat-pause' | 'fat-missing' | 'fat-changed' | 'fat-unplug';
 
@@ -94,18 +95,42 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
     return data;
   }
 
-  function spiffsImage() {
-    const image = new Uint8Array(0x10000).fill(0xff);
-    // ESP-IDF SPIFFS magic in the first two 256-byte lookup pages.
+  // Four 4 KiB blocks. Every first page holds lookup entries and the signature.
+  function spiffsImage(greeting?: string) {
+    const image = new Uint8Array(0x4000).fill(0xff);
     const view = new DataView(image.buffer);
-    for (const offset of [0, 4096]) view.setUint16(offset + 252, 0x529 ^ 256, true);
+    for (let block = 0; block < 4; block++) view.setUint16(block * 4096 + 252, 0x529 ^ 256, true);
+    if (!greeting) return image;
+    function page(n: number, id: number, span: number) {
+      view.setUint16(Math.floor(n / 16) * 4096 + (n % 16 - 1) * 2, id, true);
+      const start = n * 256;
+      view.setUint16(start, id, true);
+      view.setUint16(start + 2, span, true);
+      image[start + 4] = id & 0x8000 ? 0xf8 : 0xfc;
+      return start;
+    }
+    function file(id: number, path: string, bytes: Uint8Array, refs: number[]) {
+      const header = page(id, 0x8000 | id, 0);
+      view.setUint32(header + 8, bytes.length, true);
+      image[header + 12] = 1;
+      image.set(encoder.encode(path + '\0'), header + 13);
+      refs.forEach((number, span) => {
+        view.setUint16(header + 49 + span * 2, number, true);
+        image.set(bytes.subarray(span * 251, (span + 1) * 251), page(number, id, span) + 5);
+      });
+    }
+    file(1, '/hello.txt', encoder.encode(greeting), [19]);
+    file(2, '/docs/empty.txt', new Uint8Array(), []);
+    file(3, '/docs/sub/data.bin', Uint8Array.from({ length: 533 }, (_, i) => (37 * i + 11) % 256), [49, 4, 17]);
     return image;
   }
 
-  const volumesByOffset = scenario === 'fs-unknown' ? [
-    { offset: 0x320000, subtype: 0x83, label: 'littlefs', image: spiffsImage() },
+  const volumesByOffset = scenario.startsWith('spi-') ? [
+    { offset: 0x320000, subtype: 0x83, label: 'littlefs', image: spiffsImage('First snapshot\n') },
     { offset: 0x330000, subtype: 0x81, label: 'fat', image: new Uint8Array(0x10000).fill(0xff) },
     { offset: 0x340000, subtype: 0x82, label: 'spiffs', image: new Uint8Array(0x10000) },
+    { offset: 0x350000, subtype: 0x82, label: 'scratch', image: spiffsImage() },
+    ...(scenario === 'spi-uart' ? [{ offset: 0x360000, subtype: 0x81, label: 'fat12', image: demo }] : []),
   ] : scenario.startsWith('fat-') ? [
     { offset: 0x320000, subtype: 0x81, label: 'fat12', image: demo },
     // A FAT16 volume in a LittleFS slot and a LittleFS volume in a FAT slot.
@@ -153,7 +178,7 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
       entry(128, 1, 2, 0x310000, 0x1000, 'fatfs'); // A misleading NVS label.
       entry(160, 1, 0x81, 0x311000, 0xf000, 'sealed');
       table[160 + 28] = 1;
-      const replaced = scenario === 'fat-changed' && window.trial.opens > 2;
+      const replaced = (scenario === 'fat-changed' || scenario === 'spi-changed') && window.trial.opens > 2;
       volumesByOffset.forEach(({ offset, subtype, label, image }, i) =>
         entry(192 + i * 32, 1, subtype, offset, image.length, replaced && !i ? 'replaced' : label));
     }
@@ -240,15 +265,21 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
     }
     if (volumesByOffset.length && offset >= 0x320000) {
       const partition = volumesByOffset.find(p => offset >= p.offset && offset + length <= p.offset + p.image.length);
-      if (!partition) throw Error('Out of bounds FATFS read');
+      if (!partition) throw Error('Out of bounds filesystem read');
       const start = offset - partition.offset;
       const opens = window.trial.opens;
-      // Reformat the selected FAT partition after Connect, keeping its label, size and subtype.
-      const image = scenario === 'fat-format' && opens === 5 ? little20 : partition.image;
+      // Reformat after Connect, keeping the label, size and subtype.
+      let image = partition.image;
+      if (scenario === 'fat-format' && opens === 5) image = little20;
+      if (scenario === 'spi-format' && partition.offset === 0x320000) {
+        if (opens === 5) image = empty; // FAT12
+        if (opens === 6) image = spiffsImage('Fresh snapshot\n');
+      }
       const data = image.slice(start, start + length);
-      if (scenario === 'fat-unplug' && opens === 3) window.trial.unplug();
+      if ((scenario === 'fat-unplug' || scenario === 'spi-unplug') && opens === 3) window.trial.unplug();
+      if (scenario === 'spi-format' && opens === 3 && start === 3 * 4096) data[252] ^= 1; // Last block's magic.
       if (scenario === 'fat-format' && opens === 3 && start === 4096) data[5] ^= 1; // FAT copies disagree.
-      if (scenario === 'fat-format' && opens === 4) data.fill(0xff);
+      if ((scenario === 'fat-format' || scenario === 'spi-format') && opens === 4) data.fill(0xff);
       if (scenario === 'fat-missing' && opens === 3 && start === 3 * 4096) data[0] = 0xe5; // Delete hello.txt.
       return data;
     }
@@ -313,7 +344,7 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
         const data = readFlash(frame);
         const address = window.trial.reads.at(-1)?.[0];
         if ((scenario === 'nvs-pause' && address === 0x312000) ||
-          ((scenario === 'lfs-pause' || scenario === 'fat-pause') && window.trial.opens === 2 && address === 0x320000) ||
+          (scenario.endsWith('-pause') && window.trial.opens === 2 && address === 0x320000) ||
           ((scenario === 'lfs-cancel-file' || scenario === 'lfs-v21') && window.trial.opens === 3 && address === 0x320000)) {
           window.trial.resume = () => reply(data);
           return;
@@ -373,6 +404,7 @@ async function connect(page: Page, scenario: Scenario) {
   const v21 = '../../src/tests/fixtures/fs-images/littlefs/littlefs_v2_1.bin';
   const image = scenario === 'lfs-v21' ? v21 : fixtures + (scenario === 'lfs-split' ? 'littlefs/split.bin' : 'littlefs/demo.bin');
   const paths = scenario.startsWith('lfs-') ? [image, fixtures + 'littlefs/empty.bin']
+    : scenario === 'spi-format' || scenario === 'spi-uart' ? [fixtures + 'fatfs/demo.bin', fixtures + 'fatfs/empty.bin']
     : scenario.startsWith('fat-') ? [
       fixtures + (scenario === 'fat-uart' ? 'fatfs/wl.bin' : 'fatfs/demo.bin'),
       fixtures + 'fatfs/empty.bin', fixtures + 'littlefs/demo.bin', v21,
@@ -588,9 +620,9 @@ for (const scenario of ['nvs-changed', 'nvs-unplug'] as const) {
   });
 }
 
-type BrowserFs = 'LittleFS' | 'FATFS';
+type BrowserFs = 'LittleFS' | 'FATFS' | 'SPIFFS';
 
-function filesystemMenu(page: Page, fs: BrowserFs | 'SPIFFS') {
+function filesystemMenu(page: Page, fs: BrowserFs) {
   return page.locator('.app-drawer__list-item').filter({ hasText: fs + ' Tools' });
 }
 
@@ -602,7 +634,7 @@ async function openFilesystem(page: Page, fs: BrowserFs) {
   const panel = page.locator('.v-window-item--active .filesystem-manager');
   const selector = panel.locator('.v-select').first();
   const read = panel.getByRole('button', { name: 'Read', exact: true });
-  await expect(selector).toContainText(fs === 'LittleFS' ? 'spiffs' : 'fat12');
+  await expect(selector).toContainText({ LittleFS: 'spiffs', FATFS: 'fat12', SPIFFS: 'littlefs' }[fs]);
   await expect(panel).toContainText(fs + ' is in read-only mode.');
   await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
   await expect(read).toBeEnabled();
@@ -653,7 +685,7 @@ async function checkFilesystemReads(page: Page, blocks: number[], base = 0x32000
   ]));
 }
 
-async function checkDetails(panel: Locator, fs: BrowserFs, values: string[], used: string, free: string) {
+async function checkDetails(panel: Locator, fs: 'LittleFS' | 'FATFS', values: string[], used: string, free: string) {
   const details = panel.locator('.littlefs-details');
   const fields = fs === 'LittleFS' ? ['Block size', 'Block count', 'Filename limit']
     : ['Wear levelling', 'Sector size', 'Cluster size', 'Cluster count'];
@@ -934,9 +966,11 @@ for (const fs of ['LittleFS', 'FATFS'] as const) {
     expect(downloads).toEqual([]);
     expect(await page.evaluate(() => window.trial.requests)).toBe(1);
   });
+}
 
+for (const [fs, scenario] of [['LittleFS', 'lfs-pause'], ['FATFS', 'fat-pause'], ['SPIFFS', 'spi-pause']] as const) {
   test('cancels a pending ' + fs + ' read and retries without competing with Apps', async ({ page }) => {
-    await connect(page, fs === 'LittleFS' ? 'lfs-pause' : 'fat-pause');
+    await connect(page, scenario);
     const { selector, table, read } = await openFilesystem(page, fs);
     await read.click();
     await page.waitForFunction(() => Boolean(window.trial.resume));
@@ -993,32 +1027,121 @@ test('cancels a LittleFS preview, keeps the directory and downloads an empty fil
   expect(await page.evaluate(() => window.trial.opens)).toBe(4);
 });
 
-test('keeps filesystem tools disabled for SPIFFS, erased and unrecognized contents regardless of labels', async ({ page }) => {
-  await connect(page, 'fs-unknown');
+async function checkSpiffsDetails(panel: Locator, name: string, pages: number) {
+  const details = panel.locator('.littlefs-details');
+  await expect(details.locator('dt').last()).toHaveText('Pages in use');
+  await expect(details.locator('dd')).toHaveText([name, 'SPIFFS', '4,096 B', '4', '256 B', pages + ' / 60']);
+  await expect(panel.locator('.filesystem-usage')).toHaveCount(0);
+}
+
+async function downloadBytes(page: Page, table: Locator, name: string) {
+  const pending = page.waitForEvent('download');
+  await table.getByRole('button', { name: 'Download ' + name }).click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe(name);
+  return readFileSync(await file.path());
+}
+
+test('reads a SPIFFS volume once for inferred folders, previews and exact downloads', async ({ page }) => {
+  const forbidden = await connect(page, 'spi-usb');
   await checkDetectedFilesystems(page, {
-    fatfs: '—', sealed: '—', littlefs: 'SPIFFS', fat: 'Unknown', spiffs: 'Unknown',
+    fatfs: '—', sealed: '—', littlefs: 'SPIFFS', fat: 'Unknown', spiffs: 'Unknown', scratch: 'SPIFFS',
   });
-  for (const fs of ['FATFS', 'LittleFS', 'SPIFFS'] as const) {
+  for (const fs of ['FATFS', 'LittleFS'] as const) {
     await expect(filesystemMenu(page, fs)).toHaveClass(/v-list-item--disabled/);
   }
-  await checkDiscovery(page, [0x320000, 0x330000, 0x340000], [[0x33f000, 36], [0x34f000, 36]]);
+  await checkDiscovery(page, [0x320000, 0x330000, 0x340000, 0x350000], [[0x33f000, 36], [0x34f000, 36]]);
+  const { read, table, panel, selector } = await openFilesystem(page, 'SPIFFS');
+  await selector.click();
+  const choices = page.getByRole('listbox', { name: 'Partition name' });
+  await expect(choices.getByRole('option')).toHaveText(['littlefs', 'scratch']);
+  await choices.getByRole('option', { name: 'littlefs' }).click();
+  await read.click();
+  await checkSpiffsDetails(panel, 'littlefs', 7);
+  await checkFilesystemReads(page, [0, 1, 2, 3]);
+  const writes = panel.getByRole('button', { name: /^(Backup|Restore Image|Format|Save to Flash|New Folder|Upload|Delete )/ });
+  await expect(writes.and(panel.locator(':enabled'))).toHaveCount(0);
+  await table.getByRole('button', { name: 'View hello.txt' }).click();
+  const preview = page.getByRole('dialog').filter({ hasText: 'hello.txt' });
+  await expect(preview.locator('.spiffs-viewer__content')).toHaveText('First snapshot');
+  await preview.getByRole('button', { name: 'Close' }).click();
+  await table.getByRole('button', { name: 'docs', exact: true }).press('Enter');
+  expect(await downloadBytes(page, table, 'empty.txt')).toHaveLength(0);
+  await table.getByRole('button', { name: 'sub', exact: true }).click();
+  await page.getByText('Session Log', { exact: true }).click();
+  await expect(page.locator('.log-output')).not.toContainText(/hello\.txt|empty\.txt|data\.bin|First snapshot/);
+  await filesystemMenu(page, 'SPIFFS').click();
+  const expected = Buffer.from(Uint8Array.from({ length: 533 }, (_, i) => (37 * i + 11) % 256));
+  expect(await downloadBytes(page, table, 'data.bin')).toEqual(expected);
+  const { opens, closes, requests } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 2, 2]);
+  await checkFilesystemReads(page, [0, 1, 2, 3]);
+  expect(forbidden).toEqual([]);
+
+  await selectVolume(page, selector, 'scratch');
+  await expect(panel.locator('.littlefs-details')).toHaveCount(0);
+  await expect(table).not.toContainText('data.bin');
+  await read.click();
+  await expect(table).toContainText('No files');
+  await checkSpiffsDetails(panel, 'scratch', 0);
+  await checkFilesystemReads(page, [0, 1, 2, 3], 0x350000);
+});
+
+test('keeps SPIFFS and FATFS caches separate for identical paths over UART', async ({ page }) => {
+  await connect(page, 'spi-uart');
+  const { read, table, panel } = await openFilesystem(page, 'SPIFFS');
+  await read.click();
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
+  await filesystemMenu(page, 'FATFS').click();
+  await expect(panel.locator('.littlefs-details')).toHaveCount(0);
+  await read.click();
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Hello, ESPStub!\n'));
+  await filesystemMenu(page, 'SPIFFS').click();
+  await checkSpiffsDetails(panel, 'littlefs', 7);
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
+  expect(await page.evaluate(() => window.trial.opens)).toBe(4);
+});
+
+test('invalidates a SPIFFS snapshot after damage, erasure or a changed format and recovers fresh bytes', async ({ page }) => {
+  await connect(page, 'spi-format');
+  const { read, table, panel } = await openFilesystem(page, 'SPIFFS');
+  await read.click();
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
+  for (const error of ['SPIFFS integrity checks failed', 'No supported SPIFFS volume', 'Detected FATFS on this partition']) {
+    await read.click();
+    await expect(panel).toContainText(error);
+    await expect(panel).not.toContainText('hello.txt');
+    await expect(panel.locator('.littlefs-details')).toHaveCount(0);
+    await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
+  }
+  await checkFilesystemReads(page, [0, 1]);
+  await read.click();
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Fresh snapshot\n'));
+  expect(await page.evaluate(() => window.trial.opens)).toBe(6);
 });
 
 test('keeps filesystem tools disabled when only encrypted or mislabeled non-filesystem data is present', async ({ page }) => {
   await connect(page, 'lfs-protected');
   await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+  await expect(filesystemMenu(page, 'SPIFFS')).toHaveClass(/v-list-item--disabled/);
   await expect(filesystemMenu(page, 'LittleFS')).toHaveClass(/v-list-item--disabled/);
   await expect(filesystemMenu(page, 'FATFS')).toHaveClass(/v-list-item--disabled/);
   expect(await page.evaluate(() => window.trial.reads)).toEqual([[0xc000, 3072]]);
 });
 
-for (const scenario of ['lfs-changed', 'lfs-unplug', 'fat-changed', 'fat-unplug'] as const) {
-  const fs = scenario.startsWith('lfs-') ? 'LittleFS' : 'FATFS';
+for (const scenario of ['lfs-changed', 'lfs-unplug', 'fat-changed', 'fat-unplug', 'spi-changed', 'spi-unplug'] as const) {
+  const fs = scenario.startsWith('lfs-') ? 'LittleFS' : scenario.startsWith('fat-') ? 'FATFS' : 'SPIFFS';
   test('discards the ' + fs + ' listing and preview on ' + scenario, async ({ page }) => {
     const forbidden = await connect(page, scenario);
     const { read, table } = await openFilesystem(page, fs);
     await read.click();
-    await table.getByRole('button', { name: 'View hello.txt' }).click();
+    // SPIFFS is cached in full. An explicit refresh opens the next session.
+    if (fs === 'SPIFFS') {
+      await expect(table).toContainText('hello.txt');
+      await read.click();
+    } else {
+      await table.getByRole('button', { name: 'View hello.txt' }).click();
+    }
     await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
     await expect(page.locator('.filesystem-manager')).toHaveCount(0);
     await expect(page.locator('.spiffs-viewer__content')).toHaveCount(0);

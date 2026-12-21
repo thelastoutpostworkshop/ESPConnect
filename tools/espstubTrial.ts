@@ -63,7 +63,8 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
   for (const entry of table.entries) {
     if (!isReadableFilesystemPartition(entry, table.tableOffset)) continue;
     const format = entry.detectedFilesystem;
-    if (format === 'littlefs' || (format === 'fatfs' && (entry.fatBits === 12 || entry.fatBits === 16))) {
+    if (format === 'spiffs' || format === 'littlefs' ||
+        (format === 'fatfs' && (entry.fatBits === 12 || entry.fatBits === 16))) {
       formats.set(entry.offset, format);
     }
   }
@@ -109,17 +110,16 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
     canReadFilesystem: (offset, format) => formats.get(offset) === format,
     async readFilesystem({ expectedFormat, offset, path, signal: cancel, onProgress }) {
       if (formats.get(offset) !== expectedFormat) throw new Error('Invalid filesystem partition selection');
+      if (expectedFormat === 'spiffs' && path !== undefined) throw new Error('SPIFFS files come from the listing');
       const name = formatNames[expectedFormat];
       log('info', path ? `Reading a ${name} file.` : `Reading ${name} directories.`);
       let scan: Scan;
       try {
         scan = await read({
-          filesystems: {
-            partitionOffset: offset,
-            expectedFormat,
-            files: path === undefined ? [] : [{ offset, path }],
-          },
-          onFilesystemProgress: ({ bytesRead }) => onProgress(bytesRead),
+          filesystems: expectedFormat === 'spiffs'
+            ? { partitionOffset: offset, expectedFormat, includeSpiffsFiles: true }
+            : { partitionOffset: offset, expectedFormat, files: path === undefined ? [] : [{ offset, path }] },
+          onFilesystemProgress: ({ bytesRead, totalBytes }) => onProgress(bytesRead, totalBytes),
         }, cancel);
       } catch (error) {
         if (error instanceof FilesystemFileNotFoundError) return { status: 'changed' };
@@ -127,13 +127,23 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       }
       const volumes = scan.filesystems;
       if (volumes?.length !== 1 || volumes[0].offset !== offset) throw new Error('Unexpected filesystem response');
-      const { format, status, entries, files, bytesRead, version, littlefs, fatfs, fatBits, wearLevelled } = volumes[0];
+      const { format, status, entries, files, bytesRead, version, littlefs, spiffs, fatfs, fatBits, wearLevelled } = volumes[0];
       log('info', `${name} inspection: ${status}, ${bytesRead} bytes. Port released.`);
       if (status === 'detected' && format !== 'unknown' && format !== expectedFormat) {
         return { status: 'otherFormat', format: formatNames[format] };
       }
       if (format !== expectedFormat || (status !== 'ok' && status !== 'empty')) {
         return { status: status === 'corrupt' ? 'corrupt' : 'unavailable' };
+      }
+      const listing = entries.map(entry => ({ ...entry, name: entry.path.slice(entry.path.lastIndexOf('/') + 1) }));
+      if (format === 'spiffs') {
+        const cachedFiles = new Map(files.map(file => [file.path, file.bytes]));
+        const live = entries.filter(entry => entry.type === 'file');
+        if (!spiffs || cachedFiles.size !== files.length || live.length !== files.length ||
+            live.some(entry => cachedFiles.get(entry.path)?.length !== entry.size)) {
+          throw new Error('Incomplete SPIFFS response');
+        }
+        return { status: 'ok', details: spiffs, entries: listing, cachedFiles };
       }
       if (files.length !== (path === undefined ? 0 : 1) || files[0]?.path !== path) {
         throw new Error('Unexpected filesystem file response');
@@ -149,7 +159,7 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       return {
         status: 'ok',
         details,
-        entries: entries.map(entry => ({ ...entry, name: entry.path.slice(entry.path.lastIndexOf('/') + 1) })),
+        entries: listing,
         bytes: files[0]?.bytes,
       };
     },

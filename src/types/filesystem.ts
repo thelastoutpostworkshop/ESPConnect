@@ -14,6 +14,16 @@ export type FilesystemUsage = {
   freeBytes: number;
 };
 
+export interface SpiffsDetails {
+  pageSize: number;
+  blockSize: number;
+  blockCount: number;
+  /** Live index and data pages. */
+  usedPages: number;
+  /** Non-lookup page slots. Unused slots may require garbage collection. */
+  totalPages: number;
+}
+
 export interface FatfsDetails {
   fatBits: 12 | 16;
   wearLevelled: boolean;

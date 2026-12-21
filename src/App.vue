@@ -119,7 +119,16 @@
             </v-window-item>
 
             <v-window-item value="spiffs">
-              <FilesystemManagerTab v-if="connected" :partitions="spiffsPartitions"
+              <LittlefsManagerTab v-if="readOnlyTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
+                :selected-partition-id="spiffsState.selectedId" :files="spiffsVisibleFiles" :current-path="spiffsTree.currentPath"
+                :loading="spiffsState.loading" :busy="filesystemBlocked" inspection-only read-only fs-label="SPIFFS"
+                :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
+                :error="spiffsInspectionError || spiffsState.error" :load-cancelled="spiffsState.loadCancelled"
+                :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
+                @select-partition="id => selectInspectedSpiffs(normalizePartitionId(id))" @refresh="readInspectedSpiffs()"
+                @navigate="navigateInspectedSpiffs" @navigate-up="navigateInspectedSpiffsUp"
+                @download-file="handleSpiffsDownloadFile" @view-file="handleSpiffsView" />
+              <FilesystemManagerTab v-else-if="connected && !readOnlyTrial" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsState.files" :status="spiffsState.status"
                 :loading="spiffsState.loading" :busy="spiffsState.busy" :saving="spiffsState.saving"
                 :read-only="spiffsState.readOnly" :read-only-reason="spiffsState.readOnlyReason"
@@ -478,7 +487,7 @@
           <v-card>
             <v-card-title class="text-h6">
               <v-icon start color="primary">mdi-folder-sync</v-icon>
-              Loading SPIFFS
+              {{ t('dialogs.spiffsLoading') }}
             </v-card-title>
             <v-card-text class="progress-dialog__body">
               <div class="progress-dialog__label">
@@ -490,7 +499,7 @@
             <v-card-actions class="progress-dialog__actions">
               <v-spacer />
               <v-btn variant="text" :disabled="spiffsLoadCancelRequested" @click="cancelSpiffsLoad">
-                Cancel
+                {{ t('dialogs.cancel') }}
               </v-btn>
             </v-card-actions>
           </v-card>
@@ -3444,13 +3453,14 @@ async function handleSpiffsRestore(file: File | null) {
 
 // Download a SPIFFS file to the host.
 async function handleSpiffsDownloadFile(name: string) {
-  if (!spiffsState.client) return;
+  if (!name) return;
   try {
-    const data = await spiffsState.client.read(name);
-    saveBinaryFile(name, data);
-    appendLog(`SPIFFS downloaded ${name} (${data.length.toLocaleString()} bytes).`, '[ESPConnect-Debug]');
+    const data = readOnlyTrial ? await readInspectedSpiffs(name) : await spiffsState.client?.read(name);
+    if (!data || (readOnlyTrial && !inspectionReader.value)) return;
+    saveBinaryFile(readOnlyTrial ? name.slice(name.lastIndexOf('/') + 1) : name, data);
+    appendLog(`SPIFFS file downloaded (${data.length.toLocaleString()} bytes).`, '[ESPConnect-Debug]');
   } catch (error) {
-    spiffsState.error = formatErrorMessage(error);
+    spiffsState.error = readOnlyTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
   }
 }
 
@@ -3527,13 +3537,15 @@ function showToast(message: string, options: ToastOptions = {}) {
 
 // Preview a SPIFFS file using the viewer dialog.
 async function handleSpiffsView(name: string) {
-  if (!spiffsState.client) return;
+  if (!readOnlyTrial && !spiffsState.client) return;
   const viewInfo = resolveSpiffsViewInfo(name);
   if (!viewInfo) {
     spiffsState.status = 'This file type cannot be previewed. Download it instead.';
     showToast('This file type cannot be previewed. Download it instead.', { color: 'info' });
     return;
   }
+  const inspected = readOnlyTrial ? await readInspectedSpiffs(name, true) : undefined;
+  if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
   spiffsViewerDialog.name = name;
@@ -3543,7 +3555,8 @@ async function handleSpiffsView(name: string) {
   spiffsViewerDialog.mode = viewInfo.mode;
   spiffsViewerDialog.source = 'spiffs';
   try {
-    const data = await spiffsState.client.read(name);
+    const data = inspected ?? await spiffsState.client?.read(name);
+    if (!data) return;
     if (data.length > SPIFFS_VIEWER_MAX_BYTES) {
       throw new Error(
         `File too large to preview (limit ${formatBytes(SPIFFS_VIEWER_MAX_BYTES) ?? SPIFFS_VIEWER_MAX_BYTES} bytes).`,
@@ -3560,7 +3573,7 @@ async function handleSpiffsView(name: string) {
     }
   } catch (error) {
     spiffsViewerDialog.error = formatErrorMessage(error);
-    console.error('[ESPConnect] SPIFFS preview failed', { name, error });
+    if (!readOnlyTrial) console.error('[ESPConnect] SPIFFS preview failed', { name, error });
   } finally {
     spiffsViewerDialog.loading = false;
   }
@@ -3604,6 +3617,10 @@ function cancelSpiffsBackup() {
 // Request cancellation of an in-progress SPIFFS load.
 function cancelSpiffsLoad() {
   if (!spiffsLoadingDialog.visible || spiffsLoadCancelRequested.value) {
+    return;
+  }
+  if (readOnlyTrial) {
+    cancelInspectedSpiffs();
     return;
   }
   spiffsLoadCancelRequested.value = true;
@@ -4143,6 +4160,7 @@ const baudChangeBusy = ref(false);
 const maintenanceBusy = ref(false);
 const downloadProgress = reactive<ProgressDialogState>({ visible: false, value: 0, label: '' });
 const downloadCancelRequested = ref(false);
+const spiffsManager = useSpiffsManager();
 const {
   spiffsState,
   spiffsLoadCancelRequested,
@@ -4151,7 +4169,7 @@ const {
   spiffsSaveDialog,
   spiffsRestoreDialog,
   spiffsViewerDialog,
-} = useSpiffsManager();
+} = spiffsManager;
 const littlefsManager = useLittlefsManager(LITTLEFS_DEFAULT_BLOCK_SIZE);
 const {
   littlefsState,
@@ -4218,7 +4236,7 @@ const flashReadStatus = ref<string | null>(null);
 const flashReadStatusType = ref<AlertType>('info');
 const appPartitions = ref<AppPartitionMetadata[]>([]);
 const appMetadataLoading = ref(false);
-const filesystemLoading = computed(() => littlefsState.loading || fatfsState.loading);
+const filesystemLoading = computed(() => spiffsState.loading || littlefsState.loading || fatfsState.loading);
 const filesystemBlocked = computed(() => readOnlyTrial && (
   appMetadataLoading.value || nvsState.loading || filesystemLoading.value
 ));
@@ -4229,6 +4247,17 @@ async function onFilesystemConnectionFailure(expected: string) {
   showToast(t('filesystem.inspection.connection', { expected }), { color: 'error' });
 }
 
+const {
+  read: readInspectedSpiffs,
+  select: selectInspectedSpiffs,
+  navigate: navigateInspectedSpiffs,
+  navigateUp: navigateInspectedSpiffsUp,
+  tree: spiffsTree,
+  clear: clearInspectedSpiffs,
+  cancel: cancelInspectedSpiffs,
+  error: spiffsInspectionError,
+  details: spiffsInspectionDetails,
+} = useFilesystemInspection(spiffsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
 const {
   read: readInspectedLittlefs,
   select: selectInspectedLittlefs,
@@ -4281,9 +4310,9 @@ const hasNvsPartitionSelected = computed(() =>
 );
 const spiffsPartitions = computed(() =>
   partitionTable.value
-    .filter(
-      entry =>
-        entry &&
+    .filter(entry => readOnlyTrial
+      ? inspectionReader.value?.canReadFilesystem(entry.offset, 'spiffs')
+      : entry &&
         typeof entry.type === 'number' &&
         typeof entry.subtype === 'number' &&
         entry.type === 0x01 &&
@@ -4298,6 +4327,9 @@ const spiffsPartitions = computed(() =>
     })),
 );
 const spiffsAvailable = computed(() => spiffsPartitions.value.length > 0);
+const spiffsVisibleFiles = computed(() =>
+  spiffsTree.files.filter(entry => isDirectChildPath(entry.path, spiffsTree.currentPath)),
+);
 const spiffsSelectedPartition = computed(() =>
   spiffsPartitions.value.find(partition => partition.id === spiffsState.selectedId) ?? null,
 );
@@ -4443,7 +4475,7 @@ const navigationItems = computed(() => [
     value: 'spiffs',
     icon: 'mdi-folder-wrench',
     disabled:
-      !connected.value || !spiffsAvailable.value || maintenanceNavigationLocked.value,
+      !connected.value || !spiffsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.littlefs'),
@@ -4728,8 +4760,10 @@ watch(
     if (readOnlyTrial) {
       resetNvsState();
       nvsState.selectedId = nvsPartitions.value[0]?.id ?? null;
+      clearInspectedSpiffs();
       clearInspectedLittlefs();
       clearInspectedFatfs();
+      spiffsState.selectedId = spiffsPartitions.value[0]?.id ?? null;
       littlefsState.selectedId = littleFsPartitions.value[0]?.id ?? null;
       fatfsState.selectedId = fatfsPartitions.value[0]?.id ?? null;
       return;
@@ -6140,6 +6174,7 @@ async function disconnectTransport() {
   const reader = inspectionReader.value;
   inspectionReader.value = null;
   if (readOnlyTrial) {
+    clearInspectedSpiffs();
     clearInspectedLittlefs();
     clearInspectedFatfs();
     closeSpiffsViewer();

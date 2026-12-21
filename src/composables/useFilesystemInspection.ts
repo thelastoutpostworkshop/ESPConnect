@@ -1,33 +1,51 @@
-import { computed, ref, type Ref } from 'vue';
+import { computed, reactive, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { FatfsDetails } from '../types/filesystem';
-import type { LittlefsDetails } from '../types/littlefs';
+import type { FatfsDetails, SpiffsDetails } from '../types/filesystem';
+import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
 import type { InspectionReader, FilesystemReadResult } from '../services/deviceBackend';
 import { SPIFFS_VIEWER_MAX_BYTES } from '../constants/filesystems';
 import { formatBytes } from '../utils/formatBytes';
-import type { useFatfsManager, useLittlefsManager } from './useFilesystemManagers';
+import type { useFatfsManager, useLittlefsManager, useSpiffsManager } from './useFilesystemManagers';
 
 type Issue = Exclude<FilesystemReadResult, { status: 'ok' }> | { status: 'tooLarge' };
 
-// Keep the directory tree and at most one file per selection. Never construct a
-// writable WASM client or estimate free space from the number of bytes inspected.
+type Manager = ReturnType<typeof useLittlefsManager | typeof useFatfsManager | typeof useSpiffsManager>;
+
+function inspectionTarget(manager: Manager) {
+  if ('spiffsState' in manager) {
+    return {
+      expectedFormat: 'spiffs', expected: 'SPIFFS', state: manager.spiffsState,
+      // The legacy SPIFFS manager uses a flat list. Only the inspector infers directories.
+      tree: reactive({ files: [] as LittlefsEntry[], currentPath: '/' }),
+      stopping: manager.spiffsLoadCancelRequested, dialog: manager.spiffsLoadingDialog,
+    } as const;
+  }
+  if ('littlefsState' in manager) {
+    return {
+      expectedFormat: 'littlefs', expected: 'LittleFS', state: manager.littlefsState, tree: manager.littlefsState,
+      stopping: manager.littlefsLoadCancelRequested, dialog: manager.littlefsLoadingDialog,
+    } as const;
+  }
+  return {
+    expectedFormat: 'fatfs', expected: 'FATFS', state: manager.fatfsState, tree: manager.fatfsState,
+    stopping: manager.fatfsLoadCancelRequested, dialog: manager.fatfsLoadingDialog,
+  } as const;
+}
+
+// SPIFFS provides a complete snapshot. LittleFS and FATFS fetch one file on demand.
+// Never construct a writable WASM client or infer free space from bytes inspected.
 export function useFilesystemInspection(
-  manager: ReturnType<typeof useLittlefsManager | typeof useFatfsManager>,
+  manager: Manager,
   reader: Readonly<Ref<InspectionReader | null>>,
   blocked: Readonly<Ref<boolean>>,
   onConnectionFailure: (expected: string) => Promise<void>,
 ) {
   const { t } = useI18n();
-  const littlefs = 'littlefsState' in manager;
-  const expectedFormat = littlefs ? 'littlefs' : 'fatfs';
-  const expected = littlefs ? 'LittleFS' : 'FATFS';
-  const state = littlefs ? manager.littlefsState : manager.fatfsState;
-  const stopping = littlefs ? manager.littlefsLoadCancelRequested : manager.fatfsLoadCancelRequested;
-  const dialog = littlefs ? manager.littlefsLoadingDialog : manager.fatfsLoadingDialog;
-  const details = ref<LittlefsDetails | FatfsDetails | null>(null);
+  const { expectedFormat, expected, state, tree, stopping, dialog } = inspectionTarget(manager);
+  const details = ref<LittlefsDetails | FatfsDetails | SpiffsDetails | null>(null);
   const usage = computed(() => {
     const info = details.value;
-    if (!info) return undefined;
+    if (!info || 'pageSize' in info) return undefined;
     // FAT capacity is its data area. LittleFS allocates metadata within its block pool.
     const fat = 'fatBits' in info;
     const unit = fat ? info.sectorSize * info.sectorsPerCluster : info.blockSize;
@@ -43,15 +61,15 @@ export function useFilesystemInspection(
     return t(`filesystem.inspection.${problem.status}`, { expected, limit: formatBytes(SPIFFS_VIEWER_MAX_BYTES) });
   });
   let active: AbortController | null = null;
-  let cached: { path: string; bytes: Uint8Array } | null = null;
+  let cached: ReadonlyMap<string, Uint8Array> | undefined;
 
   function clear() {
     details.value = null;
     state.error = null;
     issue.value = null;
-    cached = null;
-    state.files = [];
-    state.currentPath = '/';
+    cached = undefined;
+    tree.files = [];
+    tree.currentPath = '/';
     state.loadCancelled = false;
   }
 
@@ -61,9 +79,13 @@ export function useFilesystemInspection(
   }
 
   function navigate(path: string) {
-    if (!state.loading && (path === '/' || state.files.some(f => f.type === 'dir' && f.path === path))) {
-      state.currentPath = path;
+    if (!state.loading && (path === '/' || tree.files.some(f => f.type === 'dir' && f.path === path))) {
+      tree.currentPath = path;
     }
+  }
+
+  function navigateUp() {
+    navigate(tree.currentPath.slice(0, tree.currentPath.lastIndexOf('/')) || '/');
   }
 
   function cancel() {
@@ -78,7 +100,7 @@ export function useFilesystemInspection(
     if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset, expectedFormat)) return;
     issue.value = null;
     state.error = null;
-    const selected = path === undefined ? undefined : state.files.find(f => f.type === 'file' && f.path === path);
+    const selected = path === undefined ? undefined : tree.files.find(f => f.type === 'file' && f.path === path);
     if (path === undefined) {
       clear();
     } else {
@@ -87,7 +109,8 @@ export function useFilesystemInspection(
         issue.value = { status: 'tooLarge' };
         return;
       }
-      if (cached?.path === path) return cached.bytes;
+      const bytes = cached?.get(path);
+      if (bytes !== undefined || expectedFormat === 'spiffs') return bytes;
     }
 
     const controller = new AbortController();
@@ -96,15 +119,17 @@ export function useFilesystemInspection(
     const current = () => device === reader.value && offset === state.selectedId;
     state.loading = true;
     dialog.visible = true;
-    // Capacity is an upper bound, not a transfer total. Show bytes instead of a false percentage.
     dialog.value = 0;
     dialog.label = t('dialogs.connectingToDevice');
     try {
       const result = await device.readFilesystem({
         expectedFormat,
         offset, path, signal,
-        onProgress(bytesRead) {
-          if (current() && !signal.aborted) dialog.label = t('filesystem.inspection.progress', { size: formatBytes(bytesRead) });
+        onProgress(bytesRead, totalBytes) {
+          if (!current() || signal.aborted) return;
+          dialog.label = t('filesystem.inspection.progress', { size: formatBytes(bytesRead) });
+          // Only SPIFFS visits every block, so only its scan has a known total.
+          if (expectedFormat === 'spiffs' && totalBytes) dialog.value = 100 * bytesRead / totalBytes;
         },
       });
       if (!current()) return;
@@ -124,9 +149,11 @@ export function useFilesystemInspection(
           issue.value = { status: 'changed' };
           return;
         }
-        cached = { path: selected.path, bytes: result.bytes };
+        cached = new Map([[selected.path, result.bytes]]);
+      } else {
+        cached = result.cachedFiles;
       }
-      state.files = result.entries;
+      tree.files = result.entries;
       details.value = result.details;
       return result.bytes;
     } catch (cause) {
@@ -145,5 +172,5 @@ export function useFilesystemInspection(
     }
   }
 
-  return { read, select, navigate, clear, cancel, error, details, usage };
+  return { read, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
 }
