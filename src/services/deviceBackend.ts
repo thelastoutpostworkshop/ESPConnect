@@ -99,7 +99,7 @@ export interface InspectionResult {
     | { status: 'unavailable'; reason: 'not-found' | 'invalid' };
 }
 
-export type InspectS3 = (
+export type InspectBoard = (
   port: SerialPort,
   signal: AbortSignal,
   log: (message: string) => void,
@@ -110,7 +110,7 @@ export type InspectS3 = (
 // must never retry on a different backend.
 export type DeviceBackend =
   | { kind: 'esptool'; requestPort: typeof requestSerialPort; createClient: typeof createEsptoolClient }
-  | { kind: 'espstub'; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectS3 };
+  | { kind: 'espstub'; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
 
 export const deviceBackend: DeviceBackend = {
   kind: 'esptool',

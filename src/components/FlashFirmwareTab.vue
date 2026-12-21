@@ -191,7 +191,7 @@
       </v-alert>
       <v-alert v-else-if="registerReference" type="info" variant="tonal" border="start" density="comfortable"
         class="register-info">
-        <div v-if="espstubTrial">{{ t('flashFirmware.registerAccess.unsupported') }}</div>
+        <div v-if="espstubTrial">{{ t('flashFirmware.registerAccess.unsupported', { chip: chipName }) }}</div>
         <div v-else class="register-info__title">{{ registerReference.title }}</div>
         <div class="register-info__link">
           <a :href="registerReference.url" target="_blank" rel="noopener">{{ t('flashFirmware.registerAccess.technicalReferenceLink') }}</a>
@@ -199,7 +199,7 @@
       </v-alert>
       <v-row density="comfortable">
         <v-col cols="12" :md="espstubTrial ? 4 : 6">
-          <v-text-field :model-value="registerAddress" :label="t('flashFirmware.registerAccess.registerAddress')" :placeholder="espstubTrial ? '0x60004004' : '0x60000000'"
+          <v-text-field :model-value="registerAddress" :label="t('flashFirmware.registerAccess.registerAddress')" :placeholder="espstubTrial ? registerPlaceholder : '0x60000000'"
             density="comfortable" :disabled="registerBusy" data-testid="register-address-input"
             @update:model-value="value => emit('update:registerAddress', value)" />
         </v-col>
@@ -382,6 +382,7 @@ const props = withDefaults(
     selectedRegisterInfo?: RegisterOption | null;
     validRegisterTest?: boolean;
     registerOptions?: RegisterOption[];
+    chipName?: string;
     registerReference?: RegisterReference | null;
     registerReadResult?: string | null;
     registerStatus?: string | null;
@@ -464,6 +465,9 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const registerBusy = computed(() => props.busy || props.maintenanceBusy);
+const registerPlaceholder = computed(() =>
+  props.registerOptions.find(item => item.label === 'GPIO_OUT_REG')?.address ?? props.registerOptions[0]?.address
+);
 const allowedMask = computed(() => props.selectedRegisterInfo?.writeMask);
 const registerValueDisabled = computed(() => registerBusy.value || (props.espstubTrial && !allowedMask.value));
 const flashWriteDisabled = computed(() => (props.espstubTrial && !props.canProgram) || props.busy || props.maintenanceBusy);

@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n';
 import type { FlashChange, FlashSnapshot, InspectionReader } from '../services/deviceBackend';
 import type { AlertType, EraseFlashPayload, FlashPartitionOption, ProgressDialogState } from '../types/flash-firmware';
 import { connectionLabel } from '../utils/connectionLabel';
-import { fitsFlash, flashNumber, sectorSize } from '../utils/flashProgram';
+import { FirmwareTargetError, fitsFlash, flashNumber, sectorSize } from '../utils/flashProgram';
 
 interface ProgrammingContext {
   reader: Readonly<Ref<InspectionReader | null>>;
@@ -139,8 +139,14 @@ export function useFlashProgramming(context: ProgrammingContext) {
       context.refresh(snapshot);
       resultType.value = 'success';
       result.value = t('flashFirmware.programming.verified', { size: verifiedBytes.toLocaleString() }) + ' · ' + connection;
-    } catch {
+    } catch (error) {
       if (reader.value !== current) return;
+      if (error instanceof FirmwareTargetError) {
+        // File validation happened before importing a writer or opening a port.
+        statusType.value = 'warning';
+        status.value = t('flashFirmware.programming.targetMismatch');
+        return;
+      }
       const key = verified ? 'refreshFailed' : controller.signal.aborted ? 'stopped' : 'failed';
       await context.failure(t('flashFirmware.programming.' + key));
     } finally {

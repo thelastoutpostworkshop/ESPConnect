@@ -13,6 +13,18 @@ export function fitsFlash(offset: number, length: number, capacity: number) {
     length > 0 && length <= capacity - offset;
 }
 
+export class FirmwareTargetError extends Error {}
+
+// Raw flash data does not necessarily contain an ESP image. Only check a
+// recognizable bootloader or app header at the beginning of the input.
+export function checkFirmwareTarget(bytes: Uint8Array, chipId: number) {
+  if (bytes.length < 32 || bytes[0] !== 0xe9 || bytes[1] < 1 || bytes[1] > 16 || bytes[23] > 1) return;
+  const header = new DataView(bytes.buffer, bytes.byteOffset, 32);
+  const firstSegment = header.getUint32(28, true);
+  if (!firstSegment || firstSegment > bytes.length - 32) return;
+  if (header.getUint16(12, true) !== chipId) throw new FirmwareTargetError('Firmware target mismatch');
+}
+
 type Operation =
   | { type: 'write'; offset: number; bytes: Uint8Array }
   | { type: 'erase'; offset: number; length: number };
@@ -46,7 +58,7 @@ export function planFlash(change: FlashChange, capacity: number): Operation[] {
   } else {
     throw new RangeError('Expected a complete flash backup');
   }
-  // On a blank S3, install the boot header only after the rest of the image verifies.
+  // On a blank device, install the boot header only after the rest of the image verifies.
   const batch: Operation[] = [];
   if (capacity > sectorSize) batch.push({ type: 'write', offset: sectorSize, bytes: image.subarray(sectorSize) });
   batch.push({ type: 'write', offset: 0, bytes: image.subarray(0, sectorSize) });

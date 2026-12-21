@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { fitsFlash, flashNumber, maxProgramBytes, planFlash, sectorSize } from './flashProgram';
+import { checkFirmwareTarget, FirmwareTargetError, fitsFlash, flashNumber, maxProgramBytes, planFlash, sectorSize } from './flashProgram';
 
 const capacity = 4 * sectorSize;
 const erase = { kind: 'erase', offset: 0, length: sectorSize } as const;
 
 describe('ESPStub flash programming', () => {
+  it.each([[9, 16], [16, 9]])('checks an ESP image for chip %i before opening the writer', (chip, other) => {
+    const bytes = new Uint8Array(1024).subarray(3);
+    bytes.set([0xe9, 1]);
+    const header = new DataView(bytes.buffer, bytes.byteOffset);
+    header.setUint16(12, chip, true);
+    header.setUint32(28, 256, true);
+    expect(() => checkFirmwareTarget(bytes, chip)).not.toThrow();
+    expect(() => checkFirmwareTarget(bytes, other)).toThrow(FirmwareTargetError);
+    // A random magic byte or a partial sector is not enough to infer an image target.
+    for (const partial of [bytes.slice(0, 16), bytes.slice(0, 128), new Uint8Array(4096).fill(0xe9)]) {
+      expect(() => checkFirmwareTarget(partial, other)).not.toThrow();
+    }
+  });
+
   it('accepts only whole decimal or hexadecimal inputs within the detected flash', () => {
     expect(flashNumber(' 0X1FF ')).toBe(511);
     expect(flashNumber('000123')).toBe(123);

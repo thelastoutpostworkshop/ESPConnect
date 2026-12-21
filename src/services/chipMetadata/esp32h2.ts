@@ -43,65 +43,41 @@ export const MEMORY_MAP: Array<[number, number, string]> = [
   [0x600fe000, 0x60100000, 'MEM_INTERNAL2'],
 ];
 
-// type Loader = {
-//   chipName?: string;
-//   chipRevision?: number;
-//   macAddr?: () => number[];
-//   readReg: (addr: number) => Promise<number>;
-// };
-
 export async function readEsp32H2Metadata(loader: ESPLoader): Promise<ChipMetadata> {
-  const readEfuse = async (wordIndex: number) => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * wordIndex);
+  const word4 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * 4));
+  const word3 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * 3));
 
-  const getPkgVersion = async () => {
-    const word4 = await readEfuse(4);
-    return word4 & 0x07;
-  };
-
-  const getMinorChipVersion = async () => {
-    const word3 = await readEfuse(3);
-    return (word3 >> 18) & 0x07;
-  };
-
-  const getMajorChipVersion = async () => {
-    const word3 = await readEfuse(3);
-    return (word3 >> 21) & 0x03;
-  };
-
-  const getChipDescription = async () => {
-    const pkgVer = await getPkgVersion();
-    const base = pkgVer === 0 ? 'ESP32-H2' : 'unknown ESP32-H2';
-    const majorRev = await getMajorChipVersion();
-    const minorRev = await getMinorChipVersion();
-    return `${base} (revision v${majorRev}.${minorRev})`;
-  };
-
-  const getChipFeatures = async () => ['BT 5 (LE)', 'IEEE802.15.4', 'Single Core', '96MHz'];
-
-  const getCrystalFreq = async () => 32; // ESP32-H2 XTAL fixed to 32MHz
-
-  const pkgVersion = await safeCall(getPkgVersion);
-  const majorVersion = await safeCall(getMajorChipVersion);
-  const minorVersion = await safeCall(getMinorChipVersion);
-  const description = (await safeCall(getChipDescription)) ?? loader.chipName ?? CHIP_NAME;
-  const features = await safeCall(getChipFeatures);
-  const crystalFreq = await safeCall(getCrystalFreq);
-
-  return {
-    description,
-    features,
-    crystalFreq,
+  return describeEsp32H2({
+    crystalFreq: 32,
     macAddress: undefined,
-    pkgVersion,
+    pkgVersion: word4 === undefined ? undefined : word4 & 0x07,
     chipRevision: loader.chipRevision ?? undefined,
-    majorVersion,
-    minorVersion,
-    flashVendor: undefined,
-    psramVendor: undefined,
+    majorVersion: word3 === undefined ? undefined : (word3 >>> 21) & 0x03,
+    minorVersion: word3 === undefined ? undefined : (word3 >>> 18) & 0x07,
     flashCap: undefined,
-    psramCap: undefined,
     blockVersionMajor: undefined,
     blockVersionMinor: undefined,
+  }, loader.chipName ?? CHIP_NAME);
+}
+
+// Both backends supply decoded fields. Keep H2 features independent of S3 memory codes.
+export function describeEsp32H2(
+  fields: Omit<ChipMetadata, 'description' | 'features' | 'flashVendor' | 'psramVendor' | 'psramCap'>,
+  fallbackName = CHIP_NAME,
+): ChipMetadata {
+  const { pkgVersion, majorVersion, minorVersion } = fields;
+  const base = pkgVersion === 0 ? CHIP_NAME : 'unknown ESP32-H2';
+  const description = pkgVersion === undefined || majorVersion === undefined || minorVersion === undefined
+    ? fallbackName
+    : `${base} (revision v${majorVersion}.${minorVersion})`;
+
+  return {
+    ...fields,
+    description,
+    features: ['BT 5 (LE)', 'IEEE802.15.4', 'Single Core', '96MHz'],
+    flashVendor: undefined,
+    psramVendor: undefined,
+    psramCap: undefined,
   };
 }
 

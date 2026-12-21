@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// The normal suite aliases esptoolClient to a mock. Run this trial through Vite's real S3 mode.
+// The normal suite aliases esptoolClient to a mock. Run this trial through Vite's real ESPStub adapter.
 const baseURL = 'http://127.0.0.1:4183';
 
 export default defineConfig({

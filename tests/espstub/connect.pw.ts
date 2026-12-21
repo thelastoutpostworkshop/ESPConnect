@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
+import { h2Firmware } from '../../../ESPStub/client/src/firmware-h2';
+import { h2WriterFirmware } from '../../../ESPStub/client/src/firmware-h2-writer';
+
+type TrialChip = 'ESP32-S3' | 'ESP32-H2';
 
 type Scenario =
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
@@ -10,7 +14,7 @@ type Scenario =
   | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
   | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch'
-  | 'flash-program-uart' | 'flash-erase' | 'flash-protected' | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
+  | 'flash-program-uart' | 'flash-chip-swap' | 'flash-erase' | 'flash-protected' | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
@@ -22,6 +26,8 @@ declare global {
   interface Window {
     trial: {
       commands: number[];
+      uploads: number[][];
+      swapChip: () => void;
       reads: [number, number][];
       hashes: [number, number][];
       mutations: [number, number][];
@@ -65,7 +71,11 @@ function flashImage(blank = false) {
 type FlashFixture = { image: string; digest: number[] };
 
 // Only replace Web Serial. The real adapter loads the assembly image and validates every reply.
-function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volumes?: string[]; flash?: FlashFixture }) {
+function installSerial({ scenario, target, volumes, flash }: {
+  scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture;
+}) {
+  // Both native USB targets share the same port identifiers, MAC and flash.
+  let chipId = target === 'ESP32-H2' ? 16 : 9;
   const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
   let passes = 0;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
@@ -383,8 +393,10 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       if (offset === 0x10000) return new Uint8Array(length).fill(0xff);
       if (offset === 0x110000 || offset === 0x210000) {
         const prefix = new Uint8Array(length);
-        // S3 image header, first segment header, then esp_app_desc_t through idf_ver.
-        prefix.set(words(0x03e9, 0x40381234, 0, 9, 0, 0, 0x3c000020, 256, 0xabcd5432));
+        // Image header, first segment header, then esp_app_desc_t through idf_ver.
+        const h2 = chipId === 16;
+        prefix.set(words(0x03e9, h2 ? 0x40801234 : 0x40381234, 0, chipId, 0, 0,
+          h2 ? 0x42000020 : 0x3c000020, 256, 0xabcd5432));
         if (scenario === 'skipped-prefix' && offset === 0x110000) prefix.fill(0, 32, 36);
         prefix.set(encoder.encode('1.4.7'), 32 + 16);
         prefix.set(encoder.encode(offset === 0x110000 ? 'Beacon' : 'Weather station'), 32 + 48);
@@ -407,6 +419,7 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   }
 
   const registers = new Map([
+    [0x600916fc, 0xa1234567], [0x60091004, 0x80],
     [0x60000004, 0x80001234], [0x60004554, 0x500], [0x600046fc, 0xa1234567],
     [0x60004020, scenario === 'register-enabled' ? 2 : 0], [0x60004558, 0x100], [0x60004004, 0x80],
   ]);
@@ -429,18 +442,28 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
         if (scenario === 'monitor-connect-timeout-uart' && window.trial.opens === 1) return;
         if (scenario === 'monitor-timeout-uart' && window.trial.opens === 3) return;
         return reply();
-      case 13: case 5: case 7: return reply(); // SPI_ATTACH, MEM_BEGIN, MEM_DATA
+      case 13: return reply(); // SPI_ATTACH
+      case 5: { // MEM_BEGIN
+        const [, , , address] = commandWords(frame, 4);
+        if (chipId === 16 && address !== 0x40800000) throw Error('Unexpected H2 load address');
+        window.trial.uploads.push([]);
+        return reply();
+      }
+      case 7: // MEM_DATA
+        window.trial.uploads.at(-1)!.push(...commandBody(frame).subarray(16));
+        return reply();
       case 0x14: {
         const flags = scenario === 'flash-protected' && window.trial.opens > 1 ? 1 : 0;
-        return reply(words(flags, 0, 0, scenario === 'wrong-chip' ? 5 : 9, 0));
+        return reply(words(flags, 0, 0, scenario === 'wrong-chip' ? 5 : chipId, 0));
       }
       case 10: {
         const [address] = commandWords(frame, 1);
-        if (address === 0x60007044) return reply(undefined, 0xccddeeff);
+        const mac = chipId === 16 ? 0x600b0844 : 0x60007044;
+        if (address === mac) return reply(undefined, 0xccddeeff);
         const changed = (scenario === 'changed-board' && window.trial.opens > 1) ||
           (scenario === 'flash-swap' && window.trial.opens > 2) ||
           (scenario === 'monitor-swap' && window.trial.opens === 3);
-        if (address === 0x60007048) return reply(undefined, changed ? 0xaabc : 0xaabb);
+        if (address === mac + 4) return reply(undefined, changed ? 0xaabc : 0xaabb);
         window.trial.registers.push([address]);
         if (started || !registers.has(address)) throw Error('Unexpected READ_REG');
         return reply(undefined, registers.get(address));
@@ -448,13 +471,15 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       case 9: {
         const [address, value, mask, delay] = commandWords(frame, 4);
         window.trial.registers.push([address, value, mask, delay]);
-        if (started || (address !== 0x600046fc && address !== 0x60004004)) throw Error('Unexpected WRITE_REG');
+        const allowed = chipId === 16 ? [0x600916fc] : [0x600046fc, 0x60004004];
+        if (started || !allowed.includes(address)) throw Error('Unexpected WRITE_REG');
         // Acknowledge the restore but leave the test value in place to exercise read-back verification.
         if (scenario !== 'register-restore' || window.trial.commands.filter(op => op === 9).length === 1)
           registers.set(address, ((registers.get(address)! & ~mask) | (value & mask)) >>> 0);
         return reply();
       }
       case 6:
+        if (chipId === 16 && commandWords(frame, 2)[1] !== 0x40800000) throw Error('Unexpected H2 entry');
         reply();
         send(new TextEncoder().encode('OHAI'));
         started = true;
@@ -462,7 +487,7 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       case 0xe2: {
         const changed = scenario === 'changed-flash' && window.trial.opens > 1;
         const flashId = chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068;
-        return reply(words(changed ? 0x164069 : flashId, 9, 1, 0x8000, 0, 0, 0, 0));
+        return reply(words(changed ? 0x164069 : flashId, chipId, 1, 0x8000, chipId === 16 ? (1 << 24) | (1 << 18) : 0, 0, 0, 0));
       }
       case 0xe9:
         if (scenario === 'lost') return rx.close();
@@ -569,6 +594,7 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       const supported = uart ? [115200, 460800, 921600, 1500000] : [115200];
       if (!supported.includes(baudRate) || port.readable) throw Error('Unexpected open at ' + baudRate);
       window.trial.opens++;
+      if (scenario === 'flash-chip-swap' && window.trial.opens === 3) window.trial.swapChip();
       started = false;
       downloadMode = resetAsserted = monitoring = false;
       port.readable = new ReadableStream({ start(controller) { rx = controller; } });
@@ -592,6 +618,8 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
     commands: [], reads: [], hashes: [], mutations: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
+    uploads: [],
+    swapChip() { chipId = chipId === 16 ? 9 : 16; },
     monitorTx: [], monitorResets: 0,
     emitText: text => rx.enqueue(encoder.encode(text)),
     endStream: () => rx.close(),
@@ -599,10 +627,10 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   };
 }
 
-async function connect(page: Page, scenario: Scenario, baudRate?: number) {
+async function connect(page: Page, scenario: Scenario, baudRate?: number, target: TrialChip = 'ESP32-S3') {
   const forbidden: string[] = [];
   page.on('request', request => {
-    if (/firmware-writer|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
+    if (/firmware-(?:h2-)?writer|\/(?:h2-)?programmer\.ts|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
       forbidden.push(request.url());
     }
   });
@@ -624,7 +652,7 @@ async function connect(page: Page, scenario: Scenario, baudRate?: number) {
     const range = blank ? image.subarray(0x1f0db) : image.subarray(0xd000, 0xe000);
     flash = { image: image.toString('base64'), digest: [...createHash('md5').update(range).digest()] };
   }
-  await page.addInitScript(installSerial, { scenario, volumes, flash });
+  await page.addInitScript(installSerial, { scenario, target, volumes, flash });
   await page.goto('/');
   if (baudRate !== undefined) {
     await expect(page.getByTestId('baud-select')).toContainText('921600');
@@ -730,6 +758,173 @@ for (const transport of ['usb', 'uart'] as const) {
       [0xd000, 32], [0xe000, 32],
     ]);
     expect(forbidden).toEqual([]);
+  });
+}
+
+test('detects H2 over native USB in one upload and detects S3 on the same port after reconnect', async ({ page }) => {
+  const forbidden = await connect(page, 'usb', 1500000, 'ESP32-H2');
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toContainText('ESP32-H2 (revision v0.1)');
+  await expect(summary).toContainText('32 MHz');
+  await expect(summary).toContainText('ESP32-H2 (QFN32)');
+  await expect(summary).toContainText('4 mm x 4 mm');
+  await expect(summary.locator('.detail-card__item').filter({
+    has: page.getByText('Embedded Flash', { exact: true }),
+  })).toContainText('4MB');
+  await expect(summary).toContainText('USB Serial/JTAG');
+  await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
+  await expect(summary).toContainText('Secure Boot');
+  await expect(summary).not.toContainText(/ESP32-S3|Embedded PSRAM/);
+  await expect(page.getByTestId('connection-status')).toContainText('ESP32-H2');
+  const baud = page.getByTestId('baud-select');
+  await expect(baud).toContainText('1500000');
+  await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
+  const first = await page.evaluate(() => window.trial);
+  expect([first.requests, first.opens, first.closes]).toEqual([1, 1, 1]);
+  expect(first.commands).toEqual([8, 0x14, 10, 10, 13, 5, 7, 6, 0xe2, 0xe9, 0xe3]);
+  expect(first.uploads).toEqual([[...h2Firmware.segments[0].data]]);
+  await page.getByTestId('disconnect-btn').click();
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await page.evaluate(() => window.trial.swapChip());
+  await page.getByTestId('connect-btn').click();
+  await expect(summary).toContainText('ESP32-S3');
+  await expect(summary).not.toContainText('ESP32-H2');
+  await expect(summary).toContainText('40 MHz');
+  const second = await page.evaluate(() => window.trial);
+  expect([second.requests, second.opens, second.closes]).toEqual([2, 2, 2]);
+  expect(second.baudRates).toEqual([115200, 115200]);
+  expect(forbidden).toEqual([]);
+});
+
+test('refuses an H2 on UART at ROM identification without fallback', async ({ page }) => {
+  const forbidden = await connect(page, 'uart', undefined, 'ESP32-H2');
+  await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(1);
+  await expect(page.getByRole('dialog')).toContainText('USB Serial/JTAG');
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(page.getByTestId('device-summary')).toHaveCount(0);
+  const { opens, closes, commands } = await page.evaluate(() => window.trial);
+  expect([opens, closes]).toEqual([1, 1]);
+  expect(commands).toEqual([8, 0x14]);
+  expect(forbidden).toEqual([]);
+});
+
+test('reads H2 NVS, application headers and OTA on demand from the original layout', async ({ page }) => {
+  const forbidden = await connect(page, 'nvs-usb', undefined, 'ESP32-H2');
+  const { panel, read } = await openNvs(page, 'ESP32-H2');
+  await read.click();
+  await expect(panel.locator('.nvs-inspector__table')).toContainText('North fixture');
+  await page.getByText('Apps', { exact: true }).click();
+  const selected = page.locator('.apps-tab__card').filter({ hasText: 'trial_b' });
+  await expect(selected).toContainText('Weather station');
+  await expect(selected).toContainText('0x40801234');
+  await expect(selected).toContainText('OTA selected');
+  await expect(page.locator('.apps-tab')).toContainText('OTA selection: ota_1 (sequence 2)');
+  const { opens, closes, commands, reads } = await page.evaluate(() => window.trial);
+  expect([opens, closes]).toEqual([3, 3]);
+  expect(commands.filter(op => op === 0xe9)).toHaveLength(1);
+  expect(reads.filter(([at]) => at === 0xc000)).toHaveLength(3);
+  expect(forbidden).toEqual([]);
+});
+
+test('uses H2 detection for a LittleFS snapshot and previews without reopening', async ({ page }) => {
+  const forbidden = await connect(page, 'lfs-usb', undefined, 'ESP32-H2');
+  const { read, table } = await openFilesystem(page, 'LittleFS', 'ESP32-H2');
+  await read.click();
+  await expect(table).toContainText('hello.txt');
+  await checkFilesystemReads(page, 16);
+  await previewHello(page, table);
+  const { opens, closes, commands } = await page.evaluate(() => window.trial);
+  expect([opens, closes]).toEqual([2, 2]);
+  expect(commands.filter(op => op === 0xe9)).toHaveLength(1);
+  expect(forbidden).toEqual([]);
+});
+
+test('uses only H2 ROM register presets and restores the GPIO date field', async ({ page }) => {
+  const { card, address, value, mask, read, write, confirm, forbidden } = await openRegisters(page, 'usb', 'ESP32-H2');
+  await expect(address).toHaveAttribute('placeholder', '0x60091004');
+  await address.fill('0x600046FC'); // The S3 preset must be unavailable on this board.
+  await expect(read).toBeDisabled();
+  await expect(card.locator('.register-info')).toContainText('ESP32-H2');
+  await expect(card.locator('.register-info__link a')).toHaveAttribute('href', /esp32[-_]h2/i);
+  await address.fill('0x60091004');
+  await expect(write).toBeDisabled();
+  await read.click();
+  await expect(card).toContainText(/Read 0x60091004 = 0x0*80/i);
+  await address.fill('0x600916FC');
+  await value.fill('0xC0');
+  await mask.fill('0xFF');
+  await write.click();
+  await confirm.click();
+  await expect(card).toContainText(/Before 0xA1234567.*Test 0xA12345C0.*Restored 0xA1234567/i);
+  const { registers, commands, opens, closes } = await page.evaluate(() => window.trial);
+  const date = 0x600916fc;
+  expect(registers).toEqual([[0x60091004], [date], [date], [date, 0xc0, 0xff, 0], [date], [date, 0x67, 0xff, 0], [date]]);
+  expect(commands.filter(op => op === 6)).toHaveLength(1);
+  expect([opens, closes]).toEqual([3, 3]);
+  expect(forbidden).toEqual([]);
+});
+
+test('rejects an S3 boot image on H2 before loading a writer or reopening the port', async ({ page }) => {
+  const { forbidden } = await openFlashTools(page, 'flash-erase', 'ESP32-H2');
+  const image = Buffer.alloc(512);
+  image.set([0xe9, 1]); // ESP image with one segment.
+  image.writeUInt32LE(0x40381234, 4);
+  image.writeUInt16LE(9, 12); // S3 image chip ID.
+  image[23] = 1;
+  image.writeUInt32LE(0x3c000020, 24);
+  image.writeUInt32LE(256, 28);
+  const program = await selectBinary(page, image, '0x0');
+  await confirmMutation(page, program, 'Flash Firmware');
+  await expect(page.getByTestId('program-status')).toContainText(/firmware targets a different chip/i);
+  await expect(page.getByTestId('connection-status')).toContainText('ESP32-H2');
+  const { opens, closes, mutations } = await page.evaluate(() => window.trial);
+  expect([opens, closes]).toEqual([1, 1]);
+  expect(mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
+test('loads only the H2 writer after confirmation and refreshes with the H2 inspector', async ({ page }) => {
+  const { integrity, compute, forbidden } = await openFlashTools(page, 'flash-erase', 'ESP32-H2');
+  const expected = flashImage();
+  await selectFlashPartition(page, integrity);
+  await compute.click();
+  const digest = createHash('md5').update(expected.subarray(0xd000, 0xe000)).digest('hex');
+  await expect(integrity.locator('code')).toHaveText(digest);
+  const bytes = Buffer.alloc(4096, 0xc0);
+  bytes.copy(expected, 0x13000);
+  const program = await selectBinary(page, bytes, '0x13000');
+  await program.click();
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Flash Firmware', exact: true });
+  await expect(confirm).toBeVisible();
+  expect(forbidden).toEqual([]);
+  await confirm.click();
+  await expect(page.getByTestId('program-status')).toContainText(/Verified.*USB Serial\/JTAG/);
+  await expect(integrity.locator('code')).toHaveCount(0);
+  await checkChip(page, expected);
+  const { uploads, commands, mutations, hashes, opens, closes } = await page.evaluate(() => window.trial);
+  const inspector = [...h2Firmware.segments[0].data];
+  expect(uploads).toEqual([inspector, inspector, [...h2WriterFirmware.segments[0].data], inspector, inspector]);
+  expect(forbidden.map(url => new URL(url).pathname.split('/').at(-1)).sort())
+    .toEqual(['firmware-h2-writer.ts', 'h2-programmer.ts']);
+  expect(commands.filter(op => op === 0xe9)).toHaveLength(2);
+  expect(mutations).toEqual([[0xe5, 0x13000], [0xe7, 0x13000]]);
+  expect(hashes).toEqual([[0xd000, 4096]]);
+  expect([opens, closes]).toEqual([5, 5]);
+});
+
+for (const phase of ['programming', 'refresh'] as const) {
+  test('rejects a switch from H2 to S3 on the same port during ' + phase, async ({ page }) => {
+    const refreshing = phase === 'refresh';
+    const scenario = refreshing ? 'flash-chip-swap' : 'flash-erase';
+    const { backup } = await openFlashTools(page, scenario, 'ESP32-H2');
+    await selectFlashPartition(page, backup);
+    if (!refreshing) await page.evaluate(() => window.trial.swapChip());
+    await confirmMutation(page, backup.getByRole('button', { name: 'Erase Selected Partition' }), 'Erase Flash');
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    const { commands, mutations, opens, closes } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual(refreshing ? [3, 3] : [2, 2]);
+    expect(mutations).toEqual(refreshing ? [[0xe5, 0xd000]] : []);
+    expect(commands.slice(commands.lastIndexOf(8))).toEqual([8, 0x14]);
   });
 }
 
@@ -933,8 +1128,8 @@ function nvsMenu(page: Page) {
   return page.locator('.app-drawer__list-item').filter({ hasText: 'NVS Inspector' });
 }
 
-async function openNvs(page: Page) {
-  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+async function openNvs(page: Page, target: TrialChip = 'ESP32-S3') {
+  await expect(page.getByTestId('device-summary')).toContainText(target);
   await nvsMenu(page).click();
   const panel = page.locator('.nvs-inspector');
   const selector = panel.locator('.v-select').first();
@@ -1070,8 +1265,8 @@ function filesystemMenu(page: Page, fs: BrowserFs) {
   return page.locator('.app-drawer__list-item').filter({ hasText: fs + ' Tools' });
 }
 
-async function openFilesystem(page: Page, fs: BrowserFs) {
-  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+async function openFilesystem(page: Page, fs: BrowserFs, target: TrialChip = 'ESP32-S3') {
+  await expect(page.getByTestId('device-summary')).toContainText(target);
   const initial = await page.evaluate(() => window.trial.reads);
   await filesystemMenu(page, fs).click();
   // Both panels can be visible during Vuetify's transition between filesystem tools.
@@ -1098,9 +1293,9 @@ function ranges(parts: [number, number][]) {
   return result;
 }
 
-async function openFlashTools(page: Page, scenario: Scenario) {
-  const forbidden = await connect(page, scenario);
-  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+async function openFlashTools(page: Page, scenario: Scenario, target: TrialChip = 'ESP32-S3') {
+  const forbidden = await connect(page, scenario, undefined, target);
+  await expect(page.getByTestId('device-summary')).toContainText(target);
   await page.getByText('Flash Tools', { exact: true }).click();
   const backup = page.getByTestId('tool-backup-card');
   const integrity = page.getByTestId('tool-integrity-card');
@@ -1518,8 +1713,8 @@ for (const scenario of ['flash-stop', 'flash-corrupt'] as const) {
   });
 }
 
-async function openRegisters(page: Page, scenario: Scenario) {
-  const { forbidden } = await openFlashTools(page, scenario);
+async function openRegisters(page: Page, scenario: Scenario, target: TrialChip = 'ESP32-S3') {
+  const { forbidden } = await openFlashTools(page, scenario, target);
   const card = page.getByTestId('tool-register-card');
   const address = card.getByTestId('register-address-input').locator('input');
   const value = card.getByTestId('register-value-input').locator('input');

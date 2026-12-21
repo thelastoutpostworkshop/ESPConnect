@@ -225,7 +225,7 @@
                 :selected-register-info="selectedRegisterInfo" :valid-register-test="!!registerTest"
                 :register-read-result="registerReadResult" :register-status="registerStatus"
                 :register-status-type="registerStatusType" :register-options="registerOptions"
-                :register-reference="registerReference" :md5-offset="md5Offset" :md5-length="md5Length"
+                :chip-name="chipDetails?.name" :register-reference="registerReference" :md5-offset="md5Offset" :md5-length="md5Length"
                 :md5-result="md5Result" :md5-connection="md5Connection" :md5-status="md5Status" :md5-status-type="md5StatusType"
                 :flash-read-offset="flashReadOffset" :flash-read-length="flashReadLength"
                 :flash-read-status="flashReadStatus" :flash-read-status-type="flashReadStatusType"
@@ -776,7 +776,7 @@ import {
   OTA_SELECT_ENTRY_SIZE,
   asciiDecoder,
 } from './constants/app';
-import { PACKAGE_LABELS, ECO_LABELS, EMBEDDED_FLASH_CAPACITY, EMBEDDED_PSRAM_CAPACITY, PACKAGE_FORM_FACTORS } from './constants/chipLabels';
+import { PACKAGE_LABELS, ECO_LABELS, EMBEDDED_FLASH_CAPACITY, EMBEDDED_PSRAM_CAPACITY, packageFormFactor } from './constants/chipLabels';
 import { JEDEC_FLASH_PARTS, JEDEC_MANUFACTURERS, VENDOR_ALIASES, JEDEC_CAPACITY_CODES } from './constants/flashIds';
 import {
   getUsbDeviceInfo, DEFAULT_FLASH_BAUD,
@@ -4134,7 +4134,7 @@ const isE2E =
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
 const serialSupported = isE2E || 'serial' in navigator;
 const espstubTrial = deviceBackend.kind === 'espstub';
-let pendingS3: AbortController | null = null;
+let pendingInspection: AbortController | null = null;
 const inspectionReader = shallowRef<InspectionReader | null>(null);
 const recordedOta = shallowRef<RecordedOta | null>(null);
 const { t } = useI18n();
@@ -5242,26 +5242,23 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
 // Apply register lookup data for the selected chip.
 function applyRegisterGuide(chipKey: string | null | undefined, diagnostics?: InspectionReader['diagnostics']) {
   const guide = chipKey ? (registerGuides as Record<string, any>)[chipKey] : undefined;
-  if (!guide) {
-    registerOptions.value = [];
-    registerReference.value = null;
-    return;
-  }
-  registerReference.value = guide.reference || null;
-  if (espstubTrial) {
-    // The diagnostics catalog is authoritative. The guide supplies shortcuts and reference links only.
-    const presets = new Map<string, string>(guide.registers.map((item: { address: string; url: string }) =>
+  if (espstubTrial && chipKey) {
+    // A chip can have a diagnostic catalog without a legacy shortcut guide.
+    const manual = findChipDocs(chipKey, currentLanguage.value)?.technicalReferenceManual;
+    registerReference.value = guide?.reference ?? (manual ? { title: chipKey, url: manual } : null);
+    const presets = new Map<string, string>((guide?.registers ?? []).map((item: { address: string; url: string }) =>
       [item.address, item.url]));
     registerOptions.value = (diagnostics?.registers ?? []).map(({ name, address, writeMask }) => ({
       label: name,
       address: registerHex(address),
       writeMask: writeMask ? registerHex(writeMask) : undefined,
       description: '',
-      link: presets.get(registerHex(address)) ?? guide.reference?.url ?? null,
+      link: presets.get(registerHex(address)) ?? registerReference.value?.url ?? null,
     })).sort((a, b) => Number(presets.has(b.address)) - Number(presets.has(a.address)));
     return;
   }
-  registerOptions.value = (guide.registers || []).map((entry: any) => {
+  registerReference.value = guide?.reference ?? null;
+  registerOptions.value = (guide?.registers ?? []).map((entry: any) => {
     const normalized = normalizeRegisterAddressValue(entry.address);
     return {
       label: entry.name,
@@ -5797,7 +5794,7 @@ const offsetPresets = computed(() => {
       color: option.color || null,
     }));
   }
-  // A blank S3 has no validated partition offsets. Keep manual offset entry available.
+  // A blank device has no validated partition offsets. Keep manual offset entry available.
   return espstubTrial ? [] : DEFAULT_OFFSET_PRESETS.map(preset => ({ ...preset }));
 });
 
@@ -6055,8 +6052,8 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
     return;
   }
   // The in-flight inspection owns both stream locks and its final reset.
-  if (pendingS3) {
-    pendingS3.abort();
+  if (pendingInspection) {
+    pendingInspection.abort();
     return;
   }
   if (!currentPort.value && !transport.value) {
@@ -6362,7 +6359,7 @@ async function enterUserFirmware() {
 
 // Disconnect transport cleanly and reset local state.
 async function disconnectTransport() {
-  pendingS3?.abort();
+  pendingInspection?.abort();
   const reader = inspectionReader.value;
   inspectionReader.value = null;
   if (espstubTrial) {
@@ -6431,7 +6428,7 @@ async function disconnectTransport() {
 async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
   if (deviceBackend.kind === 'espstub') {
     const controller = new AbortController();
-    pendingS3 = controller;
+    pendingInspection = controller;
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog, () => selectedBaud.value);
     controller.signal.throwIfAborted();
@@ -6599,7 +6596,7 @@ async function connect() {
     }
 
     const device = await openDevice(currentPort.value, desiredBaud);
-    pendingS3?.signal.throwIfAborted();
+    pendingInspection?.signal.throwIfAborted();
     const { client, esp } = device;
     if (client) appendLog(`Handshake complete with ${esp.chipName}. Collecting device details...`, '[ESPConnect-Debug]');
 
@@ -6703,7 +6700,7 @@ async function connect() {
     pushFact('Chip Variant', packageLabel);
     const packageMatch = packageLabel?.match(/\(([^)]+)\)$/);
     if (packageMatch) {
-      const detail = PACKAGE_FORM_FACTORS[packageMatch[1]];
+      const detail = packageFormFactor(esp.chipName, packageMatch[1]);
       pushFact('Package Form Factor', detail);
     }
 
@@ -6852,7 +6849,7 @@ async function connect() {
           ? error.message
           : undefined;
 
-    if (pendingS3?.signal.aborted) {
+    if (pendingInspection?.signal.aborted) {
       appendLog('Device inspection interrupted.', '[ESPConnect-Warn]');
     } else if (errorName === 'AbortError' || errorName === 'NotFoundError') {
       appendLog('Port selection was cancelled.');
@@ -6874,7 +6871,9 @@ async function connect() {
     } else {
       const message = formatErrorMessage(error);
       appendLog(`General code error: ${message}`, '[error]');
-      lastErrorMessage.value = espstubTrial && errorName === 'TimeoutError' ? t('dialogs.inspectionTimeout') : message;
+      if (espstubTrial && errorName === 'TimeoutError') lastErrorMessage.value = t('dialogs.inspectionTimeout');
+      else if (espstubTrial && errorName === 'NotSupportedError') lastErrorMessage.value = t('dialogs.trialTarget');
+      else lastErrorMessage.value = message;
       busyDialogMessage.value = '';
       connectDialog.visible = false;
       connectDialog.message = '';
@@ -6884,7 +6883,7 @@ async function connect() {
     }
     await disconnectTransport();
   } finally {
-    pendingS3 = null;
+    pendingInspection = null;
     if (connectDialogTimer) {
       clearTimeout(connectDialogTimer);
       connectDialogTimer = null;
@@ -8163,7 +8162,7 @@ function cancelSerialPortSelection() {
 
 // Disconnect transport when the page is about to unload.
 function handleBeforeUnload() {
-  pendingS3?.abort();
+  pendingInspection?.abort();
   void inspectionReader.value?.close();
   if (connected.value && transport.value) {
     transport.value.disconnect();

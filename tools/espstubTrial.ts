@@ -1,26 +1,46 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
+import { inspectDevice as detectDevice, type DeviceInspection } from '../../ESPStub/client/src/auto';
+import * as s3 from '../../ESPStub/client/src/assembly';
+import * as h2 from '../../ESPStub/client/src/h2';
+import * as s3Diagnostics from '../../ESPStub/client/src/diagnostics';
+import * as h2Diagnostics from '../../ESPStub/client/src/h2-diagnostics';
+import { RegisterTestRefusedError, RegisterRestoreError } from '../../ESPStub/client/src/diagnostics';
 import {
-  backupFlash, flashMd5, inspect, inspectDevice, readFlashRanges,
   isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
-  type DeviceInspection, type Log, type Scan, type ScanOptions,
+  type Log, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
-import {
-  readRegister, writeRegister, s3Registers, RegisterTestRefusedError, RegisterRestoreError,
-} from '../../ESPStub/client/src/diagnostics';
 import { Timeout } from '../../ESPStub/client/src/serial';
 import { monitorSerialPort } from '../src/services/serialMonitor';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
-import { describeEsp32S3 } from '../src/services/chipMetadata/esp32s3';
+import { describeEsp32S3, IMAGE_CHIP_ID as S3 } from '../src/services/chipMetadata/esp32s3';
+import { describeEsp32H2, IMAGE_CHIP_ID as H2 } from '../src/services/chipMetadata/esp32h2';
 import { buildSecurityFacts } from '../src/services/securityInfo';
-import { maxProgramBytes, planFlash } from '../src/utils/flashProgram';
-import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReader, InspectS3 } from '../src/services/deviceBackend';
+import { checkFirmwareTarget, maxProgramBytes, planFlash } from '../src/utils/flashProgram';
+import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReader, InspectBoard } from '../src/services/deviceBackend';
+
+// Detect once. Every later session uses the chip-specific entry point, including
+// the refresh after a write. A different chip on the same port must fail in ROM.
+const targets = {
+  [S3]: {
+    inspector: s3,
+    diagnostics: s3Diagnostics,
+    registers: s3Diagnostics.s3Registers,
+    loadWriter: () => import('../../ESPStub/client/src/programmer'),
+  },
+  [H2]: {
+    inspector: h2,
+    diagnostics: h2Diagnostics,
+    registers: h2Diagnostics.h2Registers,
+    loadWriter: () => import('../../ESPStub/client/src/h2-programmer'),
+  },
+};
 
 const formatNames = { littlefs: 'LittleFS', fatfs: 'FATFS', spiffs: 'SPIFFS' } as const;
 
-function appDetails({ applications, applicationReads, ota }: Scan): ApplicationInspection {
+function appDetails({ applications, applicationReads, ota }: s3.Scan | h2.Scan): ApplicationInspection {
   if (!applications || !applicationReads || !ota) throw new Error('Incomplete application inspection');
   // Encrypted or malformed entries have no prefix. Never pair these arrays by index.
   const prefixes = new Map(applicationReads.map(({ offset, bytes }) => [offset, bytes]));
@@ -55,6 +75,7 @@ function createReader(
   selectedRate: () => (typeof uartBaudRates)[number],
 ): InspectionReader {
   const { table, mac, jedec } = device;
+  const { inspector, diagnostics, registers, loadWriter } = targets[device.metadata.chipId];
   const layout = table.status === 'ok'
     ? { tableOffset: table.tableOffset, expectedTable: table.bytes.slice() }
     : null;
@@ -117,7 +138,7 @@ function createReader(
     options: Pick<ScanOptions, 'firmware' | 'nvs' | 'filesystems' | 'onFilesystemProgress'>,
     cancel?: AbortSignal,
   ) {
-    return session(true, cancel, settings => inspect(port, log, { ...settings, ...options }));
+    return session<s3.Scan | h2.Scan>(true, cancel, settings => inspector.inspect(port, log, { ...settings, ...options }));
   }
 
   const capacity = device.metadata.flashBytes;
@@ -125,11 +146,17 @@ function createReader(
     !capacity || capacity > maxProgramBytes || device.security.unknownFlags ? null : {
       capacity,
       async run(change, cancel, onProgress) {
+        // Equal-capacity backups can belong to different chips. Keep arbitrary
+        // data partitions writable, even if their contents include a firmware file.
+        if (change.kind === 'restore' || (change.kind === 'write' && (change.offset === 0 ||
+            entries.some(entry => entry.type === 0 && entry.offset === change.offset)))) {
+          checkFirmwareTarget(change.bytes, device.metadata.chipId);
+        }
         const operations = planFlash(change, capacity);
         return session(Boolean(layout), cancel, async settings => {
           // A failed write can also change the layout. Never reuse the old reader after an attempt.
           retired = true;
-          const { programFlash } = await import('../../ESPStub/client/src/programmer');
+          const { programFlash } = await loadWriter();
           const { signal, uartSyncBaudRate } = settings;
           log('info', 'Starting a verified flash operation with the separate ESPStub writer.');
           const { verifiedBytes } = await programFlash(port, operations, {
@@ -140,7 +167,7 @@ function createReader(
           });
           onProgress({ phase: 'refresh', completed: verifiedBytes, total: verifiedBytes });
           log('info', 'Flash verified. Inspecting the updated partition table.');
-          const updated = await inspectDevice(port, log, {
+          const updated = await inspector.inspectDevice(port, log, {
             signal, expectedMac: mac, uartSyncBaudRate, detectFilesystems: true,
           });
           if (updated.jedec !== jedec || updated.transport !== device.transport || updated.security.unknownFlags) {
@@ -173,15 +200,15 @@ function createReader(
     programmer,
     // These sessions use the ROM directly. No flash layout or RAM upload is needed.
     diagnostics: {
-      registers: s3Registers,
+      registers,
       read(address) {
         return session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-          readRegister(port, address, { expectedMac: mac, signal, uartSyncBaudRate }));
+          diagnostics.readRegister(port, address, { expectedMac: mac, signal, uartSyncBaudRate }));
       },
       async test(address, value, mask) {
         try {
           const result = await session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-            writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate }));
+            diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate }));
           return { status: 'ok', ...result };
         } catch (error) {
           if (error instanceof RegisterTestRefusedError) return { status: 'refused' };
@@ -196,11 +223,11 @@ function createReader(
       const files = await session(request.mode === 'regions' && request.fromTable, cancel, async settings => {
         const options = { ...settings, onProgress };
         if (request.mode === 'entire') {
-          const { bytes } = await backupFlash(port, options);
+          const { bytes } = await inspector.backupFlash(port, options);
           if (bytes.length !== device.metadata.flashBytes) throw new Error('Incorrect flash backup size');
           return [bytes];
         }
-        const reads = await readFlashRanges(port, request.ranges, options);
+        const reads = await inspector.readFlashRanges(port, request.ranges, options);
         if (reads.length !== request.ranges.length || reads.some(({ offset, bytes }, i) =>
           offset !== request.ranges[i].offset || bytes.length !== request.ranges[i].length)) {
           throw new Error('Incomplete flash download');
@@ -212,7 +239,7 @@ function createReader(
     },
     async flashMd5({ offset, length }, fromTable, cancel) {
       log('info', `Computing flash MD5 on the device for ${length} bytes.`);
-      const digest = await session(fromTable, cancel, settings => flashMd5(port, offset, length, settings));
+      const digest = await session(fromTable, cancel, settings => inspector.flashMd5(port, offset, length, settings));
       log('info', 'Flash MD5 complete. Port released.');
       return digest;
     },
@@ -280,7 +307,7 @@ function createReader(
   };
 }
 
-export const inspectS3: InspectS3 = async (port, signal, log, selectedBaud) => {
+export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud) => {
   // Each short session opens at the current preference. Native USB ignores the UART rate.
   function selectedRate() {
     const value = selectedBaud();
@@ -288,14 +315,18 @@ export const inspectS3: InspectS3 = async (port, signal, log, selectedBaud) => {
     if (!rate) throw new RangeError('Unsupported UART baud rate');
     return rate;
   }
-  log('Inspecting ESP32-S3 with ESPStub in read-only mode.');
+  log('Detecting chip with ESPStub in read-only mode.');
   const onLog: Log = (direction, message) => {
     if (direction === 'info') log(message);
   };
-  const snapshot = await inspectDevice(port, onLog, {
+  const snapshot = await detectDevice(port, onLog, {
     signal, detectFilesystems: true, uartSyncBaudRate: selectedRate(),
   }).catch(error => {
     if (error instanceof Timeout) throw new DOMException('Device inspection timed out', 'TimeoutError');
+    if (error instanceof Error && (error.message === 'Unsupported ROM chip ID' ||
+        error.message === 'Unsupported ESP32-H2 serial interface' || error.message === 'Unsupported ESPStub serial interface')) {
+      throw new DOMException(error.message, 'NotSupportedError');
+    }
     throw error;
   });
   signal.throwIfAborted();
@@ -305,7 +336,7 @@ export const inspectS3: InspectS3 = async (port, signal, log, selectedBaud) => {
     ? `${flashBytes / (1024 * 1024)}MB`
     : `${flashBytes / 1024}KB`;
 
-  log(`ESPStub ${snapshot.transport} inspection complete. Port released.`);
+  log(`ESPStub ${chipName} ${snapshot.transport} inspection complete. Port released.`);
   if (table.status === 'ok') {
     log(`Partition table at 0x${table.tableOffset.toString(16)}, ${table.entries.length} entries, checksum ${table.checksum}.`);
   } else {
@@ -319,7 +350,9 @@ export const inspectS3: InspectS3 = async (port, signal, log, selectedBaud) => {
       flashSize,
       securityFacts: buildSecurityFacts(security, chipName),
     },
-    metadata: describeEsp32S3({ ...metadata, macAddress: mac }),
+    metadata: metadata.chipId === H2
+      ? describeEsp32H2({ ...metadata, macAddress: mac })
+      : describeEsp32S3({ ...metadata, macAddress: mac }),
     transport: snapshot.transport,
     reader: createReader(port, snapshot, onLog, selectedRate),
     flashId: jedec,
@@ -332,5 +365,5 @@ export const deviceBackend: DeviceBackend = {
   kind: 'espstub',
   uartBaudRates,
   requestPort: (filters = []) => navigator.serial.requestPort({ filters }),
-  inspect: inspectS3,
+  inspect: inspectBoard,
 };

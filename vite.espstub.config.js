@@ -7,8 +7,9 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig(({ command, isPreview, mode }) => {
   if (command !== 'serve' || isPreview) throw new Error('ESPStub is a development-only trial.');
-  if (!existsSync(here('../ESPStub/client/src/assembly.ts'))) {
-    throw new Error('The ESPStub trial requires a sibling ESPStub checkout. See CONTRIBUTING.md.');
+  const modules = ['auto', 'assembly', 'diagnostics', 'programmer', 'h2', 'h2-diagnostics', 'h2-programmer'];
+  if (modules.some(name => !existsSync(here(`../ESPStub/client/src/${name}.ts`)))) {
+    throw new Error('The trial requires a sibling ESPStub checkout with S3 and H2 support. See CONTRIBUTING.md.');
   }
   return mergeConfig(base, {
     cacheDir: mode === 'espstub-test' ? 'node_modules/.vite-espstub-test' : 'node_modules/.vite-espstub',

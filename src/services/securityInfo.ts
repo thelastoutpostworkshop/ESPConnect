@@ -223,7 +223,9 @@ export function buildSecurityFacts(
   });
 
   // CHIP-SPECIFIC NOTES ABOUT FLASH ENCRYPTION
-  if (chipName?.startsWith("ESP32-S3") || chipName?.startsWith("ESP32-C3")) {
+  const supportsXtsAndBootV2 = chipName === "ESP32-H2" ||
+    chipName?.startsWith("ESP32-S3") || chipName?.startsWith("ESP32-C3");
+  if (supportsXtsAndBootV2) {
     facts.push({
       label: "Flash Encryption Mode",
       value: "XTS AES (supported on this chip)",
@@ -247,7 +249,7 @@ export function buildSecurityFacts(
   });
 
   // CHIP-SPECIFIC SECURE BOOT NOTES
-  if (chipName?.startsWith("ESP32-S3") || chipName?.startsWith("ESP32-C3")) {
+  if (supportsXtsAndBootV2) {
     facts.push({
       label: "Secure Boot Type",
       value: "v2 (digest-based, supports revocation)",
