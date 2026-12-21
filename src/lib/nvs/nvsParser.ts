@@ -69,6 +69,9 @@ export type NvsParseResult = {
   errors: string[];
 };
 
+// An erased partition has no format version to display.
+export type NvsViewResult = Omit<NvsParseResult, 'version'> & { version: NvsVersion | null };
+
 const PAGE_SIZE = 0x1000;
 const ENTRY_SIZE = 32;
 const ENTRY_COUNT = 126;
@@ -111,7 +114,7 @@ const PAGE_STATE_LABELS: Record<number, string> = {
   [PAGE_STATE.CORRUPT]: 'CORRUPT',
 };
 
-const ENTRY_STATE_LABELS: Record<number, EntryStateLabel> = {
+export const ENTRY_STATE_LABELS: Readonly<Record<number, EntryStateLabel>> = {
   0x3: 'EMPTY',
   0x2: 'WRITTEN',
   0x0: 'ERASED',
@@ -187,7 +190,7 @@ function toHexByte(value: number) {
   return value.toString(16).padStart(2, '0');
 }
 
-function hexPreview(bytes: Uint8Array, maxBytes = 16) {
+export function hexPreview(bytes: Uint8Array, maxBytes = 16) {
   const slice = bytes.subarray(0, Math.min(bytes.length, maxBytes));
   let out = '0x';
   for (const b of slice) out += toHexByte(b);
@@ -268,7 +271,7 @@ function decodeKey(rawKey: Uint8Array) {
   return KEY_DECODER.decode(rawKey.subarray(0, end)).trim();
 }
 
-function stringifyPreview(text: string, maxLen = 80) {
+export function stringifyPreview(text: string, maxLen = 80) {
   const compact = text.replace(/\s+/g, ' ').trim();
   if (compact.length <= maxLen) return JSON.stringify(compact);
   return JSON.stringify(compact.slice(0, maxLen - 1) + '…');
@@ -348,7 +351,7 @@ function crc32Update(crc: number, data: Uint8Array, start = 0, length = data.len
   return c >>> 0;
 }
 
-// ESP-IDF NVS uses `esp_crc32_le(0xffffffff, ...)` and stores the running value (no final XOR).
+// esp_crc32_le complements both the supplied seed and the final CRC.
 function nvsCrc32(data: Uint8Array, start = 0, length = data.length - start) {
   const running = crc32Update(0x00000000, data, start, length);
   return (running ^ 0xffffffff) >>> 0;
@@ -421,23 +424,6 @@ function parseWithVersion(data: Uint8Array, version: NvsVersion): NvsParseResult
     const versionByte = view.getUint8(8);
     const storedHeaderCrc = readUint32Le(view, 28);
     const calcHeaderCrc = nvsCrc32(page, 4, 24);
-    if (pageIndex === 0) {
-      const a = crc32Update(0x00000000, page, 4, 24) >>> 0;
-      const b = (a ^ 0xffffffff) >>> 0;
-
-      const c = crc32Update(0xffffffff, page, 4, 24) >>> 0;
-      const d = (c ^ 0xffffffff) >>> 0;
-
-      console.debug(
-        `[NVS CRC VARIANTS] page=${pageIndex}`,
-        `stored=0x${storedHeaderCrc.toString(16)}`,
-        `init0=0x${a.toString(16)}`,
-        `init0^final=0x${b.toString(16)}`,
-        `initFF=0x${c.toString(16)}`,
-        `initFF^final=0x${d.toString(16)}`,
-      );
-    }
-
 
     if (state === PAGE_STATE.UNINITIALIZED) {
       headerCrcOk = true;

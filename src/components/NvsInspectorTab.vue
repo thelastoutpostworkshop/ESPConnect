@@ -39,7 +39,7 @@
           <v-spacer />
 
           <div v-if="result" class="nvs-inspector__summary">
-            <v-chip size="small" variant="outlined" color="primary">
+            <v-chip v-if="result.version != null" size="small" variant="outlined" color="primary">
               <v-icon start size="18">mdi-information-outline</v-icon>
               {{ t('nvsInspector.versionLabel', { version: result.version }) }}
             </v-chip>
@@ -424,6 +424,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DataTableHeader } from 'vuetify';
+import type { EntryStateLabel, NvsPageInfo as NvsPage, NvsViewResult } from '../lib/nvs/nvsParser';
 
 type PartitionOption = {
   id: number | string;
@@ -433,65 +434,11 @@ type PartitionOption = {
   sizeText?: string;
 };
 
-type NvsLocation = {
-  pageIndex: number;
-  entryIndex: number;
-  spanCount?: number;
-  nsIndex?: number;
-  typeCode?: number;
-  chunkIndex?: number;
-  declaredDataSize?: number;
-  headerCrcOk?: boolean;
-  itemCrcOk?: boolean;
-  dataCrcOk?: boolean;
-};
-
-type NvsEntry = {
-  namespace: string;
-  key: string;
-  type: string;
-  valuePreview: string;
-  length?: number;
-  crcOk?: boolean;
-  location?: NvsLocation; // FIX: matches parser output
-  warnings?: string[];
-};
-
-type NvsNamespaceInfo = {
-  id: number;
-  name: string;
-};
-
-type EntryStateLabel = 'EMPTY' | 'WRITTEN' | 'ERASED' | 'ILLEGAL';
 type NamespaceFilterValue = 'All' | number;
 type NamespaceFilterOption = { title: string; value: NamespaceFilterValue };
 type TypeFilterOption = { label: string; value: string };
 
-type NvsPageEntryCounts = {
-  written: number;
-  erased: number;
-  empty: number;
-  illegal: number;
-};
-
-type NvsPage = {
-  index: number;
-  state: string;
-  seq: number | null;
-  valid: boolean;
-  errors: string[];
-  entryStates?: EntryStateLabel[];
-  entryCounts?: NvsPageEntryCounts;
-};
-
-type NvsResult = {
-  version: number;
-  pages: NvsPage[];
-  namespaces: NvsNamespaceInfo[];
-  entries: Array<NvsEntry>;
-  warnings: string[];
-  errors: string[];
-};
+type NvsPageEntryCounts = NonNullable<NvsPage['entryCounts']>;
 
 const props = defineProps<{
   partitions: PartitionOption[];
@@ -499,7 +446,8 @@ const props = defineProps<{
   loading: boolean;
   status: string;
   error: string | null;
-  result: NvsResult | null;
+  result: NvsViewResult | null;
+  manualRead?: boolean;
   hasPartition: boolean;
 }>();
 
@@ -528,7 +476,7 @@ const autoReadRequested = ref(false);
 watch(
   [() => props.partitions.length, () => props.loading, () => props.result],
   ([partitionCount, loading, result]) => {
-    if (autoReadRequested.value) return;
+    if (props.manualRead || autoReadRequested.value) return;
     if (loading) return;
     if (result) {
       autoReadRequested.value = true;
@@ -709,6 +657,14 @@ const keyFilter = ref('');
 const typeFilter = ref('All');
 const valueFilter = ref('');
 
+watch(() => props.selectedPartitionId, () => {
+  namespaceFilter.value = 'All';
+  keyFilter.value = '';
+  typeFilter.value = 'All';
+  valueFilter.value = '';
+  pageFilter.value = null;
+});
+
 const entryHeaders = computed<DataTableHeader[]>(() => [
     { title: t('nvsInspector.keys.table.namespace'), key: 'namespace' },
     { title: t('nvsInspector.keys.table.key'), key: 'key' },
@@ -796,9 +752,9 @@ const filteredEntries = computed(() => {
   if (!result) return [];
 
   const ns = namespaceFilter.value;
-  const key = keyFilter.value.trim().toLowerCase();
+  const key = keyFilter.value?.trim().toLowerCase();
   const type = typeFilter.value;
-  const value = valueFilter.value.trim().toLowerCase();
+  const value = valueFilter.value?.trim().toLowerCase();
   const page = pageFilter.value;
 
   return (result.entries ?? [])

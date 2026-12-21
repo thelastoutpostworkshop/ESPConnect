@@ -1,6 +1,10 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
-import { inspect, inspectDevice, type DeviceInspection, type Log, type Scan } from '../../ESPStub/client/src/assembly';
+import {
+  inspect, inspectDevice, isReadableNvsPartition,
+  type DeviceInspection, type Log, type Scan, type ScanOptions,
+} from '../../ESPStub/client/src/assembly';
+import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
 import { describeEsp32S3 } from '../src/services/chipMetadata/esp32s3';
@@ -48,23 +52,42 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
     tableOffset: table.tableOffset,
     expectedTable: table.bytes.slice(),
   };
+  const nvsOffsets = new Set(table.entries
+    .filter(entry => isReadableNvsPartition(entry, table.tableOffset))
+    .map(entry => entry.offset));
   let pending: Promise<Scan> | null = null;
+
+  async function read(options: Pick<ScanOptions, 'firmware' | 'nvs'>) {
+    signal.throwIfAborted();
+    if (pending) throw new Error('An inspection is already in progress');
+    pending = inspect(port, log, { ...identity, ...options, signal });
+    try {
+      const scan = await pending;
+      signal.throwIfAborted();
+      return scan;
+    } finally {
+      pending = null;
+    }
+  }
 
   return {
     async readApplications() {
-      signal.throwIfAborted();
-      if (pending) throw new Error('An inspection is already in progress');
       log('info', 'Reading application headers and OTA selection.');
-      pending = inspect(port, log, { ...identity, signal, firmware: true });
-      try {
-        const scan = await pending;
-        signal.throwIfAborted();
-        const result = appDetails(scan);
-        log('info', `Read ${result.apps.length} application partitions. OTA: ${scan.ota?.status}. Port released.`);
-        return result;
-      } finally {
-        pending = null;
-      }
+      const scan = await read({ firmware: true });
+      const result = appDetails(scan);
+      log('info', `Read ${result.apps.length} application partitions. OTA: ${scan.ota?.status}. Port released.`);
+      return result;
+    },
+    canReadNvs: offset => nvsOffsets.has(offset),
+    async readNvs(offset) {
+      if (!nvsOffsets.has(offset)) throw new Error('Invalid NVS partition selection');
+      log('info', 'Reading the selected NVS partition.');
+      const { nvs } = await read({
+        nvs: { partitionOffset: offset, includeValues: true, includeLayout: true },
+      });
+      if (nvs?.length !== 1 || nvs[0].offset !== offset) throw new Error('Unexpected NVS partition response');
+      log('info', `NVS inspection: ${nvs[0].status}. Port released.`);
+      return nvsDetails(nvs[0]);
     },
     async close() {
       controller.abort();

@@ -503,6 +503,12 @@ const tr = {
     fatfs: 'Başlamak için bir FATFS bölümü yükleyin.',
   },
   nvsInspector: {
+    readErrors: {
+      unsupported: 'Bu NVS biçimi desteklenmiyor.',
+      unavailable: 'NVS kayıtları şifreli veya hasarlı olabilir. Değerler gösterilmiyor.',
+      corrupt: 'NVS bütünlük denetimi başarısız oldu. Değerler gösterilmiyor.',
+      connection: 'Cihaz doğrulanamadı veya NVS okunamadı. Tekrar denemek için yeniden bağlanın.',
+    },
     title: 'NVS Denetçisi',
     experimentalTooltip: 'Deneysel özellik: çıktı eksik veya hatalı olabilir.',
     experimentalBadge: 'Deneysel',

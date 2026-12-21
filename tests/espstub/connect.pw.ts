@@ -3,7 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 type Scenario =
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
-  | 'skipped-prefix' | 'pause-apps';
+  | 'skipped-prefix' | 'pause-apps'
+  | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
+  | 'nvs-format' | 'nvs-pause';
 
 declare global {
   interface Window {
@@ -53,9 +55,56 @@ function installSerial(scenario: Scenario) {
     entry(32, 0, 0, 0x10000, 0x100000, 'trial_factory');
     entry(64, 0, 0x10, 0x110000, 0x100000, 'trial_a');
     entry(96, 0, 0x11, 0x210000, 0x100000, changed ? 'replaced' : 'trial_b');
+    if (scenario.startsWith('nvs-')) {
+      // Give a misleading label to data/nvs_keys. Neither it nor encrypted data/nvs is eligible.
+      entry(128, 1, 4, 0x310000, 0x1000, 'nvs');
+      entry(160, 1, 2, 0x311000, 0x1000, 'sealed');
+      table[160 + 28] = 1;
+      if (scenario !== 'nvs-protected') {
+        const replaced = scenario === 'nvs-changed' && window.trial.opens > 1;
+        entry(192, 1, 2, 0x312000, 0x1000, replaced ? 'replaced' : 'settings');
+        entry(224, 1, 0x87, 0x313000, 0x1000, 'factory_cal');
+      }
+    }
     if (scenario === 'invalid') table[32] = 0;
     if (scenario === 'skipped-prefix') table[32 + 28] = 1; // Encrypted factory partition.
     return table;
+  }
+
+  // Synthetic plaintext NVS v2. Use the ESP-IDF CRC seed for page, item and payload checks.
+  function nvsPage(text: string) {
+    function crc(data: Uint8Array) {
+      let c = 0;
+      for (const b of data) {
+        c ^= b;
+        for (let i = 0; i < 8; i++) c = (c >>> 1) ^ ((c & 1) ? 0xedb88320 : 0);
+      }
+      return ~c >>> 0;
+    }
+    const page = new Uint8Array(4096).fill(0xff);
+    page.set(words(0xfffffffe, 12)); // ACTIVE, sequence 12
+    page[8] = scenario === 'nvs-format' && window.trial.opens === 5 ? 0xfc : 0xfe;
+    page.set(words(crc(page.subarray(4, 28))), 28);
+    page[32] = 0xaa; // The first four slots are written.
+    function item(slot: number, ns: number, type: number, span: number, key: string, value: Uint8Array) {
+      const offset = 64 + 32 * slot;
+      const entry = page.subarray(offset, offset + 32);
+      entry.set([ns, type, span, 0xff]);
+      entry.set(encoder.encode(key + '\0'), 8);
+      entry.set(value, 24);
+      entry.set(words(crc(Uint8Array.of(...entry.subarray(0, 4), ...entry.subarray(8)))), 4);
+    }
+    item(0, 0, 1, 1, 'lab_station', Uint8Array.of(1));
+    item(1, 1, 4, 1, 'sample_count', words(42));
+    const payload = encoder.encode(text + '\0');
+    item(2, 1, 0x21, 2, 'sample_title', words(0xffff0000 | payload.length, crc(payload)));
+    page.set(payload, 64 + 3 * 32);
+    if (scenario === 'nvs-format') {
+      if (window.trial.opens === 3) page[64 + 32 + 4] ^= 1; // Unreadable item CRC.
+      if (window.trial.opens === 4) page[64 + 3 * 32] ^= 1; // Bad payload CRC.
+      if (window.trial.opens === 6) page.fill(0xff);
+    }
+    return page;
   }
 
   function readFlash(frame: Uint8Array) {
@@ -73,6 +122,12 @@ function installSerial(scenario: Scenario) {
     const length = view.getUint32(4, true);
     window.trial.reads.push([offset, length]);
     if (offset === 0xc000 && length === 3072) return partitionTable();
+    const base = offset & ~0xfff;
+    if (scenario.startsWith('nvs-') && (base === 0x312000 || base === 0x313000)) {
+      if (scenario === 'nvs-unplug') window.trial.unplug();
+      const value = base === 0x313000 ? 'Factory fixture' : window.trial.opens === 2 ? 'North fixture' : 'South fixture';
+      return nvsPage(value).slice(offset - base, offset - base + length);
+    }
     if (length === 176) {
       if (offset === 0x10000) return new Uint8Array(length).fill(0xff);
       if (offset === 0x110000 || offset === 0x210000) {
@@ -131,6 +186,10 @@ function installSerial(scenario: Scenario) {
         return scenario === 'blank' ? reply() : reply(words(0xc000));
       case 0xe3: {
         const data = readFlash(frame);
+        if (scenario === 'nvs-pause' && window.trial.reads.at(-1)?.[0] === 0x312000) {
+          window.trial.resume = () => reply(data);
+          return;
+        }
         if (scenario === 'pause-apps' && window.trial.opens === 2 && data.length === 176) {
           window.trial.resume = () => reply(data);
           return;
@@ -144,7 +203,7 @@ function installSerial(scenario: Scenario) {
   const port = {
     readable: null as ReadableStream<Uint8Array> | null,
     writable: null as WritableStream<Uint8Array> | null,
-    getInfo: () => scenario === 'uart'
+    getInfo: () => scenario === 'uart' || scenario === 'nvs-uart'
       ? { usbVendorId: 0x1a86, usbProductId: 0x55d3 }
       : { usbVendorId: 0x303a, usbProductId: 0x1001 },
     setSignals() {},
@@ -252,6 +311,140 @@ for (const transport of ['usb', 'uart'] as const) {
       [0xc000, 3072], [0xc000, 3072],
       [0x10000, 176], [0x110000, 176], [0x210000, 176],
       [0xd000, 32], [0xe000, 32],
+    ]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+function nvsMenu(page: Page) {
+  return page.locator('.app-drawer__list-item').filter({ hasText: 'NVS Inspector' });
+}
+
+async function openNvs(page: Page) {
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+  await nvsMenu(page).click();
+  const panel = page.locator('.nvs-inspector');
+  const selector = panel.locator('.v-select').first();
+  const read = panel.getByRole('button', { name: 'Read NVS' });
+  await expect(selector).toContainText('settings');
+  await expect(read).toBeEnabled();
+  expect(await page.evaluate(() => window.trial.reads)).toEqual([[0xc000, 3072]]);
+  return { panel, selector, read };
+}
+
+for (const transport of ['usb', 'uart'] as const) {
+  test('reads only the selected NVS partition on explicit request over ' + transport, async ({ page }) => {
+    const forbidden = await connect(page, `nvs-${transport}`);
+    const { panel, selector, read } = await openNvs(page);
+    await read.click();
+    const rows = panel.locator('.nvs-inspector__table tbody tr');
+    await expect(rows).toHaveCount(2);
+    const title = rows.filter({ hasText: 'sample_title' });
+    await expect(title).toContainText('lab_station');
+    await expect(title).toContainText('North fixture');
+    await expect(title).toContainText('OK');
+    await expect(title).toContainText('p0:e2');
+    await expect(rows.filter({ hasText: 'sample_count' })).toContainText('42');
+
+    const filter = panel.getByRole('textbox', { name: 'Value preview' });
+    await filter.fill('north');
+    await expect(rows).toHaveCount(1);
+    await expect(title).toBeVisible();
+    await filter.fill('');
+    await panel.getByRole('tab', { name: 'Pages' }).click();
+    const pages = panel.locator('.nvs-inspector__pages-table');
+    await expect(pages).toContainText('ACTIVE');
+    await expect(pages.locator('.nvs-inspector__entry-cell')).toHaveCount(126);
+    await panel.getByRole('tab', { name: 'Keys' }).click();
+
+    await page.getByText('Session Log', { exact: true }).click();
+    await expect(page.locator('.log-output')).not.toContainText(/lab_station|sample_title|sample_count|North fixture/);
+    await nvsMenu(page).click();
+    await expect(title).toContainText('North fixture');
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+
+    await read.click();
+    await expect(title).toContainText('South fixture');
+    await selector.click();
+    await page.getByRole('option', { name: 'factory_cal' }).click();
+    await expect(panel.locator('.nvs-inspector__summary')).toHaveCount(0);
+    expect(await page.evaluate(() => window.trial.opens)).toBe(3);
+    await read.click();
+    await expect(title).toContainText('Factory fixture');
+
+    const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 4, 4]);
+    expect(commands.filter(op => op === 0xe9)).toHaveLength(1);
+    expect(commands.filter(op => op === 6)).toHaveLength(4);
+    expect(reads).toEqual([
+      [0xc000, 3072],
+      [0xc000, 3072], [0x312000, 3072], [0x312c00, 1024],
+      [0xc000, 3072], [0x312000, 3072], [0x312c00, 1024],
+      [0xc000, 3072], [0x313000, 3072], [0x313c00, 1024],
+    ]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('withholds damaged and unsupported NVS, handles a blank page and recovers', async ({ page }) => {
+  await connect(page, 'nvs-format');
+  const { panel, read } = await openNvs(page);
+  await read.click();
+  await expect(panel).toContainText('North fixture');
+  for (const error of ['could be encrypted or damaged', 'integrity checks failed', 'format is unsupported']) {
+    await read.click();
+    await expect(panel).toContainText(error);
+    await expect(panel.locator('.nvs-inspector__summary')).toHaveCount(0);
+    await expect(panel).not.toContainText(/lab_station|sample_title|North fixture|South fixture/);
+    await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
+  }
+
+  await read.click();
+  await expect(panel.locator('.nvs-inspector__pages-table')).toContainText('UNINITIALIZED');
+  await expect(panel.locator('.nvs-inspector__summary')).not.toContainText('NVS v');
+  await expect(panel.locator('.nvs-inspector__entry-cell--empty')).toHaveCount(126);
+  await read.click();
+  await expect(panel).toContainText('South fixture');
+  expect(await page.evaluate(() => window.trial.requests)).toBe(1);
+});
+
+test('prevents competing Apps reads and cancels a pending NVS read on Disconnect', async ({ page }) => {
+  await connect(page, 'nvs-pause');
+  const { selector, read } = await openNvs(page);
+  await read.click();
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  await expect(read).toBeDisabled();
+  await expect(selector.locator('.v-field')).toHaveClass(/v-field--disabled/);
+  await expect(page.locator('.app-drawer__list-item').filter({ hasText: 'Apps' }))
+    .toHaveClass(/v-list-item--disabled/);
+  await page.getByTestId('disconnect-btn').click();
+  await page.evaluate(() => window.trial.resume!());
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await expect(page.locator('.nvs-inspector')).toHaveCount(0);
+  const { reads, opens, closes } = await page.evaluate(() => window.trial);
+  expect(reads.at(-1)).toEqual([0x312000, 3072]);
+  expect([opens, closes]).toEqual([2, 2]);
+});
+
+test('keeps NVS disabled for a table with only encrypted NVS and key storage', async ({ page }) => {
+  await connect(page, 'nvs-protected');
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+  await expect(nvsMenu(page)).toHaveClass(/v-list-item--disabled/);
+  expect(await page.evaluate(() => window.trial.reads)).toEqual([[0xc000, 3072]]);
+});
+
+for (const scenario of ['nvs-changed', 'nvs-unplug'] as const) {
+  test('discards NVS results on ' + scenario, async ({ page }) => {
+    const forbidden = await connect(page, scenario);
+    const { read } = await openNvs(page);
+    await read.click();
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    await expect(page.locator('.nvs-inspector__table')).toHaveCount(0);
+    const { requests, opens, closes, reads } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 2, 2]);
+    expect(reads).toEqual([
+      [0xc000, 3072], [0xc000, 3072],
+      ...(scenario === 'nvs-unplug' ? [[0x312000, 3072]] : []),
     ]);
     expect(forbidden).toEqual([]);
   });

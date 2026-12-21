@@ -501,6 +501,12 @@ const zh = {
     fatfs: '加载 FATFS 分区以开始。',
   },
   nvsInspector: {
+    readErrors: {
+      unsupported: '不支持此 NVS 格式。',
+      unavailable: 'NVS 条目可能已加密或损坏，无法显示其值。',
+      corrupt: 'NVS 完整性检查失败，无法显示任何值。',
+      connection: '无法验证设备或读取 NVS。请重新连接后再试。',
+    },
     title: 'NVS 检查器',
     experimentalTooltip: '实验性功能：输出可能不完整或不准确。',
     experimentalBadge: '实验性',

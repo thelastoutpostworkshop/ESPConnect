@@ -503,6 +503,12 @@ const fr = {
     fatfs: 'Téléversez un fichier de partitionnement FATFS pour commencer.',
   },
   nvsInspector: {
+    readErrors: {
+      unsupported: 'Ce format NVS n’est pas pris en charge.',
+      unavailable: 'Les entrées NVS peuvent être chiffrées ou endommagées. Aucune valeur n’est affichée.',
+      corrupt: 'Échec de la vérification de l’intégrité NVS. Aucune valeur n’est affichée.',
+      connection: 'Impossible de vérifier l’appareil ou de lire la partition NVS. Reconnectez-vous pour réessayer.',
+    },
     title: 'Inspecteur NVS',
     experimentalTooltip: 'Fonctions expérimentales: le résultat peuvent être incomplets ou invalides.',
     experimentalBadge: 'Expérimental',

@@ -512,6 +512,12 @@ const es = {
     fatfs: 'Carga una partición FATFS para comenzar.',
   },
   nvsInspector: {
+    readErrors: {
+      unsupported: 'Este formato NVS no es compatible.',
+      unavailable: 'Las entradas NVS podrían estar cifradas o dañadas. No se muestran valores.',
+      corrupt: 'Falló la comprobación de integridad de NVS. No se muestran valores.',
+      connection: 'No se pudo verificar el dispositivo o leer NVS. Vuelve a conectarte para intentarlo de nuevo.',
+    },
     title: 'Inspector NVS',
     experimentalTooltip:
       'Función experimental: la salida puede estar incompleta o ser inexacta.',

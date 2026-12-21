@@ -1,11 +1,18 @@
+import type { NvsViewResult } from '../lib/nvs/nvsParser';
 import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
 import { createEsptoolClient, requestSerialPort, type ConnectHandshakeResult } from './esptoolClient';
+
+export type NvsReadResult =
+  | { status: 'ok'; result: NvsViewResult }
+  | { status: 'unsupported' | 'unavailable' | 'corrupt' };
 
 // A reader keeps the chosen port and verified identity between short sessions.
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
   readApplications(): Promise<ApplicationInspection>;
+  canReadNvs(offset: number): boolean;
+  readNvs(offset: number): Promise<NvsReadResult>;
   close(): Promise<void>;
 }
 

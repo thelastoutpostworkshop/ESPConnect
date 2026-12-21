@@ -503,6 +503,12 @@ const vi = {
     fatfs: 'Tải một phân vùng FATFS để bắt đầu.',
   },
   nvsInspector: {
+    readErrors: {
+      unsupported: 'Định dạng NVS này chưa được hỗ trợ.',
+      unavailable: 'Các mục NVS có thể đã được mã hóa hoặc bị hỏng. Không hiển thị giá trị nào.',
+      corrupt: 'Kiểm tra tính toàn vẹn của NVS thất bại. Không hiển thị giá trị nào.',
+      connection: 'Không thể xác minh thiết bị hoặc đọc NVS. Hãy kết nối lại để thử lại.',
+    },
     title: 'Trình kiểm tra NVS',
     experimentalTooltip: 'Tính năng thử nghiệm: đầu ra có thể chưa đầy đủ hoặc không chính xác.',
     experimentalBadge: 'Thử nghiệm',

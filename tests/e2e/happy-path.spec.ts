@@ -203,6 +203,14 @@ test('legacy Apps keeps factory status and the extended descriptor scan', async 
   await expect(card).toContainText('0x40381234');
 });
 
+test('default NVS Inspector still reads the first partition automatically', async ({ page }) => {
+  await connectHappyPath(page);
+  await page.getByText('NVS Inspector', { exact: true }).first().click();
+  const panel = page.locator('.nvs-inspector');
+  await expect(panel.locator('.nvs-inspector__summary')).toContainText('6 pages');
+  await expect(panel.getByRole('button', { name: 'Read NVS' })).toBeEnabled();
+});
+
 test('Session log updates', async ({ page }) => {
   await connectHappyPath(page);
 

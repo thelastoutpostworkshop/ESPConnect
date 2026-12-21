@@ -110,8 +110,9 @@
 
             <v-window-item value="nvs">
               <NvsInspectorTab v-if="connected" :partitions="nvsPartitions" :selected-partition-id="nvsState.selectedId"
-                :loading="nvsState.loading" :status="nvsState.status" :error="nvsState.error" :result="nvsState.result"
-                :has-partition="hasNvsPartitionSelected" @select-partition="handleSelectNvsPartition"
+                :loading="nvsState.loading" :status="nvsState.status" :error="nvsDisplayError" :result="nvsState.result"
+                :manual-read="readOnlyTrial" :has-partition="hasNvsPartitionSelected"
+                @select-partition="handleSelectNvsPartition"
                 @read-nvs="handleReadNvs" />
               <DisconnectedState v-else icon="mdi-database-search" :min-height="420"
                 :title="t('disconnected.defaultTitle')" :subtitle="t('disconnected.nvs')" />
@@ -722,7 +723,7 @@ import { detectActiveOtaSlot } from './utils/ota';
 import { createAppPartition, applyAppHeader } from './utils/applications';
 import { formatBytes } from './utils/formatBytes';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
-import { deviceBackend, type InspectionReader } from './services/deviceBackend';
+import { deviceBackend, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
 import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
@@ -759,7 +760,7 @@ import {
 import { FACT_GROUP_CONFIG, FACT_ICONS, getFactLabelKey } from './constants/deviceFacts';
 import { findChipDocs } from './constants/chipDocsLinks';
 import { PWM_TABLE } from './utils/pwm-capabilities-table';
-import { parseNvsPartition, type NvsParseResult } from './lib/nvs/nvsParser';
+import { parseNvsPartition, type NvsViewResult } from './lib/nvs/nvsParser';
 import type { AppPartitionMetadata, RecordedOta } from './types/app-partitions';
 import type { DeviceDetails, DeviceFact, DeviceFactGroup } from './types/device-details';
 import type { FilePreviewInfo } from './types/filesystem';
@@ -2957,6 +2958,7 @@ function resetFatfsState() {
 
 function resetNvsState() {
   nvsState.selectedId = null;
+  nvsState.issue = null;
   nvsState.status = 'Select an NVS partition to begin.';
   nvsState.loading = false;
   nvsState.error = null;
@@ -3192,13 +3194,42 @@ function computeFatfsDiff() {
 }
 
 function handleSelectNvsPartition(partitionId: string | number | null) {
+  if (nvsState.loading) return;
   nvsState.selectedId = normalizePartitionId(partitionId);
+  nvsState.issue = null;
   nvsState.result = null;
   nvsState.error = null;
   nvsState.status = 'Ready to read NVS.';
 }
 
+async function readInspectedNvs(reader: InspectionReader, offset: number) {
+  nvsState.loading = true;
+  nvsState.result = null;
+  nvsState.issue = null;
+  try {
+    const data = await reader.readNvs(offset);
+    if (reader !== inspectionReader.value || offset !== nvsState.selectedId) return;
+    // A completed read can have a format problem without losing the connection.
+    if (data.status === 'ok') nvsState.result = data.result;
+    else nvsState.issue = data.status;
+  } catch {
+    if (reader !== inspectionReader.value) return;
+    appendLog('NVS inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
+    await disconnect();
+    showToast(t('nvsInspector.readErrors.connection'), { color: 'error' });
+  } finally {
+    if (reader === inspectionReader.value) nvsState.loading = false;
+  }
+}
+
 async function handleReadNvs() {
+  if (readOnlyTrial) {
+    const reader = inspectionReader.value;
+    const selected = nvsSelectedPartition.value;
+    if (!connected.value || !reader || !selected || nvsState.loading || appMetadataLoading.value) return;
+    await readInspectedNvs(reader, selected.offset);
+    return;
+  }
   const partition = nvsSelectedPartition.value ?? nvsPartitions.value[0];
   if (!partition) {
     nvsState.error = 'No NVS partition found in the partition table.';
@@ -4109,10 +4140,12 @@ const nvsState = reactive<{
   status: string;
   loading: boolean;
   error: string | null;
-  result: NvsParseResult | null;
+  result: NvsViewResult | null;
+  issue: Exclude<NvsReadResult['status'], 'ok'> | null;
 }>({
   selectedId: null,
   status: 'Select an NVS partition to begin.',
+  issue: null,
   loading: false,
   error: null,
   result: null,
@@ -4154,15 +4187,14 @@ const appActiveSummary = ref('Active slot unknown.');
 const appMetadataLoaded = ref(false);
 const { connectDialog, toast } = useDialogs();
 let connectDialogTimer: ReturnType<typeof setTimeout> | null = null;
+const nvsDisplayError = computed(() => nvsState.issue
+  ? t(`nvsInspector.readErrors.${nvsState.issue}`)
+  : nvsState.error);
 const nvsPartitions = computed(() =>
   partitionTable.value
-    .filter(
-      entry =>
-        entry &&
-        typeof entry.type === 'number' &&
-        typeof entry.subtype === 'number' &&
-        entry.type === 0x01 &&
-        (entry.subtype === 0x02 || entry.subtype === 0x87),
+    .filter(entry => readOnlyTrial
+      ? inspectionReader.value?.canReadNvs(entry.offset)
+      : entry?.type === 0x01 && (entry.subtype === 0x02 || entry.subtype === 0x87),
     )
     .map(entry => ({
       id: entry.offset,
@@ -4176,7 +4208,9 @@ const nvsAvailable = computed(() => nvsPartitions.value.length > 0);
 const nvsSelectedPartition = computed(() =>
   nvsPartitions.value.find(partition => partition.id === nvsState.selectedId) ?? null,
 );
-const hasNvsPartitionSelected = computed(() => Boolean(nvsSelectedPartition.value));
+const hasNvsPartitionSelected = computed(() =>
+  Boolean(nvsSelectedPartition.value) && (!readOnlyTrial || !appMetadataLoading.value),
+);
 const spiffsPartitions = computed(() =>
   partitionTable.value
     .filter(
@@ -4323,14 +4357,15 @@ const navigationItems = computed(() => [
     title: t('navigation.apps'),
     value: 'apps',
     icon: 'mdi-application',
-    disabled: !connected.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
+    disabled: !connected.value || (readOnlyTrial
+      ? nvsState.loading && !appMetadataLoaded.value
+      : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.nvs'),
     value: 'nvs',
     icon: 'mdi-database-search',
-    disabled:
-      !connected.value || !nvsAvailable.value || maintenanceNavigationLocked.value,
+    disabled: !connected.value || !nvsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.spiffs'),
@@ -4619,7 +4654,11 @@ watch(
   () => partitionTable.value,
   () => {
     appMetadataLoaded.value = false;
-    if (readOnlyTrial) return;
+    if (readOnlyTrial) {
+      resetNvsState();
+      nvsState.selectedId = nvsPartitions.value[0]?.id ?? null;
+      return;
+    }
     if (activeTab.value === 'apps' && connected.value) {
       void loadAppMetadata({ force: true });
     }
@@ -4979,7 +5018,7 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
   }
   if (readOnlyTrial) {
     const reader = inspectionReader.value;
-    if (connected.value && reader && partitionTable.value.some(entry => entry.type === 0)) {
+    if (connected.value && reader && !nvsState.loading && partitionTable.value.some(entry => entry.type === 0)) {
       await loadInspectedApps(reader);
     }
     return;

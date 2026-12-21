@@ -503,6 +503,12 @@ const en = {
     fatfs: 'Load a FATFS partition to begin.',
   },
   nvsInspector: {
+    readErrors: {
+      unsupported: 'This NVS format is unsupported.',
+      unavailable: 'The NVS entries could be encrypted or damaged. No values are shown.',
+      corrupt: 'NVS integrity checks failed. No values are shown.',
+      connection: 'Could not verify the device or read NVS. Reconnect to try again.',
+    },
     title: 'NVS Inspector',
     experimentalTooltip: 'Experimental feature: output may be incomplete or inaccurate.',
     experimentalBadge: 'Experimental',

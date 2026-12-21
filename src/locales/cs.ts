@@ -503,6 +503,12 @@ const cs = {
     fatfs: 'Pro začátek načtěte oddíl FATFS.',
   },
   nvsInspector: {
+    readErrors: {
+      unsupported: 'Tento formát NVS není podporován.',
+      unavailable: 'Záznamy NVS mohou být zašifrované nebo poškozené. Hodnoty se nezobrazí.',
+      corrupt: 'Kontrola integrity NVS selhala. Hodnoty se nezobrazí.',
+      connection: 'Zařízení se nepodařilo ověřit nebo přečíst NVS. Připojte se znovu.',
+    },
     title: 'Inspektor NVS',
     experimentalTooltip: 'Experimentální funkce: výstup může být neúplný nebo nepřesný.',
     experimentalBadge: 'Experimentální',
