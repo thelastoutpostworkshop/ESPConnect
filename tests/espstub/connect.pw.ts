@@ -9,7 +9,7 @@ type Scenario =
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
   | 'lfs-usb' | 'lfs-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
-  | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-file'
+  | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-refresh'
   | 'fat-usb' | 'fat-uart' | 'fat-format' | 'fat-pause' | 'fat-missing' | 'fat-changed' | 'fat-unplug';
 
 declare global {
@@ -345,7 +345,8 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
         const address = window.trial.reads.at(-1)?.[0];
         if ((scenario === 'nvs-pause' && address === 0x312000) ||
           (scenario.endsWith('-pause') && window.trial.opens === 2 && address === 0x320000) ||
-          ((scenario === 'lfs-cancel-file' || scenario === 'lfs-v21') && window.trial.opens === 3 && address === 0x320000)) {
+          (scenario === 'lfs-v21' && window.trial.opens === 3 && address === 0x320000) ||
+          (scenario === 'lfs-cancel-refresh' && window.trial.opens === 3 && address === 0x328000)) {
           window.trial.resume = () => reply(data);
           return;
         }
@@ -644,20 +645,21 @@ async function openFilesystem(page: Page, fs: BrowserFs) {
 }
 
 // Compare the covered ranges independent of command ordering or transfer chunk size.
+function ranges(parts: [number, number][]) {
+  const result: [number, number][] = [];
+  for (const [offset, length] of parts.sort(([a], [b]) => a - b)) {
+    const last = result.at(-1);
+    if (last && last[0] + last[1] === offset) last[1] += length;
+    else result.push([offset, length]);
+  }
+  return result;
+}
+
 // The initial session reads the table, the two signature prefixes and any FAT mapping metadata.
 async function checkDiscovery(page: Page, offsets: number[], extra: [number, number][] = []) {
   const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([1, 1, 1]);
   expect(commands.filter(op => op === 6)).toHaveLength(1); // One RAM upload.
-  function ranges(parts: [number, number][]) {
-    const result: [number, number][] = [];
-    for (const [offset, length] of parts.sort(([a], [b]) => a - b)) {
-      const last = result.at(-1);
-      if (last && last[0] + last[1] === offset) last[1] += length;
-      else result.push([offset, length]);
-    }
-    return result;
-  }
   const expected: [number, number][] = [[0xc000, 3072], ...extra];
   for (const base of offsets) expected.push([base, 1024], [base + 4096, 1024]);
   expect(ranges(reads)).toEqual(ranges(expected));
@@ -675,14 +677,19 @@ async function checkDetectedFilesystems(page: Page, formats: Record<string, stri
   }
 }
 
-// Each requested 4 KiB block uses a 3 KiB command and a 1 KiB command.
-async function checkFilesystemReads(page: Page, blocks: number[], base = 0x320000) {
+// A successful Read must cover the entire selected volume once, including free space.
+// The merged ranges also catch skipped, duplicated or out-of-partition reads.
+async function checkFilesystemReads(page: Page, blocks: number, base = 0x320000) {
   const reads = await page.evaluate(() => window.trial.reads);
   const lastTable = reads.map(([offset]) => offset).lastIndexOf(0xc000);
-  expect(reads.slice(lastTable + 1).sort(([a], [b]) => a - b)).toEqual(blocks.flatMap(block => [
-    [base + block * 4096, 3072],
-    [base + block * 4096 + 3072, 1024],
-  ]));
+  expect(ranges(reads.slice(lastTable + 1))).toEqual([[base, blocks * 4096]]);
+}
+
+async function previewHello(page: Page, table: Locator) {
+  await table.getByRole('button', { name: 'View hello.txt' }).click();
+  const preview = page.getByRole('dialog').filter({ hasText: 'hello.txt' });
+  await expect(preview.locator('.spiffs-viewer__content')).toHaveText('Hello, ESPStub!');
+  await preview.getByRole('button', { name: 'Close' }).click();
 }
 
 async function checkDetails(panel: Locator, fs: 'LittleFS' | 'FATFS', values: string[], used: string, free: string) {
@@ -697,7 +704,7 @@ async function checkDetails(panel: Locator, fs: 'LittleFS' | 'FATFS', values: st
   await expect(usage.locator('.v-progress-linear')).toBeVisible();
 }
 
-test('reports LittleFS v2.1 geometry and clears it during a fresh listing', async ({ page }) => {
+test('reports LittleFS v2.1 geometry and clears it during a refresh', async ({ page }) => {
   await connect(page, 'lfs-v21');
   await checkDetectedFilesystems(page, { spiffs: 'LittleFS v2.1', scratch: 'LittleFS v2.0' });
   await expect(filesystemMenu(page, 'FATFS')).toHaveClass(/v-list-item--disabled/);
@@ -708,24 +715,24 @@ test('reports LittleFS v2.1 geometry and clears it during a fresh listing', asyn
   // Two metadata pairs hold both inline files. The volume has 35 blocks.
   await checkDetails(panel, 'LittleFS', ['spiffs', 'LittleFS v2.1', '4,096 B', '35', '255 B'],
     'Used 11.4% (16 KB / 140 KB)', 'Free 124 KB');
-  await checkFilesystemReads(page, [0, 1, 30, 31]);
+  await checkFilesystemReads(page, 35);
 
   await read.click();
   await page.waitForFunction(() => Boolean(window.trial.resume));
   await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
   await page.evaluate(() => window.trial.resume!());
   await expect(panel.locator('.littlefs-details')).toContainText('LittleFS v2.1');
-  await checkFilesystemReads(page, [0, 1, 30, 31]);
+  await checkFilesystemReads(page, 35);
   expect(await page.evaluate(() => window.trial.opens)).toBe(3);
 });
 
 for (const transport of ['usb', 'uart'] as const) {
-  test('browses LittleFS metadata on demand and downloads exact file bytes over ' + transport, async ({ page }) => {
+  test('reads LittleFS once for local previews and exact downloads over ' + transport, async ({ page }) => {
     const forbidden = await connect(page, `lfs-${transport}`);
     const { panel, table, read } = await openFilesystem(page, 'LittleFS');
     await read.click();
     await expect(table).toContainText('hello.txt');
-    // The listing reads six directory blocks. Four more are allocated to data.bin.
+    // Six directory and four file blocks are allocated. All 16 must be transferred.
     await checkDetails(panel, 'LittleFS', ['spiffs', 'LittleFS v2.0', '4,096 B', '16', '64 B'],
       'Used 62.5% (40 KB / 64 KB)', 'Free 24 KB');
     await expect(table.getByRole('row', { name: /empty.txt/ })).toContainText('0 B');
@@ -733,7 +740,7 @@ for (const transport of ['usb', 'uart'] as const) {
     const writes = panel.getByRole('button', { name: /^(Backup|Restore Image|Format|Save to Flash|New Folder|Upload|Delete )/ });
     await expect(writes.and(panel.locator(':enabled'))).toHaveCount(0);
     await expect(panel.locator('input[type=file]:enabled:visible')).toHaveCount(0);
-    await checkFilesystemReads(page, [0, 1, 6, 7, 12, 13]);
+    await checkFilesystemReads(page, 16);
 
     await table.getByText('assets', { exact: true }).click();
     await table.getByText('docs', { exact: true }).click();
@@ -746,7 +753,6 @@ for (const transport of ['usb', 'uart'] as const) {
     await view.click();
     const preview = page.getByRole('dialog').filter({ hasText: 'readme.txt' });
     await expect(preview.locator('.spiffs-viewer__content')).toHaveText('Nested file');
-    await checkFilesystemReads(page, [0, 1, 6, 7, 12, 13]);
     const textDownload = page.waitForEvent('download');
     await preview.getByRole('button', { name: 'Download' }).click();
     const text = await textDownload;
@@ -755,23 +761,21 @@ for (const transport of ['usb', 'uart'] as const) {
     await preview.getByRole('button', { name: 'Close' }).click();
     await panel.locator('.filesystem-breadcrumbs').getByText('assets', { exact: true }).click();
     await expect(table.getByRole('button', { name: 'View data.bin' })).toBeDisabled();
-    expect(await page.evaluate(() => window.trial.opens)).toBe(3); // Reuse the preview's bytes.
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
 
-    const binaryDownload = page.waitForEvent('download');
-    await table.getByRole('button', { name: 'Download data.bin' }).click();
-    const binary = await binaryDownload;
-    expect(binary.suggestedFilename()).toBe('data.bin');
     const expected = Buffer.from(Uint8Array.from({ length: 12345 }, (_, i) => (37 * i + 11) % 256));
-    expect(readFileSync(await binary.path()).equals(expected)).toBe(true);
-    await checkFilesystemReads(page, [0, 1, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(await downloadBytes(page, table, 'data.bin')).toEqual(expected);
+    await panel.locator('.filesystem-breadcrumbs').getByText('/', { exact: true }).click();
+    await previewHello(page, table);
+    await checkFilesystemReads(page, 16);
 
     await page.getByText('Session Log', { exact: true }).click();
     await expect(page.locator('.log-output')).not.toContainText(/readme\.txt|data\.bin|Nested file/);
     const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
-    expect([requests, opens, closes]).toEqual([1, 4, 4]);
+    expect([requests, opens, closes]).toEqual([1, 2, 2]);
     expect(commands.filter(op => op === 0xe9)).toHaveLength(1);
-    expect(commands.filter(op => op === 6)).toHaveLength(4);
-    expect(reads.filter(([offset]) => offset === 0xc000)).toHaveLength(4);
+    expect(commands.filter(op => op === 6)).toHaveLength(2);
+    expect(reads.filter(([offset]) => offset === 0xc000)).toHaveLength(2);
     expect(forbidden).toEqual([]);
   });
 }
@@ -787,7 +791,7 @@ test('clears LittleFS details on selection and distinguishes an empty volume fro
     await expect(panel).not.toContainText('hello.txt');
     await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
     await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
-    await checkFilesystemReads(page, [0, 1]);
+    await checkFilesystemReads(page, 2);
   }
   await read.click();
   await expect(table).toContainText('hello.txt');
@@ -804,11 +808,9 @@ test('clears LittleFS details on selection and distinguishes an empty volume fro
   await checkDetails(panel, 'LittleFS', ['scratch', 'LittleFS v2.0', '4,096 B', '4', '64 B'],
     'Used 50% (8 KB / 16 KB)', 'Free 8 KB');
   await expect(panel).not.toContainText(/integrity checks failed|No supported LittleFS|Detected SPIFFS/);
-  const { requests, opens, closes, reads } = await page.evaluate(() => window.trial);
+  const { requests, opens, closes } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([1, 7, 7]);
-  expect(reads.slice(-5)).toEqual([
-    [0xc000, 3072], [0x330000, 3072], [0x330c00, 1024], [0x331000, 3072], [0x331c00, 1024],
-  ]);
+  await checkFilesystemReads(page, 4, 0x330000);
 });
 
 async function selectVolume(page: Page, selector: Locator, label: string) {
@@ -818,7 +820,7 @@ async function selectVolume(page: Page, selector: Locator, label: string) {
 }
 
 for (const transport of ['usb', 'uart'] as const) {
-  test('browses FATFS and downloads exact FAT12 and FAT16 file bytes over ' + transport, async ({ page }) => {
+  test('reads FAT12 and FAT16 once each for local previews and exact downloads over ' + transport, async ({ page }) => {
     const forbidden = await connect(page, `fat-${transport}`);
     const { panel, selector, read, table } = await openFilesystem(page, 'FATFS');
     // Alternate the two formats so both raw and ESP-IDF wear-levelled volumes are covered.
@@ -831,8 +833,7 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(table.getByRole('row', { name: /empty.txt/ })).toContainText('0 B');
     const writes = panel.getByRole('button', { name: /^(Backup|Restore Image|Format|Save to Flash|New Folder|Upload|Delete )/ });
     await expect(writes.and(panel.locator(':enabled'))).toHaveCount(0);
-    const directory = wl12 ? [0, 1, 2, 3, 4, 6, 11, 17, 18, 19] : [0, 1, 2, 3, 5, 10, 15];
-    await checkFilesystemReads(page, directory);
+    await checkFilesystemReads(page, wl12 ? 20 : 16);
 
     await table.getByRole('button', { name: 'assets', exact: true }).press('Enter');
     await table.getByRole('button', { name: 'docs', exact: true }).press('Space');
@@ -843,7 +844,6 @@ for (const transport of ['usb', 'uart'] as const) {
     await view.click();
     const preview = page.getByRole('dialog').filter({ hasText: name });
     await expect(preview.locator('.spiffs-viewer__content')).toHaveText('Nested file');
-    await checkFilesystemReads(page, [...directory, wl12 ? 12 : 11].sort((a, b) => a - b));
     const textDownload = page.waitForEvent('download');
     await preview.getByRole('button', { name: 'Download' }).click();
     const text = await textDownload;
@@ -851,40 +851,32 @@ for (const transport of ['usb', 'uart'] as const) {
     expect(readFileSync(await text.path(), 'utf8')).toBe('Nested file\n');
     await preview.getByRole('button', { name: 'Close' }).click();
     await panel.locator('.filesystem-breadcrumbs').getByText('assets', { exact: true }).click();
-    expect(await page.evaluate(() => window.trial.opens)).toBe(3); // Download reused the preview.
-    const dataDownload = page.waitForEvent('download');
-    await table.getByRole('button', { name: 'Download data.bin' }).click();
-    const data = await dataDownload;
     const expected = Buffer.from(Uint8Array.from({ length: 12345 }, (_, i) => (37 * i + 11 + Math.floor(i / 4096)) % 256));
-    expect(readFileSync(await data.path()).equals(expected)).toBe(true);
-    const dataBlocks = wl12 ? [7, 8, 9, 10] : [6, 7, 8, 9];
-    await checkFilesystemReads(page, [...directory, ...dataBlocks].sort((a, b) => a - b));
+    expect(await downloadBytes(page, table, 'data.bin')).toEqual(expected);
+    await panel.locator('.filesystem-breadcrumbs').getByText('/', { exact: true }).click();
+    await previewHello(page, table);
+    expect(await downloadBytes(page, table, 'empty.txt')).toHaveLength(0);
+    await checkFilesystemReads(page, wl12 ? 20 : 16);
 
     await selectVolume(page, selector, 'fat16');
-    await expect(panel).not.toContainText('data.bin');
+    await expect(panel).not.toContainText('hello.txt');
     await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
-    expect(await page.evaluate(() => window.trial.opens)).toBe(4);
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
     await read.click();
     await expect(table).toContainText('TEST.BIN');
     await checkDetails(panel, 'FATFS', ['fat16', 'FAT16', wl12 ? 'None' : 'ESP-IDF v2', '512 B', '512 B', '5,098'],
       'Used 0.1% (1.5 KB / 2.5 MB)', 'Free 2.5 MB');
     await expect(panel).toContainText('Data capacity 2,610,176 B');
-    const listing = wl12 ? [0, 1, 2, 639] : [0, 1, 2, 3, 641, 642, 643, 644, 645, 646, 647];
-    await checkFilesystemReads(page, listing, 0x340000);
-    const fileDownload = page.waitForEvent('download');
-    await table.getByRole('button', { name: 'Download TEST.BIN' }).click();
-    const file = await fileDownload;
-    expect(file.suggestedFilename()).toBe('TEST.BIN');
-    expect(readFileSync(await file.path())).toEqual(Buffer.concat([
+    await checkFilesystemReads(page, wl12 ? 640 : 648, 0x340000);
+    expect(await downloadBytes(page, table, 'TEST.BIN')).toEqual(Buffer.concat([
       Buffer.alloc(512, 0x41), Buffer.alloc(512, 0x42), Buffer.alloc(131, 0x43),
     ]));
-    const fileBlocks = wl12 ? [258, 565] : [259, 566];
-    await checkFilesystemReads(page, [...listing, ...fileBlocks].sort((a, b) => a - b), 0x340000);
     await page.getByText('Session Log', { exact: true }).click();
     await expect(page.locator('.log-output')).not.toContainText(/flight-recorder|data\.bin|TEST\.BIN|Nested file/);
-    const { requests, opens, closes, reads } = await page.evaluate(() => window.trial);
-    expect([requests, opens, closes]).toEqual([1, 6, 6]);
-    expect(reads.filter(([offset]) => offset === 0xc000)).toHaveLength(6);
+    const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 3, 3]);
+    expect(commands.filter(op => op === 6)).toHaveLength(3);
+    expect(reads.filter(([offset]) => offset === 0xc000)).toHaveLength(3);
     expect(forbidden).toEqual([]);
   });
 }
@@ -901,14 +893,14 @@ test('distinguishes an empty FATFS volume from damaged, erased or LittleFS data'
     await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
     await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
   }
-  await checkFilesystemReads(page, [0, 1]);
+  await checkFilesystemReads(page, 2);
   await selectVolume(page, selector, 'scratch');
   await read.click();
   await expect(table).toContainText('No files');
   await checkDetails(panel, 'FATFS', ['scratch', 'FAT12', 'None', '4,096 B', '4,096 B', '1'],
     'Used 0% (0 B / 4 KB)', 'Free 4 KB');
   await expect(panel).not.toContainText(/integrity checks failed|No supported FATFS|Detected LittleFS/);
-  await checkFilesystemReads(page, [0, 1, 2], 0x640000);
+  await checkFilesystemReads(page, 4, 0x640000);
   expect(await page.evaluate(() => window.trial.opens)).toBe(6);
 });
 
@@ -933,15 +925,15 @@ test('identifies all four formats on Connect and lists only matching volumes in 
   await expect(choices.getByRole('option')).toHaveText(['little20', 'little21']);
   await choices.getByRole('option', { name: 'little20' }).click();
   expect(await page.evaluate(() => window.trial.opens)).toBe(2);
-  await checkFilesystemReads(page, [0, 1, 2, 3, 4, 6, 11, 17, 18, 19]);
+  await checkFilesystemReads(page, 20);
   await read.click();
   await expect(panel.locator('.littlefs-details')).toContainText('LittleFS v2.0');
-  await checkFilesystemReads(page, [0, 1, 6, 7, 12, 13], 0x600000);
+  await checkFilesystemReads(page, 16, 0x600000);
   await selectVolume(page, selector, 'little21');
   await read.click();
   await expect(panel.locator('.littlefs-details')).toContainText('LittleFS v2.1');
   await expect(table).toContainText('info.txt');
-  await checkFilesystemReads(page, [0, 1, 30, 31], 0x610000);
+  await checkFilesystemReads(page, 35, 0x610000);
   await filesystemMenu(page, 'FATFS').click();
   await expect(panel.locator('.littlefs-details')).toContainText('FAT12');
   await expect(panel.locator('.filesystem-breadcrumbs')).toContainText('assets');
@@ -951,20 +943,22 @@ test('identifies all four formats on Connect and lists only matching volumes in 
 });
 
 for (const fs of ['LittleFS', 'FATFS'] as const) {
-  test('rejects a missing ' + fs + ' file and allows refreshing the list', async ({ page }) => {
+  test('keeps the ' + fs + ' snapshot until a refresh reflects a deleted file', async ({ page }) => {
     await connect(page, fs === 'LittleFS' ? 'lfs-missing' : 'fat-missing');
     const { read, table, panel } = await openFilesystem(page, fs);
     await read.click();
-    const downloads: string[] = [];
-    page.on('download', file => downloads.push(file.suggestedFilename()));
-    await table.getByRole('button', { name: 'Download hello.txt' }).click();
-    await expect(panel).toContainText('The file list changed');
-    await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
-    await expect(panel).not.toContainText('hello.txt');
+    const expected = Buffer.from('Hello, ESPStub!\n');
+    expect(await downloadBytes(page, table, 'hello.txt')).toEqual(expected);
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
     await read.click();
-    await expect(table).toContainText('hello.txt');
-    expect(downloads).toEqual([]);
-    expect(await page.evaluate(() => window.trial.requests)).toBe(1);
+    await expect(table).toContainText(fs === 'LittleFS' ? 'No files' : 'empty.txt');
+    await expect(panel).not.toContainText('hello.txt');
+    await expect(panel.locator('.littlefs-details')).toBeVisible();
+    await checkFilesystemReads(page, 16);
+    await read.click();
+    expect(await downloadBytes(page, table, 'hello.txt')).toEqual(expected);
+    const { requests, opens, closes } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 4, 4]);
   });
 }
 
@@ -996,34 +990,37 @@ test('pages and filters a split LittleFS directory without more device sessions'
   const { read, panel, table } = await openFilesystem(page, 'LittleFS');
   await read.click();
   await expect(panel).toContainText('96 files');
+  await checkFilesystemReads(page, 64);
   await table.locator('.v-pagination__next button').click();
   await expect(table).toContainText('item-025.txt');
   await panel.getByRole('textbox', { name: 'Filter files' }).fill('095');
   await expect(table).toContainText('item-095.txt');
   await expect(table).not.toContainText('item-025.txt');
+  expect(await downloadBytes(page, table, 'item-095.txt')).toEqual(Buffer.from('item 095\n'));
   expect(await page.evaluate(() => window.trial.opens)).toBe(2);
   expect(warnings).toEqual([]);
 });
 
-test('cancels a LittleFS preview, keeps the directory and downloads an empty file', async ({ page }) => {
-  await connect(page, 'lfs-cancel-file');
+test('cancelling a partial LittleFS refresh discards the old snapshot and all partial data', async ({ page }) => {
+  await connect(page, 'lfs-cancel-refresh');
   const { read, panel, table } = await openFilesystem(page, 'LittleFS');
   await read.click();
-  await table.getByRole('button', { name: 'assets', exact: true }).press('Enter');
-  await table.getByRole('button', { name: 'docs', exact: true }).press('Space');
-  const preview = table.getByRole('button', { name: 'View readme.txt' });
-  await preview.click();
+  expect(await downloadBytes(page, table, 'empty.txt')).toHaveLength(0);
+  await previewHello(page, table);
+  await read.click();
   await page.waitForFunction(() => Boolean(window.trial.resume));
+  await expect(table).not.toContainText('hello.txt');
+  await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.evaluate(() => window.trial.resume!());
-  await expect(preview).toBeEnabled();
-  await expect(panel.locator('.littlefs-details')).toContainText('LittleFS v2.0');
-  await expect(panel.locator('.filesystem-usage')).toContainText('Used 62.5% (40 KB / 64 KB)');
-  await expect(page.locator('.spiffs-viewer__content')).toHaveCount(0);
-  await panel.locator('.filesystem-breadcrumbs').getByText('/', { exact: true }).click();
-  const download = page.waitForEvent('download');
-  await table.getByRole('button', { name: 'Download empty.txt' }).click();
-  expect(readFileSync(await (await download).path())).toHaveLength(0);
+  await expect(read).toBeEnabled();
+  await expect(panel.locator('.filesystem-load-cancelled')).toContainText('LittleFS load cancelled');
+  await expect(table).toHaveCount(0);
+  await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
+  expect(await page.evaluate(() => window.trial.reads.at(-1)?.[0])).toBe(0x328000);
+  await read.click();
+  await previewHello(page, table);
+  await checkFilesystemReads(page, 16);
   expect(await page.evaluate(() => window.trial.opens)).toBe(4);
 });
 
@@ -1058,7 +1055,7 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   await choices.getByRole('option', { name: 'littlefs' }).click();
   await read.click();
   await checkSpiffsDetails(panel, 'littlefs', 7);
-  await checkFilesystemReads(page, [0, 1, 2, 3]);
+  await checkFilesystemReads(page, 4);
   const writes = panel.getByRole('button', { name: /^(Backup|Restore Image|Format|Save to Flash|New Folder|Upload|Delete )/ });
   await expect(writes.and(panel.locator(':enabled'))).toHaveCount(0);
   await table.getByRole('button', { name: 'View hello.txt' }).click();
@@ -1075,7 +1072,7 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   expect(await downloadBytes(page, table, 'data.bin')).toEqual(expected);
   const { opens, closes, requests } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([1, 2, 2]);
-  await checkFilesystemReads(page, [0, 1, 2, 3]);
+  await checkFilesystemReads(page, 4);
   expect(forbidden).toEqual([]);
 
   await selectVolume(page, selector, 'scratch');
@@ -1084,7 +1081,7 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   await read.click();
   await expect(table).toContainText('No files');
   await checkSpiffsDetails(panel, 'scratch', 0);
-  await checkFilesystemReads(page, [0, 1, 2, 3], 0x350000);
+  await checkFilesystemReads(page, 4, 0x350000);
 });
 
 test('keeps SPIFFS and FATFS caches separate for identical paths over UART', async ({ page }) => {
@@ -1096,10 +1093,11 @@ test('keeps SPIFFS and FATFS caches separate for identical paths over UART', asy
   await expect(panel.locator('.littlefs-details')).toHaveCount(0);
   await read.click();
   expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Hello, ESPStub!\n'));
+  await checkFilesystemReads(page, 16, 0x360000);
   await filesystemMenu(page, 'SPIFFS').click();
   await checkSpiffsDetails(panel, 'littlefs', 7);
   expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
-  expect(await page.evaluate(() => window.trial.opens)).toBe(4);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(3);
 });
 
 test('invalidates a SPIFFS snapshot after damage, erasure or a changed format and recovers fresh bytes', async ({ page }) => {
@@ -1114,7 +1112,7 @@ test('invalidates a SPIFFS snapshot after damage, erasure or a changed format an
     await expect(panel.locator('.littlefs-details')).toHaveCount(0);
     await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
   }
-  await checkFilesystemReads(page, [0, 1]);
+  await checkFilesystemReads(page, 2);
   await read.click();
   expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Fresh snapshot\n'));
   expect(await page.evaluate(() => window.trial.opens)).toBe(6);
@@ -1135,13 +1133,9 @@ for (const scenario of ['lfs-changed', 'lfs-unplug', 'fat-changed', 'fat-unplug'
     const forbidden = await connect(page, scenario);
     const { read, table } = await openFilesystem(page, fs);
     await read.click();
-    // SPIFFS is cached in full. An explicit refresh opens the next session.
-    if (fs === 'SPIFFS') {
-      await expect(table).toContainText('hello.txt');
-      await read.click();
-    } else {
-      await table.getByRole('button', { name: 'View hello.txt' }).click();
-    }
+    // Only another explicit refresh can see a device or table change.
+    await expect(table).toContainText('hello.txt');
+    await read.click();
     await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
     await expect(page.locator('.filesystem-manager')).toHaveCount(0);
     await expect(page.locator('.spiffs-viewer__content')).toHaveCount(0);

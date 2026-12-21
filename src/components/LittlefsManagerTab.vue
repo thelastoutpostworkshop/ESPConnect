@@ -567,8 +567,7 @@ const emptyMessage = computed(() => {
 });
 const readOnlyMessage = computed(() => {
   const detail = props.inspectionOnly
-    ? t(props.fsLabel === 'SPIFFS' ? 'filesystem.inspection.spiffsHint' : 'filesystem.inspection.hint',
-      { action: t('filesystem.controls.read') })
+    ? t('filesystem.inspection.hint', { action: t('filesystem.controls.read') })
     : props.readOnlyReason?.trim() || t('filesystem.readOnlyDetail');
   return t('filesystem.readOnly', {
     fs: props.fsLabel,

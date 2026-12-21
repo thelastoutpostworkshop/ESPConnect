@@ -1,7 +1,7 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
 import {
-  inspect, inspectDevice, isReadableNvsPartition, isReadableFilesystemPartition, FilesystemFileNotFoundError,
+  inspect, inspectDevice, isReadableNvsPartition, isReadableFilesystemPartition,
   type DeviceInspection, type Log, type Scan, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
 import { nvsDetails } from './espstubNvs';
@@ -108,24 +108,14 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       return nvsDetails(nvs[0]);
     },
     canReadFilesystem: (offset, format) => formats.get(offset) === format,
-    async readFilesystem({ expectedFormat, offset, path, signal: cancel, onProgress }) {
+    async readFilesystem({ expectedFormat, offset, signal: cancel, onProgress }) {
       if (formats.get(offset) !== expectedFormat) throw new Error('Invalid filesystem partition selection');
-      if (expectedFormat === 'spiffs' && path !== undefined) throw new Error('SPIFFS files come from the listing');
       const name = formatNames[expectedFormat];
-      log('info', path ? `Reading a ${name} file.` : `Reading ${name} directories.`);
-      let scan: Scan;
-      try {
-        scan = await read({
-          filesystems: expectedFormat === 'spiffs'
-            ? { partitionOffset: offset, expectedFormat, includeSpiffsFiles: true }
-            : { partitionOffset: offset, expectedFormat, files: path === undefined ? [] : [{ offset, path }] },
-          onFilesystemProgress: ({ bytesRead, totalBytes }) => onProgress(bytesRead, totalBytes),
-        }, cancel);
-      } catch (error) {
-        if (error instanceof FilesystemFileNotFoundError) return { status: 'changed' };
-        throw error;
-      }
-      const volumes = scan.filesystems;
+      log('info', `Reading the selected ${name} partition.`);
+      const { filesystems: volumes } = await read({
+        filesystems: { partitionOffset: offset, expectedFormat, snapshot: true },
+        onFilesystemProgress: ({ bytesRead, totalBytes }) => onProgress(bytesRead, totalBytes),
+      }, cancel);
       if (volumes?.length !== 1 || volumes[0].offset !== offset) throw new Error('Unexpected filesystem response');
       const { format, status, entries, files, bytesRead, version, littlefs, spiffs, fatfs, fatBits, wearLevelled } = volumes[0];
       log('info', `${name} inspection: ${status}, ${bytesRead} bytes. Port released.`);
@@ -136,32 +126,24 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
         return { status: status === 'corrupt' ? 'corrupt' : 'unavailable' };
       }
       const listing = entries.map(entry => ({ ...entry, name: entry.path.slice(entry.path.lastIndexOf('/') + 1) }));
-      if (format === 'spiffs') {
-        const cachedFiles = new Map(files.map(file => [file.path, file.bytes]));
-        const live = entries.filter(entry => entry.type === 'file');
-        if (!spiffs || cachedFiles.size !== files.length || live.length !== files.length ||
-            live.some(entry => cachedFiles.get(entry.path)?.length !== entry.size)) {
-          throw new Error('Incomplete SPIFFS response');
-        }
-        return { status: 'ok', details: spiffs, entries: listing, cachedFiles };
-      }
-      if (files.length !== (path === undefined ? 0 : 1) || files[0]?.path !== path) {
-        throw new Error('Unexpected filesystem file response');
+      const cachedFiles = new Map(files.map(file => [file.path, file.bytes]));
+      const live = entries.filter(entry => entry.type === 'file');
+      if (bytesRead !== volumes[0].size || cachedFiles.size !== files.length || live.length !== files.length ||
+          live.some(entry => cachedFiles.get(entry.path)?.length !== entry.size)) {
+        throw new Error('Incomplete filesystem snapshot');
       }
       let details;
-      if (format === 'littlefs') {
+      if (format === 'spiffs') {
+        if (!spiffs) throw new Error('Incomplete SPIFFS response');
+        details = spiffs;
+      } else if (format === 'littlefs') {
         if (!version || !littlefs) throw new Error('Incomplete LittleFS response');
         details = { version, ...littlefs };
       } else {
         if (!fatBits || wearLevelled === undefined || !fatfs) throw new Error('Incomplete FATFS response');
         details = { fatBits, wearLevelled, ...fatfs };
       }
-      return {
-        status: 'ok',
-        details,
-        entries: listing,
-        bytes: files[0]?.bytes,
-      };
+      return { status: 'ok', details, entries: listing, cachedFiles };
     },
     async close() {
       controller.abort();

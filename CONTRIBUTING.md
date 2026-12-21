@@ -18,7 +18,7 @@ npm run dev
 
 ### ESP32-S3 read-only trial
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `9da994f` or a compatible revision with filesystem signature detection, SPIFFS page counts and `includeSpiffsFiles`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `1a5d443` or a compatible revision with filesystem signature detection and `filesystems.snapshot`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -36,15 +36,17 @@ In **NVS Inspector**, select a partition and choose **Read NVS**. The trial chec
 
 NVS contents may be sensitive. The host decodes them locally. The trial excludes encrypted partitions and key storage and withholds entries if validation fails. Use synthetic data in screenshots, traces and test fixtures.
 
-In **LittleFS Tools**, select a partition and choose **Read**. A partition labelled `spiffs` may contain LittleFS. ESPStub reads up to two 4 KiB blocks from the selected partition to check the format on the host. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. The Files card shows the partition label separately from the detected disk format, along with block size, block count, the filename limit in bytes, capacity, and allocated and free space. A formatted empty volume still uses two blocks for its root directory. LittleFS includes metadata and file pointers in its allocation, so the free space is an upper bound for a new file.
+In any filesystem tab, select a partition and choose **Read**. ESPStub verifies the device, partition table and format, then finishes reading the entire selected partition in the same session. The TypeScript decoders validate the directory tree and extract all live files into browser memory. The progress bar tracks the full physical size. The board restarts and the port is released after the read.
 
-In **FATFS Tools**, select a partition and choose **Read**. The trial recognizes raw FAT12 and FAT16 volumes and their ESP-IDF v2 wear-levelled variants. The Files card shows the detected type, wear levelling, sector size, cluster size and count, and data capacity. Capacity excludes reserved sectors, the FAT copies, the fixed root directory and wear-levelling overhead. Used space counts allocated and unavailable clusters. A formatted empty volume can report zero used clusters. The table can identify FAT32. Browsing FAT32 and exFAT is unsupported.
+**LittleFS Tools** can open a LittleFS volume even if the label says `spiffs`. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. The Files card shows the partition label separately from the detected disk format, along with block size, block count, the filename limit in bytes, capacity, and allocated and free space. A formatted empty volume still uses two blocks for its root directory. LittleFS includes metadata and file pointers in its allocation, so the free space is an upper bound for a new file.
 
-In **SPIFFS Tools**, select a partition and choose **Read**. ESPStub reads the entire selected partition once and validates the file index. The trial groups files into folders using their path prefixes. It keeps all live files in memory, so previews and downloads need no further connection. The Files card reports block size and count, page size and pages in use. The page count includes live indexes and file data and excludes lookup pages. Deleted pages may need garbage collection, so this count cannot guarantee how many bytes you could write.
+**FATFS Tools** recognizes raw FAT12 and FAT16 volumes and their ESP-IDF v2 wear-levelled variants. The Files card shows the detected type, wear levelling, sector size, cluster size and count, and data capacity. Capacity excludes reserved sectors, the FAT copies, the fixed root directory and wear-levelling overhead. Used space counts allocated and unavailable clusters. A formatted empty volume can report zero used clusters. The table can identify FAT32. Browsing FAT32 and exFAT is unsupported.
+
+**SPIFFS Tools** groups files into virtual folders using their path prefixes. The Files card reports block size and count, page size and pages in use. The page count includes live indexes and file data and excludes lookup pages. Deleted pages may need garbage collection, so this count cannot guarantee how many bytes you could write.
 
 Each filesystem tab offers only matching volumes detected at connection time. A LittleFS volume under a SPIFFS subtype still appears in LittleFS Tools. Each tab remembers its own selection. A recognized mismatch on a later read clears the old listing. Disconnect and reconnect to refresh the detected formats after reformatting a volume.
 
-Each new device read resets the board. LittleFS Tools and FATFS Tools list directories first and fetch individual files on demand. Browsing folders, filtering and downloading the last previewed file use cached data. Choose **Read** again to refresh after the firmware changes files. Changing partitions or disconnecting clears the cache. Use synthetic files in screenshots and tests.
+Opening folders, previewing different files, downloading and switching tabs use the snapshot without further resets. Choose **Read** again to see changes made by the firmware. Starting a refresh or selecting another partition clears that tab’s snapshot. A cancelled or failed read leaves no partial results. Disconnecting clears all snapshots. Use synthetic files in screenshots and tests.
 
 The trial disables programming, monitoring and other unsupported actions. Its browser tests use the real adapter with simulated serial traffic. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
 

@@ -1853,7 +1853,7 @@ async function readLittlefsFile(path: string) {
 async function handleLittlefsDownloadFile(path: string) {
   if ((!readOnlyTrial && !littlefsState.client) || !path) return;
   try {
-    const data = readOnlyTrial ? await readInspectedLittlefs(path) : await readLittlefsFile(path);
+    const data = readOnlyTrial ? getCachedLittlefsFile(path) : await readLittlefsFile(path);
     if (!data || (readOnlyTrial && !inspectionReader.value)) return;
     const name = path.split('/').filter(Boolean).pop() || 'file.bin';
     saveBinaryFile(name, data);
@@ -1874,8 +1874,7 @@ async function handleLittlefsView(path: string) {
     showToast(littlefsState.status, { color: 'info' });
     return;
   }
-  // Finish the cancellable transfer before opening the shared media viewer.
-  const inspected = readOnlyTrial ? await readInspectedLittlefs(path, true) : undefined;
+  const inspected = readOnlyTrial ? getCachedLittlefsFile(path, true) : undefined;
   if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
@@ -2623,7 +2622,7 @@ async function readFatfsFile(targetPath: string) {
 async function handleFatfsDownloadFile(path: string) {
   if ((!readOnlyTrial && !fatfsState.client) || !path) return;
   try {
-    const data = readOnlyTrial ? await readInspectedFatfs(path) : await readFatfsFile(path);
+    const data = readOnlyTrial ? getCachedFatfsFile(path) : await readFatfsFile(path);
     if (!data || (readOnlyTrial && !inspectionReader.value)) return;
     const fileName = path.split('/').filter(Boolean).pop() || 'fatfs-file';
     saveBinaryFile(fileName, data);
@@ -2647,7 +2646,7 @@ async function handleFatfsView(path: string) {
     showToast(fatfsState.status, { color: 'info' });
     return;
   }
-  const inspected = readOnlyTrial ? await readInspectedFatfs(path, true) : undefined;
+  const inspected = readOnlyTrial ? getCachedFatfsFile(path, true) : undefined;
   if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
@@ -3455,7 +3454,7 @@ async function handleSpiffsRestore(file: File | null) {
 async function handleSpiffsDownloadFile(name: string) {
   if (!name) return;
   try {
-    const data = readOnlyTrial ? await readInspectedSpiffs(name) : await spiffsState.client?.read(name);
+    const data = readOnlyTrial ? getCachedSpiffsFile(name) : await spiffsState.client?.read(name);
     if (!data || (readOnlyTrial && !inspectionReader.value)) return;
     saveBinaryFile(readOnlyTrial ? name.slice(name.lastIndexOf('/') + 1) : name, data);
     appendLog(`SPIFFS file downloaded (${data.length.toLocaleString()} bytes).`, '[ESPConnect-Debug]');
@@ -3544,7 +3543,7 @@ async function handleSpiffsView(name: string) {
     showToast('This file type cannot be previewed. Download it instead.', { color: 'info' });
     return;
   }
-  const inspected = readOnlyTrial ? await readInspectedSpiffs(name, true) : undefined;
+  const inspected = readOnlyTrial ? getCachedSpiffsFile(name, true) : undefined;
   if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
@@ -4249,6 +4248,7 @@ async function onFilesystemConnectionFailure(expected: string) {
 
 const {
   read: readInspectedSpiffs,
+  getFile: getCachedSpiffsFile,
   select: selectInspectedSpiffs,
   navigate: navigateInspectedSpiffs,
   navigateUp: navigateInspectedSpiffsUp,
@@ -4260,6 +4260,7 @@ const {
 } = useFilesystemInspection(spiffsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
 const {
   read: readInspectedLittlefs,
+  getFile: getCachedLittlefsFile,
   select: selectInspectedLittlefs,
   navigate: navigateInspectedLittlefs,
   clear: clearInspectedLittlefs,
@@ -4270,6 +4271,7 @@ const {
 } = useFilesystemInspection(littlefsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
 const {
   read: readInspectedFatfs,
+  getFile: getCachedFatfsFile,
   select: selectInspectedFatfs,
   navigate: navigateInspectedFatfs,
   clear: clearInspectedFatfs,

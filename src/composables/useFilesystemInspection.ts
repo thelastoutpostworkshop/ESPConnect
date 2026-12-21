@@ -32,7 +32,7 @@ function inspectionTarget(manager: Manager) {
   } as const;
 }
 
-// SPIFFS provides a complete snapshot. LittleFS and FATFS fetch one file on demand.
+// Each tab keeps the last successful snapshot of its selected partition.
 // Never construct a writable WASM client or infer free space from bytes inspected.
 export function useFilesystemInspection(
   manager: Manager,
@@ -94,25 +94,25 @@ export function useFilesystemInspection(
     active.abort();
   }
 
-  async function read(path?: string, preview = false): Promise<Uint8Array | undefined> {
+  // A cache miss must never trigger another device session.
+  function getFile(path: string, preview = false) {
+    if (!reader.value || active || blocked.value) return;
+    const bytes = cached?.get(path);
+    if (!bytes) return;
+    state.error = null;
+    issue.value = null;
+    if (preview && bytes.length > SPIFFS_VIEWER_MAX_BYTES) {
+      issue.value = { status: 'tooLarge' };
+      return;
+    }
+    return bytes;
+  }
+
+  async function read() {
     const device = reader.value;
     const offset = state.selectedId;
     if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset, expectedFormat)) return;
-    issue.value = null;
-    state.error = null;
-    const selected = path === undefined ? undefined : tree.files.find(f => f.type === 'file' && f.path === path);
-    if (path === undefined) {
-      clear();
-    } else {
-      if (!selected) return;
-      if (preview && selected.size > SPIFFS_VIEWER_MAX_BYTES) {
-        issue.value = { status: 'tooLarge' };
-        return;
-      }
-      const bytes = cached?.get(path);
-      if (bytes !== undefined || expectedFormat === 'spiffs') return bytes;
-    }
-
+    clear();
     const controller = new AbortController();
     const { signal } = controller;
     active = controller;
@@ -124,12 +124,11 @@ export function useFilesystemInspection(
     try {
       const result = await device.readFilesystem({
         expectedFormat,
-        offset, path, signal,
+        offset, signal,
         onProgress(bytesRead, totalBytes) {
           if (!current() || signal.aborted) return;
           dialog.label = t('filesystem.inspection.progress', { size: formatBytes(bytesRead) });
-          // Only SPIFFS visits every block, so only its scan has a known total.
-          if (expectedFormat === 'spiffs' && totalBytes) dialog.value = 100 * bytesRead / totalBytes;
+          if (totalBytes) dialog.value = 100 * bytesRead / totalBytes;
         },
       });
       if (!current()) return;
@@ -140,27 +139,13 @@ export function useFilesystemInspection(
         return;
       }
 
-      // The installed app can change files between resets. Only serve the requested
-      // file if the fresh inventory still agrees with the one the user browsed.
-      if (selected) {
-        const fresh = result.entries.find(f => f.path === selected.path);
-        if (fresh?.type !== 'file' || fresh.size !== selected.size || result.bytes?.length !== fresh.size) {
-          clear();
-          issue.value = { status: 'changed' };
-          return;
-        }
-        cached = new Map([[selected.path, result.bytes]]);
-      } else {
-        cached = result.cachedFiles;
-      }
+      cached = result.cachedFiles;
       tree.files = result.entries;
       details.value = result.details;
-      return result.bytes;
     } catch (cause) {
       if (!current()) return;
       if (signal.aborted && cause === signal.reason) {
-        // A cancelled file read can be retried from the same directory.
-        state.loadCancelled = path === undefined;
+        state.loadCancelled = true;
         return;
       }
       await onConnectionFailure(expected);
@@ -172,5 +157,5 @@ export function useFilesystemInspection(
     }
   }
 
-  return { read, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
+  return { read, getFile, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
 }

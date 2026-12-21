@@ -15,18 +15,15 @@ export type FilesystemReadResult =
       status: 'ok';
       entries: LittlefsEntry[];
       details: LittlefsDetails | FatfsDetails | SpiffsDetails;
-      bytes?: Uint8Array;
-      /** SPIFFS reads the entire partition. Retain only its live files. */
-      cachedFiles?: ReadonlyMap<string, Uint8Array>;
+      /** All live files in the selected partition, keyed by absolute path. */
+      cachedFiles: ReadonlyMap<string, Uint8Array>;
     }
   | { status: 'otherFormat'; format: 'LittleFS' | 'SPIFFS' | 'FATFS' }
-  | { status: 'unavailable' | 'corrupt' | 'changed' };
+  | { status: 'unavailable' | 'corrupt' };
 
 export interface FilesystemRequest {
   expectedFormat: 'littlefs' | 'fatfs' | 'spiffs';
   offset: number;
-  /** Omit to list directories. SPIFFS always returns all files in that listing. */
-  path?: string;
   signal: AbortSignal;
   onProgress: (bytesRead: number, totalBytes: number) => void;
 }
