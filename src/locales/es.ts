@@ -432,6 +432,16 @@ const es = {
     unnamed: 'Sin nombre',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: 'No se pudo guardar el archivo. Vuelve a descargarlo.',
+      hint: 'Selecciona «{action}» para ver los archivos. La placa se reinicia al leer sus datos.',
+      progress: 'Se han leído {size}',
+      unavailable: 'No se encontró un volumen LittleFS compatible en esta partición.',
+      corrupt: 'Falló la comprobación de integridad de LittleFS.',
+      changed: 'La lista de archivos ha cambiado. Vuelve a leer la partición.',
+      tooLarge: 'Este archivo supera el límite de vista previa de {limit}. Descárgalo para verlo.',
+      connection: 'No se pudo verificar el dispositivo o leer LittleFS. Vuelve a conectarte.',
+    },
     partitionTitle: 'Partición {fs}',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: 'Nombre de la partición',
@@ -498,6 +508,8 @@ const es = {
       create: 'Crear',
     },
     preview: {
+      close: 'Cerrar',
+      download: 'Descargar',
       listen: 'Escuchar',
       view: 'Ver',
     },

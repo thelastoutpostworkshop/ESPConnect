@@ -1,7 +1,7 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
 import {
-  inspect, inspectDevice, isReadableNvsPartition,
+  inspect, inspectDevice, isReadableNvsPartition, isReadableFilesystemPartition, FilesystemFileNotFoundError,
   type DeviceInspection, type Log, type Scan, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
 import { nvsDetails } from './espstubNvs';
@@ -55,15 +55,23 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
   const nvsOffsets = new Set(table.entries
     .filter(entry => isReadableNvsPartition(entry, table.tableOffset))
     .map(entry => entry.offset));
+  const filesystemOffsets = new Set(table.entries
+    .filter(entry => isReadableFilesystemPartition(entry, table.tableOffset))
+    .map(entry => entry.offset));
   let pending: Promise<Scan> | null = null;
 
-  async function read(options: Pick<ScanOptions, 'firmware' | 'nvs'>) {
-    signal.throwIfAborted();
+  async function read(
+    options: Pick<ScanOptions, 'firmware' | 'nvs' | 'filesystems' | 'onFilesystemProgress'>,
+    cancel?: AbortSignal,
+  ) {
+    // Cancelling a transfer leaves the authorized port usable for another request.
+    const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
+    active.throwIfAborted();
     if (pending) throw new Error('An inspection is already in progress');
-    pending = inspect(port, log, { ...identity, ...options, signal });
+    pending = inspect(port, log, { ...identity, ...options, signal: active });
     try {
       const scan = await pending;
-      signal.throwIfAborted();
+      active.throwIfAborted();
       return scan;
     } finally {
       pending = null;
@@ -88,6 +96,41 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       if (nvs?.length !== 1 || nvs[0].offset !== offset) throw new Error('Unexpected NVS partition response');
       log('info', `NVS inspection: ${nvs[0].status}. Port released.`);
       return nvsDetails(nvs[0]);
+    },
+    canReadFilesystem: offset => filesystemOffsets.has(offset),
+    async readLittlefs({ offset, path, signal: cancel, onProgress }) {
+      if (!filesystemOffsets.has(offset)) throw new Error('Invalid filesystem partition selection');
+      log('info', path ? 'Reading a LittleFS file.' : 'Reading LittleFS directories.');
+      let scan: Scan;
+      try {
+        scan = await read({
+          filesystems: {
+            partitionOffset: offset,
+            expectedFormat: 'littlefs',
+            files: path === undefined ? [] : [{ offset, path }],
+          },
+          onFilesystemProgress: ({ bytesRead }) => onProgress(bytesRead),
+        }, cancel);
+      } catch (error) {
+        if (error instanceof FilesystemFileNotFoundError) return { status: 'changed' };
+        throw error;
+      }
+      const volumes = scan.filesystems;
+      if (volumes?.length !== 1 || volumes[0].offset !== offset) throw new Error('Unexpected filesystem response');
+      const { format, status, version, entries, files, bytesRead } = volumes[0];
+      log('info', `LittleFS inspection: ${status}, ${bytesRead} bytes. Port released.`);
+      if (format !== 'littlefs' || (status !== 'ok' && status !== 'empty')) {
+        return { status: status === 'corrupt' ? 'corrupt' : 'unavailable' };
+      }
+      if (!version || files.length !== (path === undefined ? 0 : 1) || files[0]?.path !== path) {
+        throw new Error('Incomplete LittleFS response');
+      }
+      return {
+        status: 'ok',
+        version,
+        entries: entries.map(entry => ({ ...entry, name: entry.path.slice(entry.path.lastIndexOf('/') + 1) })),
+        bytes: files[0]?.bytes,
+      };
     },
     async close() {
       controller.abort();

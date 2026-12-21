@@ -425,6 +425,16 @@ const de = {
     unnamed: 'Unbenannt',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: 'Die Datei konnte nicht gespeichert werden. Laden Sie sie erneut herunter.',
+      hint: 'Mit „{action}“ werden die Dateien aufgelistet. Beim Lesen vom Board wird es neu gestartet.',
+      progress: '{size} gelesen',
+      unavailable: 'Auf dieser Partition wurde kein unterstütztes LittleFS-Dateisystem gefunden.',
+      corrupt: 'Die Integritätsprüfung von LittleFS ist fehlgeschlagen.',
+      changed: 'Die Dateiliste hat sich geändert. Lesen Sie die Partition erneut.',
+      tooLarge: 'Diese Datei überschreitet die Vorschaugrenze von {limit}. Laden Sie sie herunter.',
+      connection: 'Geräteprüfung oder Lesen von LittleFS fehlgeschlagen. Stellen Sie die Verbindung erneut her.',
+    },
     partitionTitle: '{fs}-Partition',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: 'Partitionsname',
@@ -489,6 +499,8 @@ const de = {
       create: 'Erstellen',
     },
     preview: {
+      close: 'Schließen',
+      download: 'Herunterladen',
       listen: 'Anhören',
       view: 'Ansehen',
     },

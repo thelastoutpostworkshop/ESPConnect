@@ -1,4 +1,5 @@
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
+import type { LittlefsEntry } from '../types/littlefs';
 import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
 import { createEsptoolClient, requestSerialPort, type ConnectHandshakeResult } from './esptoolClient';
@@ -7,12 +8,26 @@ export type NvsReadResult =
   | { status: 'ok'; result: NvsViewResult }
   | { status: 'unsupported' | 'unavailable' | 'corrupt' };
 
+export type LittlefsReadResult =
+  | { status: 'ok'; entries: LittlefsEntry[]; version: '2.0' | '2.1'; bytes?: Uint8Array }
+  | { status: 'unavailable' | 'corrupt' | 'changed' };
+
+export interface LittlefsRequest {
+  offset: number;
+  /** Omit the path to list directories without fetching file data blocks. */
+  path?: string;
+  signal: AbortSignal;
+  onProgress: (bytesRead: number) => void;
+}
+
 // A reader keeps the chosen port and verified identity between short sessions.
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
   readApplications(): Promise<ApplicationInspection>;
   canReadNvs(offset: number): boolean;
   readNvs(offset: number): Promise<NvsReadResult>;
+  canReadFilesystem(offset: number): boolean;
+  readLittlefs(request: LittlefsRequest): Promise<LittlefsReadResult>;
   close(): Promise<void>;
 }
 

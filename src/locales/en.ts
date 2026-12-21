@@ -425,6 +425,16 @@ const en = {
     unnamed: 'Unnamed',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: 'Could not save this file. Try downloading it again.',
+      hint: 'Choose {action} to list files. Reading from the board restarts it.',
+      progress: 'Read {size}',
+      unavailable: 'No supported LittleFS volume was found on this partition.',
+      corrupt: 'LittleFS integrity checks failed.',
+      changed: 'The file list changed. Read the partition again.',
+      tooLarge: 'This file exceeds the {limit} preview limit. Download it instead.',
+      connection: 'Could not verify the device or read LittleFS. Reconnect to try again.',
+    },
     partitionTitle: '{fs} Partition',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: 'Partition name',
@@ -489,6 +499,8 @@ const en = {
       create: 'Create',
     },
     preview: {
+      close: 'Close',
+      download: 'Download',
       listen: 'Listen',
       view: 'View',
     },

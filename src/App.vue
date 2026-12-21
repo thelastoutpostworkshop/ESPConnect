@@ -141,14 +141,16 @@
               <LittlefsManagerTab v-if="connected && littleFsAvailable" :partitions="littleFsPartitions"
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
-                :loading="littlefsState.loading" :busy="littlefsState.busy" :saving="littlefsState.saving"
-                :read-only="littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
+                :loading="littlefsState.loading" :busy="littlefsState.busy || littlefsBlocked" :saving="littlefsState.saving"
+                :inspection-only="readOnlyTrial" :inspection-version="littlefsInspectionVersion"
+                :read-only="readOnlyTrial || littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
                 :dirty="littlefsState.dirty" :backup-done="littlefsState.backupDone || littlefsState.sessionBackupDone"
-                :error="littlefsState.error" :has-partition="hasLittlefsPartitionSelected"
+                :error="littlefsInspectionError || littlefsState.error" :has-partition="hasLittlefsPartitionSelected"
                 :has-client="Boolean(littlefsState.client)" :usage="littlefsState.usage"
                 :disk-version="littlefsState.diskVersion" :format-disk-version="littlefsFormatDiskVersion"
                 :upload-blocked="littlefsState.uploadBlocked" :upload-blocked-reason="littlefsState.uploadBlockedReason"
-                fs-label="LittleFS" :load-cancelled="littlefsState.loadCancelled" partition-title="LittleFS Partition"
+                fs-label="LittleFS" :load-cancelled="littlefsState.loadCancelled"
+                :partition-title="readOnlyTrial ? undefined : 'LittleFS Partition'"
                 empty-state-message="No LittleFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="handleSelectLittlefsPartition" @refresh="handleRefreshLittlefs"
@@ -629,12 +631,12 @@
             <v-card-actions>
               <v-spacer />
               <v-btn variant="text" @click="closeSpiffsViewer">
-                Close
+                {{ t('filesystem.preview.close') }}
               </v-btn>
               <v-btn color="primary" variant="tonal" :disabled="!spiffsViewerDialog.name"
                 @click="handleFilesystemViewerDownload">
                 <v-icon start>mdi-download</v-icon>
-                Download
+                {{ t('filesystem.preview.download') }}
               </v-btn>
             </v-card-actions>
           </v-card>
@@ -715,6 +717,7 @@ import SerialMonitorTab from './components/SerialMonitorTab.vue';
 import DisconnectedState from './components/DisconnectedState.vue';
 import registerGuides from './data/register-guides.json';
 import { createSpiffsFromImage, SpiffsErrorCode } from './wasm/spiffs';
+import { useLittlefsInspection } from './composables/useLittlefsInspection';
 import { useFatfsManager, useLittlefsManager, useSpiffsManager } from './composables/useFilesystemManagers';
 import { useDialogs } from './composables/useDialogs';
 import { getLanguage, setLanguage, supportedLocales, SupportedLocale } from './plugins/i18n';
@@ -1244,6 +1247,11 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
     return;
   }
   const id = normalizePartitionId(partitionId);
+  if (readOnlyTrial) {
+    if (id !== littlefsState.selectedId) clearInspectedLittlefs();
+    littlefsState.selectedId = id;
+    return;
+  }
   littlefsState.selectedId = id;
   littlefsState.client = null;
   littlefsState.files = [];
@@ -1258,6 +1266,10 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
 
 // Reload the active LittleFS partition.
 async function handleRefreshLittlefs() {
+  if (readOnlyTrial) {
+    await readInspectedLittlefs();
+    return;
+  }
   const partition = littlefsSelectedPartition.value;
   if (!partition) {
     return;
@@ -1336,6 +1348,10 @@ function cancelLittlefsBackup() {
 // Request cancellation of an in-progress LittleFS load.
 function cancelLittlefsLoad() {
   if (!littlefsLoadingDialog.visible || littlefsLoadCancelRequested.value) {
+    return;
+  }
+  if (readOnlyTrial) {
+    cancelInspectedLittlefs();
     return;
   }
   littlefsLoadCancelRequested.value = true;
@@ -1656,6 +1672,12 @@ async function handleLittlefsDelete(path: string) {
 // Navigate to a specific path within LittleFS.
 async function handleLittlefsNavigate(path: string) {
   const target = normalizeFsPath(path || '/');
+  if (readOnlyTrial) {
+    if (!littlefsState.loading && (target === '/' || littlefsState.files.some(f => f.type === 'dir' && f.path === target))) {
+      littlefsState.currentPath = target;
+    }
+    return;
+  }
   if (littlefsState.currentPath === target || !littlefsState.client) return;
   littlefsState.currentPath = target;
   await refreshLittlefsListing();
@@ -1830,21 +1852,22 @@ async function readLittlefsFile(path: string) {
 
 // Download a LittleFS file to the host.
 async function handleLittlefsDownloadFile(path: string) {
-  if (!littlefsState.client || !path) return;
+  if ((!readOnlyTrial && !littlefsState.client) || !path) return;
   try {
-    const data = await readLittlefsFile(path);
+    const data = readOnlyTrial ? await readInspectedLittlefs(path) : await readLittlefsFile(path);
+    if (!data || (readOnlyTrial && !inspectionReader.value)) return;
     const name = path.split('/').filter(Boolean).pop() || 'file.bin';
     saveBinaryFile(name, data);
-    appendLog(`LittleFS downloaded ${path} (${data.length.toLocaleString()} bytes).`, '[ESPConnect-Debug]');
+    appendLog(`LittleFS file downloaded (${data.length.toLocaleString()} bytes).`, '[ESPConnect-Debug]');
   } catch (error) {
-    littlefsState.error = formatErrorMessage(error);
+    littlefsState.error = readOnlyTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
     littlefsState.status = 'LittleFS download failed.';
   }
 }
 
 // Preview a LittleFS file using the SPIFFS viewer dialog.
 async function handleLittlefsView(path: string) {
-  if (!littlefsState.client) return;
+  if (!readOnlyTrial && !littlefsState.client) return;
   const name = path.split('/').filter(Boolean).pop() || path;
   const viewInfo = resolveSpiffsViewInfo(name);
   if (!viewInfo) {
@@ -1852,6 +1875,9 @@ async function handleLittlefsView(path: string) {
     showToast(littlefsState.status, { color: 'info' });
     return;
   }
+  // Finish the cancellable transfer before opening the shared media viewer.
+  const inspected = readOnlyTrial ? await readInspectedLittlefs(path, true) : undefined;
+  if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
   spiffsViewerDialog.name = path;
@@ -1861,7 +1887,7 @@ async function handleLittlefsView(path: string) {
   spiffsViewerDialog.mode = viewInfo.mode;
   spiffsViewerDialog.source = 'littlefs';
   try {
-    const data = await readLittlefsFile(path);
+    const data = inspected ?? await readLittlefsFile(path);
     if (data.length > SPIFFS_VIEWER_MAX_BYTES) {
       throw new Error(
         `File too large to preview (limit ${formatBytes(SPIFFS_VIEWER_MAX_BYTES) ?? SPIFFS_VIEWER_MAX_BYTES} bytes).`,
@@ -3226,7 +3252,7 @@ async function handleReadNvs() {
   if (readOnlyTrial) {
     const reader = inspectionReader.value;
     const selected = nvsSelectedPartition.value;
-    if (!connected.value || !reader || !selected || nvsState.loading || appMetadataLoading.value) return;
+    if (!connected.value || !reader || !selected || nvsState.loading || appMetadataLoading.value || littlefsState.loading) return;
     await readInspectedNvs(reader, selected.offset);
     return;
   }
@@ -4117,6 +4143,7 @@ const {
   spiffsRestoreDialog,
   spiffsViewerDialog,
 } = useSpiffsManager();
+const littlefsManager = useLittlefsManager(LITTLEFS_DEFAULT_BLOCK_SIZE);
 const {
   littlefsState,
   littlefsLoadCancelRequested,
@@ -4124,7 +4151,7 @@ const {
   littlefsLoadingDialog,
   littlefsSaveDialog,
   littlefsRestoreDialog,
-} = useLittlefsManager(LITTLEFS_DEFAULT_BLOCK_SIZE);
+} = littlefsManager;
 let littlefsUploadQueue = Promise.resolve();
 const {
   fatfsState,
@@ -4181,6 +4208,18 @@ const flashReadStatus = ref<string | null>(null);
 const flashReadStatusType = ref<AlertType>('info');
 const appPartitions = ref<AppPartitionMetadata[]>([]);
 const appMetadataLoading = ref(false);
+const littlefsBlocked = computed(() => readOnlyTrial && (appMetadataLoading.value || nvsState.loading));
+const {
+  read: readInspectedLittlefs,
+  clear: clearInspectedLittlefs,
+  cancel: cancelInspectedLittlefs,
+  error: littlefsInspectionError,
+  version: littlefsInspectionVersion,
+} = useLittlefsInspection(littlefsManager, inspectionReader, littlefsBlocked, async () => {
+  appendLog('LittleFS inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
+  await disconnect();
+  showToast(t('filesystem.inspection.connection'), { color: 'error' });
+});
 const appMetadataError = ref<string | null>(null);
 const activeAppSlotId = ref<string | null>(null);
 const appActiveSummary = ref('Active slot unknown.');
@@ -4209,7 +4248,7 @@ const nvsSelectedPartition = computed(() =>
   nvsPartitions.value.find(partition => partition.id === nvsState.selectedId) ?? null,
 );
 const hasNvsPartitionSelected = computed(() =>
-  Boolean(nvsSelectedPartition.value) && (!readOnlyTrial || !appMetadataLoading.value),
+  Boolean(nvsSelectedPartition.value) && (!readOnlyTrial || (!appMetadataLoading.value && !littlefsState.loading)),
 );
 const spiffsPartitions = computed(() =>
   partitionTable.value
@@ -4238,6 +4277,8 @@ const hasSpiffsPartitionSelected = computed(() => Boolean(spiffsSelectedPartitio
 const littleFsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
+      // ESP-IDF projects often store LittleFS under the SPIFFS subtype.
+      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset);
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4358,14 +4399,14 @@ const navigationItems = computed(() => [
     value: 'apps',
     icon: 'mdi-application',
     disabled: !connected.value || (readOnlyTrial
-      ? nvsState.loading && !appMetadataLoaded.value
+      ? (nvsState.loading || littlefsState.loading) && !appMetadataLoaded.value
       : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.nvs'),
     value: 'nvs',
     icon: 'mdi-database-search',
-    disabled: !connected.value || !nvsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
+    disabled: !connected.value || !nvsAvailable.value || (readOnlyTrial ? littlefsState.loading : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.spiffs'),
@@ -4379,7 +4420,7 @@ const navigationItems = computed(() => [
     value: 'littlefs',
     icon: 'mdi-alpha-l-circle-outline',
     disabled:
-      !connected.value || !littleFsAvailable.value || maintenanceNavigationLocked.value,
+      !connected.value || !littleFsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.fatfs'),
@@ -4657,6 +4698,8 @@ watch(
     if (readOnlyTrial) {
       resetNvsState();
       nvsState.selectedId = nvsPartitions.value[0]?.id ?? null;
+      clearInspectedLittlefs();
+      littlefsState.selectedId = littleFsPartitions.value[0]?.id ?? null;
       return;
     }
     if (activeTab.value === 'apps' && connected.value) {
@@ -5018,7 +5061,7 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
   }
   if (readOnlyTrial) {
     const reader = inspectionReader.value;
-    if (connected.value && reader && !nvsState.loading && partitionTable.value.some(entry => entry.type === 0)) {
+    if (connected.value && reader && !nvsState.loading && !littlefsState.loading && partitionTable.value.some(entry => entry.type === 0)) {
       await loadInspectedApps(reader);
     }
     return;
@@ -6064,6 +6107,10 @@ async function disconnectTransport() {
   pendingS3?.abort();
   const reader = inspectionReader.value;
   inspectionReader.value = null;
+  if (readOnlyTrial) {
+    clearInspectedLittlefs();
+    closeSpiffsViewer();
+  }
   try {
     if (reader) {
       // Ignore a second USB disconnect while the in-flight read releases its streams.

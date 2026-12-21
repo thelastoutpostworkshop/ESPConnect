@@ -425,6 +425,16 @@ const fr = {
     unnamed: 'Sans nom',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: 'Impossible d’enregistrer le fichier. Réessayez de le télécharger.',
+      hint: 'Choisissez « {action} » pour afficher les fichiers. Chaque lecture sur la carte la fait redémarrer.',
+      progress: 'Données lues : {size}',
+      unavailable: 'Aucun volume LittleFS pris en charge n’a été trouvé sur cette partition.',
+      corrupt: 'La vérification de l’intégrité de LittleFS a échoué.',
+      changed: 'La liste des fichiers a changé. Relisez la partition.',
+      tooLarge: 'Ce fichier dépasse la limite de {limit} pour l’aperçu. Téléchargez-le pour le consulter.',
+      connection: 'Impossible de vérifier l’appareil ou de lire LittleFS. Reconnectez-vous pour réessayer.',
+    },
     partitionTitle: 'Partition « {fs} »',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: 'Nom de partition',
@@ -489,6 +499,8 @@ const fr = {
       create: 'Créer',
     },
     preview: {
+      close: 'Fermer',
+      download: 'Télécharger',
       listen: 'Écouter',
       view: 'Voir',
     },
@@ -499,7 +511,7 @@ const fr = {
   },
   filesystemStatus: {
     spiffs: 'Téléversez un fichier de partitionnement SPIFFS pour commencer.',
-    littlefs: 'Téléversez un fichier de partitionnement LittleFS pour commencer.',
+    littlefs: 'Lisez une partition LittleFS pour commencer.',
     fatfs: 'Téléversez un fichier de partitionnement FATFS pour commencer.',
   },
   nvsInspector: {

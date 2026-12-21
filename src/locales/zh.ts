@@ -423,6 +423,16 @@ const zh = {
     unnamed: '未命名',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: '无法保存此文件。请尝试重新下载。',
+      hint: '选择“{action}”列出文件。每次从开发板读取数据都会使其重新启动。',
+      progress: '已读取 {size}',
+      unavailable: '此分区中未找到受支持的 LittleFS 卷。',
+      corrupt: 'LittleFS 完整性检查失败。',
+      changed: '文件列表已更改。请重新读取分区。',
+      tooLarge: '此文件超过了 {limit} 的预览限制。请下载后查看。',
+      connection: '无法验证设备或读取 LittleFS。请重新连接后重试。',
+    },
     partitionTitle: '{fs} 分区',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: '分区名称',
@@ -487,6 +497,8 @@ const zh = {
       create: '创建',
     },
     preview: {
+      close: '关闭',
+      download: '下载',
       listen: '收听',
       view: '查看',
     },

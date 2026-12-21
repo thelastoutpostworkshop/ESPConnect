@@ -425,6 +425,16 @@ const vi = {
     unnamed: 'Không có tên',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: 'Không thể lưu tệp này. Hãy thử tải lại tệp.',
+      hint: 'Chọn {action} để liệt kê các tệp. Mỗi lần đọc dữ liệu từ bo mạch sẽ khiến bo mạch khởi động lại.',
+      progress: 'Đã đọc {size}',
+      unavailable: 'Không tìm thấy hệ thống tệp LittleFS được hỗ trợ trên phân vùng này.',
+      corrupt: 'Kiểm tra tính toàn vẹn của LittleFS không thành công.',
+      changed: 'Danh sách tệp đã thay đổi. Hãy đọc lại phân vùng.',
+      tooLarge: 'Tệp vượt quá giới hạn xem trước {limit}. Hãy tải tệp xuống để xem.',
+      connection: 'Không thể xác minh thiết bị hoặc đọc LittleFS. Hãy kết nối lại để thử lại.',
+    },
     partitionTitle: 'Phân vùng {fs}',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: 'Tên phân vùng',
@@ -489,6 +499,8 @@ const vi = {
       create: 'Tạo',
     },
     preview: {
+      close: 'Đóng',
+      download: 'Tải xuống',
       listen: 'Nghe',
       view: 'Xem',
     },

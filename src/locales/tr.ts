@@ -425,6 +425,16 @@ const tr = {
     unnamed: 'İsimsiz',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: 'Dosya kaydedilemedi. Yeniden indirmeyi deneyin.',
+      hint: 'Dosyaları listelemek için {action} seçeneğini kullanın. Karttan veri okumak kartı yeniden başlatır.',
+      progress: '{size} okundu',
+      unavailable: 'Bu bölümde desteklenen bir LittleFS birimi bulunamadı.',
+      corrupt: 'LittleFS bütünlük denetimi başarısız oldu.',
+      changed: 'Dosya listesi değişti. Bölümü tekrar okuyun.',
+      tooLarge: 'Dosya, {limit} önizleme sınırını aşıyor. Görüntülemek için dosyayı indirin.',
+      connection: 'Cihaz doğrulanamadı veya LittleFS okunamadı. Tekrar denemek için yeniden bağlanın.',
+    },
     partitionTitle: '{fs} Bölümü',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: 'Bölüm adı',
@@ -489,6 +499,8 @@ const tr = {
       create: 'Oluştur',
     },
     preview: {
+      close: 'Kapat',
+      download: 'İndir',
       listen: 'Dinle',
       view: 'Görüntüle',
     },

@@ -22,12 +22,12 @@
             <v-icon start>mdi-refresh</v-icon>
             {{ t('filesystem.controls.read') }}
           </v-btn>
-          <v-btn color="secondary" variant="outlined" :disabled="!hasPartition || loading || busy || saving"
+          <v-btn color="secondary" variant="outlined" :disabled="inspectionOnly || !hasPartition || loading || busy || saving"
             @click="emit('backup')">
             <v-icon start>mdi-content-save</v-icon>
             {{ t('filesystem.controls.backup') }}
           </v-btn>
-          <v-btn color="secondary" variant="text" :disabled="!hasPartition || loading || busy || saving"
+          <v-btn color="secondary" variant="text" :disabled="inspectionOnly || !hasPartition || loading || busy || saving"
             @click="triggerRestore">
             <v-icon start>mdi-upload</v-icon>
             {{ t('filesystem.controls.restore') }}
@@ -45,13 +45,13 @@
             {{ t('filesystem.controls.save') }}
           </v-btn>
         </div>
-        <v-alert v-if="!backupDone" type="warning" variant="tonal" density="comfortable" border="start" class="mt-2">
+        <v-alert v-if="!inspectionOnly && !backupDone" type="warning" variant="tonal" density="comfortable" border="start" class="mt-2">
           {{ t('filesystem.backupReminder', {
             backup: t('filesystem.controls.backup'),
             save: t('filesystem.controls.save'),
           }) }}
         </v-alert>
-        <p class="text-caption text-medium-emphasis mb-0">
+        <p v-if="!inspectionOnly" class="text-caption text-medium-emphasis mb-0">
           {{ t('filesystem.saveHint', { save: t('filesystem.controls.save') }) }}
         </p>
       </v-card-text>
@@ -65,6 +65,9 @@
     <v-card v-else :variant="dragActive ? 'outlined' : 'tonal'">
       <v-card-title class="d-flex align-center justify-space-between">
         <span>{{ t('filesystem.filesTitle') }}</span>
+        <v-chip v-if="inspectionVersion" size="small" variant="outlined" color="info">
+          {{ t('filesystem.versionLabel', { version: inspectionVersion }) }}
+        </v-chip>
         <v-chip v-if="dirty" color="warning" size="large" variant="tonal">
           {{ t('filesystem.unsavedChanges') }}
         </v-chip>
@@ -132,7 +135,7 @@
               </div>
             </v-col>
             <v-col>
-              <div @dragover.prevent="handleDragOver" @dragleave.prevent="handleDragLeave" @drop.prevent="handleDrop">
+              <div v-if="!inspectionOnly" @dragover.prevent="handleDragOver" @dragleave.prevent="handleDragLeave" @drop.prevent="handleDrop">
                   <div class="filesystem-dropzone__hint">
                     <v-icon size="32">mdi-cloud-upload-outline</v-icon>
                     <div class="filesystem-dropzone__hint-text">
@@ -159,6 +162,7 @@
         </div>
         <v-data-table :headers="headers" :items="filteredFiles" :items-per-page-options="filesPerPageOptions"
           v-model:items-per-page="filesPerPage" v-model:page="filesPage" density="compact" class="filesystem-table mt-4">
+          <template v-if="inspectionOnly" #no-data>{{ emptyMessage }}</template>
           <template #item.name="{ item }">
             <div class="filesystem-table__label">
               <v-icon size="16" class="me-2">
@@ -166,6 +170,9 @@
               </v-icon>
               <span class="text-truncate"
                 :class="{ 'filesystem-link': item.type === 'dir', 'text-primary': item.type === 'dir' }"
+                :tabindex="item.type === 'dir' ? 0 : undefined" :role="item.type === 'dir' ? 'button' : undefined"
+                @keydown.enter.prevent="item.type === 'dir' && emit('navigate', item.path)"
+                @keydown.space.prevent="item.type === 'dir' && emit('navigate', item.path)"
                 @click="item.type === 'dir' && emit('navigate', item.path)">
                 {{ item.name }}
               </span>
@@ -179,31 +186,35 @@
             <div class="filesystem-table__actions">
               <v-btn v-if="item.type === 'file'" icon variant="text" size="small"
                 :title="`${previewLabel(item.name)} ${item.name}`" :aria-label="`${previewLabel(item.name)} ${item.name}`"
-                :disabled="!isViewable(item.name)" @click="emit('view-file', item.path)">
+                :disabled="loading || busy || saving || !isViewable(item.name)" @click="emit('view-file', item.path)">
                 <v-icon size="18">{{ previewIcon(item.name) }}</v-icon>
               </v-btn>
               <v-btn v-if="item.type === 'file'" icon variant="text" size="small"
+                :disabled="loading || busy || saving"
                 :aria-label="t('filesystem.actions.download', { file: item.name })" @click="emit('download-file', item.path)">
                 <v-icon size="18">mdi-download</v-icon>
               </v-btn>
               <v-btn icon variant="text" size="small"
+                :disabled="readOnly || loading || busy || saving"
                 :aria-label="t('filesystem.actions.delete', { file: item.name })" @click="emit('delete-file', item.path)">
                 <v-icon size="18">mdi-delete</v-icon>
               </v-btn>
             </div>
           </template>
           <template #bottom="{ pageCount }">
-            <div class="d-flex align-center justify-space-between pa-3">
+            <div class="d-flex flex-wrap align-center justify-space-between pa-3">
               <div class="text-caption text-medium-emphasis">
                 <template v-if="filteredFiles.length">
                   {{ fileCountLabel }}
                 </template>
-                <template v-else>
+                <template v-else-if="!inspectionOnly">
                   <v-alert type="warning" variant="tonal" border="start">
                     {{ t('filesystem.noMatches') }}
                   </v-alert>
                 </template>
               </div>
+              <v-pagination v-if="inspectionOnly && pageCount > 1" v-model="filesPage" :length="pageCount"
+                :total-visible="3" density="compact" />
               <div class="d-flex align-center gap-2">
                 <v-select v-model="filesPerPage" :items="filesPerPageOptions" density="compact" hide-details
                   style="max-width: 140px" />
@@ -215,7 +226,7 @@
       </v-card-text>
     </v-card>
 
-    <input ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
+    <input v-if="!inspectionOnly" ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
 
     <v-dialog v-model="newFolderDialog" max-width="420">
       <v-card>
@@ -266,6 +277,8 @@ const props = withDefaults(
     loading?: boolean;
     busy?: boolean;
     saving?: boolean;
+    inspectionOnly?: boolean;
+    inspectionVersion?: string;
     readOnly?: boolean;
     readOnlyReason?: string;
     dirty?: boolean;
@@ -296,6 +309,8 @@ const props = withDefaults(
     loading: false,
     busy: false,
     saving: false,
+    inspectionOnly: false,
+    inspectionVersion: '',
     readOnly: false,
     readOnlyReason: '',
     dirty: false,
@@ -439,8 +454,9 @@ const loadCancelledMessageText = computed(() =>
 );
 
 const filteredFiles = computed(() => {
-  const term = fileSearch.value.trim().toLowerCase();
+  const term = fileSearch.value?.trim().toLowerCase();
   return props.files.filter(file => {
+    if (fileTypeFilter.value !== 'all' && getFileCategory(file.name) !== fileTypeFilter.value) return false;
     if (term && !file.name.toLowerCase().includes(term)) return false;
     return true;
   });
@@ -454,7 +470,14 @@ const fileCountLabel = computed(() => {
   return t('filesystem.filterCount.partial', { filtered, total });
 });
 
-watch([fileSearch, () => props.files.length], () => {
+watch([() => props.selectedPartitionId, () => props.currentPath, () => props.inspectionVersion], () => {
+  if (!props.inspectionOnly) return;
+  fileSearch.value = '';
+  fileTypeFilter.value = 'all';
+  filesPage.value = 1;
+});
+
+watch([fileSearch, fileTypeFilter, () => props.files.length], () => {
   filesPage.value = 1;
 });
 
@@ -464,8 +487,15 @@ watch(uploadFile, file => {
 
 const error = computed(() => props.error || null);
 const readOnly = computed(() => props.readOnly);
+const emptyMessage = computed(() => {
+  if (props.files.length) return t('filesystem.noMatches');
+  if (props.inspectionVersion) return t('filesystem.filterCount.noFiles');
+  return t('filesystemStatus.littlefs');
+});
 const readOnlyMessage = computed(() => {
-  const detail = props.readOnlyReason?.trim() || t('filesystem.readOnlyDetail');
+  const detail = props.inspectionOnly
+    ? t('filesystem.inspection.hint', { action: t('filesystem.controls.read') })
+    : props.readOnlyReason?.trim() || t('filesystem.readOnlyDetail');
   return t('filesystem.readOnly', {
     fs: props.fsLabel,
     detail,

@@ -425,6 +425,16 @@ const cs = {
     unnamed: 'Bez názvu',
   },
   filesystem: {
+    inspection: {
+      downloadFailed: 'Soubor se nepodařilo uložit. Zkuste jej stáhnout znovu.',
+      hint: 'Vyberte {action} pro zobrazení souborů. Čtení z desky ji restartuje.',
+      progress: 'Přečteno {size}',
+      unavailable: 'Na tomto oddílu nebyl nalezen podporovaný svazek LittleFS.',
+      corrupt: 'Kontrola integrity LittleFS selhala.',
+      changed: 'Seznam souborů se změnil. Načtěte oddíl znovu.',
+      tooLarge: 'Tento soubor překračuje limit náhledu {limit}. Stáhněte si ho.',
+      connection: 'Zařízení se nepodařilo ověřit nebo načíst LittleFS. Připojte se znovu.',
+    },
     partitionTitle: 'Oddíl {fs}',
     partitionTitleWithSize: '{base} — {size}',
     partitionSelectLabel: 'Název oddílu',
@@ -489,6 +499,8 @@ const cs = {
       create: 'Vytvořit',
     },
     preview: {
+      close: 'Zavřít',
+      download: 'Stáhnout',
       listen: 'Přehrát',
       view: 'Zobrazit',
     },

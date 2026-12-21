@@ -2,7 +2,7 @@
 
 ## 1.2.0 (Unreleased)
 ### Development tooling
-- Added an opt-in, read-only ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA and NVS Inspector over native USB or a UART bridge. The default connection path is unchanged.
+- Added an opt-in, read-only ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector and LittleFS Tools over native USB or a UART bridge. The default connection path is unchanged.
 
 ## 1.1.26
 ### Improvement
