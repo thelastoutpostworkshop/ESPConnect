@@ -65,19 +65,42 @@
     <v-card v-else :variant="dragActive ? 'outlined' : 'tonal'">
       <v-card-title class="d-flex align-center justify-space-between">
         <span>{{ t('filesystem.filesTitle') }}</span>
-        <v-chip v-if="inspectionVersion" size="small" variant="outlined" color="info">
-          {{ t('filesystem.versionLabel', { version: inspectionVersion }) }}
-        </v-chip>
         <v-chip v-if="dirty" color="warning" size="large" variant="tonal">
           {{ t('filesystem.unsavedChanges') }}
         </v-chip>
       </v-card-title>
       <v-card-text>
+        <dl v-if="inspectionDetails && selectedPartition" class="littlefs-details mb-4">
+          <div>
+            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.partitionSelectLabel') }}</dt>
+            <dd>{{ selectedPartition.label }}</dd>
+          </div>
+          <div>
+            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.format') }}</dt>
+            <dd>
+              <v-chip size="small" variant="outlined" color="info">
+                {{ t('filesystem.versionLabel', { version: inspectionDetails.version }) }}
+              </v-chip>
+            </dd>
+          </div>
+          <div>
+            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.blockSize') }}</dt>
+            <dd>{{ byteCount(inspectionDetails.blockSize) }}</dd>
+          </div>
+          <div>
+            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.blockCount') }}</dt>
+            <dd>{{ inspectionDetails.blockCount.toLocaleString(locale) }}</dd>
+          </div>
+          <div>
+            <dt class="text-caption text-medium-emphasis">{{ t('filesystem.inspection.nameMax') }}</dt>
+            <dd>{{ byteCount(inspectionDetails.nameMax) }}</dd>
+          </div>
+        </dl>
         <div v-if="usage?.capacityBytes" class="filesystem-usage">
           <div class="d-flex justify-space-between align-center">
             <span>
               {{ t('filesystem.usage.used', {
-                percent: usagePercent,
+                percent: usagePercent.toLocaleString(locale),
                 used: formatSize(usage.usedBytes),
                 capacity: formatSize(usage.capacityBytes),
               }) }}
@@ -88,8 +111,11 @@
             </v-chip>
           </div>
           <v-progress-linear :model-value="usagePercent" height="15" rounded color="primary" />
-          <div class="text-caption text-medium-emphasis">
-            {{ t('filesystem.usage.free', { free: formatSize(usage.freeBytes) }) }}
+          <div class="text-caption text-medium-emphasis d-flex justify-space-between flex-wrap ga-2">
+            <span>{{ t('filesystem.usage.free', { free: formatSize(usage.freeBytes) }) }}</span>
+            <span v-if="inspectionDetails">
+              {{ t('filesystem.inspection.capacity', { size: byteCount(usage.capacityBytes) }) }}
+            </span>
           </div>
         </div>
 
@@ -261,7 +287,7 @@ import type {
   FilesystemUsage,
   PartitionId,
 } from '../types/filesystem';
-import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsUploadPayload } from '../types/littlefs';
+import type { LittlefsDetails, LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsUploadPayload } from '../types/littlefs';
 
 type FileCategory = 'all' | 'text' | 'image' | 'audio' | 'other';
 type FileFilterOption = { value: FileCategory; label: string };
@@ -278,7 +304,7 @@ const props = withDefaults(
     busy?: boolean;
     saving?: boolean;
     inspectionOnly?: boolean;
-    inspectionVersion?: string;
+    inspectionDetails?: LittlefsDetails | null;
     readOnly?: boolean;
     readOnlyReason?: string;
     dirty?: boolean;
@@ -310,7 +336,7 @@ const props = withDefaults(
     busy: false,
     saving: false,
     inspectionOnly: false,
-    inspectionVersion: '',
+    inspectionDetails: null,
     readOnly: false,
     readOnlyReason: '',
     dirty: false,
@@ -356,7 +382,11 @@ const emit = defineEmits<{
   (e: 'reset-upload-block'): void;
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+
+function byteCount(bytes: number) {
+  return t('filesystem.inspection.bytes', { count: bytes.toLocaleString(locale.value) });
+}
 
 const uploadFile = ref<File | null>(null);
 const restoreInput = ref<HTMLInputElement | null>(null);
@@ -470,7 +500,7 @@ const fileCountLabel = computed(() => {
   return t('filesystem.filterCount.partial', { filtered, total });
 });
 
-watch([() => props.selectedPartitionId, () => props.currentPath, () => props.inspectionVersion], () => {
+watch([() => props.selectedPartitionId, () => props.currentPath, () => props.inspectionDetails?.version], () => {
   if (!props.inspectionOnly) return;
   fileSearch.value = '';
   fileTypeFilter.value = 'all';
@@ -489,7 +519,7 @@ const error = computed(() => props.error || null);
 const readOnly = computed(() => props.readOnly);
 const emptyMessage = computed(() => {
   if (props.files.length) return t('filesystem.noMatches');
-  if (props.inspectionVersion) return t('filesystem.filterCount.noFiles');
+  if (props.inspectionDetails) return t('filesystem.filterCount.noFiles');
   return t('filesystemStatus.littlefs');
 });
 const readOnlyMessage = computed(() => {
@@ -799,6 +829,18 @@ function confirmNewFolder(): void {
 
 .filesystem-load-cancelled {
   margin-bottom: 0;
+}
+
+.littlefs-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.littlefs-details dd {
+  margin: 0;
+  font-weight: 500;
 }
 
 .filesystem-usage {

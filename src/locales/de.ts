@@ -426,6 +426,13 @@ const de = {
   },
   filesystem: {
     inspection: {
+      format: 'Erkanntes Format',
+      blockSize: 'Blockgröße',
+      blockCount: 'Blockanzahl',
+      nameMax: 'Max. Dateinamenlänge',
+      bytes: '{count} B',
+      capacity: 'Kapazität {size}',
+      otherFormat: 'Auf dieser Partition wurde {fs} erkannt. Wählen Sie eine LittleFS-Partition, um die Dateien anzuzeigen.',
       downloadFailed: 'Die Datei konnte nicht gespeichert werden. Laden Sie sie erneut herunter.',
       hint: 'Mit „{action}“ werden die Dateien aufgelistet. Beim Lesen vom Board wird es neu gestartet.',
       progress: '{size} gelesen',

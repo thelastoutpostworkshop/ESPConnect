@@ -433,6 +433,13 @@ const es = {
   },
   filesystem: {
     inspection: {
+      format: 'Formato detectado',
+      blockSize: 'Tamaño de bloque',
+      blockCount: 'Número de bloques',
+      nameMax: 'Longitud máx. del nombre',
+      bytes: '{count} B',
+      capacity: 'Capacidad de {size}',
+      otherFormat: 'Se detectó {fs} en esta partición. Selecciona una partición LittleFS para explorar sus archivos.',
       downloadFailed: 'No se pudo guardar el archivo. Vuelve a descargarlo.',
       hint: 'Selecciona «{action}» para ver los archivos. La placa se reinicia al leer sus datos.',
       progress: 'Se han leído {size}',

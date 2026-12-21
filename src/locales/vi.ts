@@ -426,6 +426,13 @@ const vi = {
   },
   filesystem: {
     inspection: {
+      format: 'Định dạng phát hiện',
+      blockSize: 'Kích thước khối',
+      blockCount: 'Số khối',
+      nameMax: 'Độ dài tối đa của tên tệp',
+      bytes: '{count} B',
+      capacity: 'Dung lượng {size}',
+      otherFormat: 'Đã phát hiện {fs} trên phân vùng này. Chọn một phân vùng LittleFS để duyệt tệp.',
       downloadFailed: 'Không thể lưu tệp này. Hãy thử tải lại tệp.',
       hint: 'Chọn {action} để liệt kê các tệp. Mỗi lần đọc dữ liệu từ bo mạch sẽ khiến bo mạch khởi động lại.',
       progress: 'Đã đọc {size}',

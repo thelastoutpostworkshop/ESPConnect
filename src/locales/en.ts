@@ -426,6 +426,13 @@ const en = {
   },
   filesystem: {
     inspection: {
+      format: 'Detected format',
+      blockSize: 'Block size',
+      blockCount: 'Block count',
+      nameMax: 'Filename limit',
+      bytes: '{count} B',
+      capacity: 'Capacity {size}',
+      otherFormat: 'Detected {fs} on this partition. Select a LittleFS partition to browse its files.',
       downloadFailed: 'Could not save this file. Try downloading it again.',
       hint: 'Choose {action} to list files. Reading from the board restarts it.',
       progress: 'Read {size}',

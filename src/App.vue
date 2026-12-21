@@ -142,11 +142,11 @@
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
                 :loading="littlefsState.loading" :busy="littlefsState.busy || littlefsBlocked" :saving="littlefsState.saving"
-                :inspection-only="readOnlyTrial" :inspection-version="littlefsInspectionVersion"
+                :inspection-only="readOnlyTrial" :inspection-details="littlefsInspectionDetails"
                 :read-only="readOnlyTrial || littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
                 :dirty="littlefsState.dirty" :backup-done="littlefsState.backupDone || littlefsState.sessionBackupDone"
                 :error="littlefsInspectionError || littlefsState.error" :has-partition="hasLittlefsPartitionSelected"
-                :has-client="Boolean(littlefsState.client)" :usage="littlefsState.usage"
+                :has-client="Boolean(littlefsState.client)" :usage="readOnlyTrial ? littlefsInspectionUsage : littlefsState.usage"
                 :disk-version="littlefsState.diskVersion" :format-disk-version="littlefsFormatDiskVersion"
                 :upload-blocked="littlefsState.uploadBlocked" :upload-blocked-reason="littlefsState.uploadBlockedReason"
                 fs-label="LittleFS" :load-cancelled="littlefsState.loadCancelled"
@@ -4214,7 +4214,8 @@ const {
   clear: clearInspectedLittlefs,
   cancel: cancelInspectedLittlefs,
   error: littlefsInspectionError,
-  version: littlefsInspectionVersion,
+  details: littlefsInspectionDetails,
+  usage: littlefsInspectionUsage,
 } = useLittlefsInspection(littlefsManager, inspectionReader, littlefsBlocked, async () => {
   appendLog('LittleFS inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
   await disconnect();

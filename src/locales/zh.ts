@@ -424,6 +424,13 @@ const zh = {
   },
   filesystem: {
     inspection: {
+      format: '检测到的格式',
+      blockSize: '块大小',
+      blockCount: '块数量',
+      nameMax: '文件名长度上限',
+      bytes: '{count} 字节',
+      capacity: '容量 {size}',
+      otherFormat: '在此分区检测到 {fs}。请选择 LittleFS 分区以浏览文件。',
       downloadFailed: '无法保存此文件。请尝试重新下载。',
       hint: '选择“{action}”列出文件。每次从开发板读取数据都会使其重新启动。',
       progress: '已读取 {size}',

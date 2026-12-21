@@ -18,7 +18,7 @@ npm run dev
 
 ### ESP32-S3 read-only trial
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `52aae50` or a compatible revision with selected NVS and filesystem reads. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `b9d2b48` or a compatible revision with selected NVS reads and LittleFS geometry. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -34,7 +34,7 @@ In **NVS Inspector**, select a partition and choose **Read NVS**. The trial chec
 
 NVS contents may be sensitive. The host decodes them locally. The trial excludes encrypted partitions and key storage and withholds entries if validation fails. Use synthetic data in screenshots, traces and test fixtures.
 
-In **LittleFS Tools**, select a partition and choose **Read**. A partition labelled `spiffs` may contain LittleFS. ESPStub reads up to two 4 KiB blocks from the selected partition to check the format on the host. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. A formatted, empty volume shows its version and an empty list.
+In **LittleFS Tools**, select a partition and choose **Read**. A partition labelled `spiffs` may contain LittleFS. ESPStub reads up to two 4 KiB blocks from the selected partition to check the format on the host. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. The Files card shows the partition label separately from the detected disk format, along with block size, block count, the filename limit in bytes, capacity, and allocated and free space. A formatted empty volume still uses two blocks for its root directory. LittleFS includes metadata and file pointers in its allocation, so the free space is an upper bound for a new file.
 
 Each new device read resets the board. The trial lists directories first and fetches individual files on demand. Browsing folders, filtering and downloading the last previewed file use cached data. Choose **Read** again to refresh after the firmware changes files. Changing partitions or disconnecting clears the cache. Use synthetic files in screenshots and tests.
 

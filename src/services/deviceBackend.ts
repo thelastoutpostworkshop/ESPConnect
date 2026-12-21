@@ -1,5 +1,5 @@
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
-import type { LittlefsEntry } from '../types/littlefs';
+import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
 import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
 import { createEsptoolClient, requestSerialPort, type ConnectHandshakeResult } from './esptoolClient';
@@ -9,7 +9,8 @@ export type NvsReadResult =
   | { status: 'unsupported' | 'unavailable' | 'corrupt' };
 
 export type LittlefsReadResult =
-  | { status: 'ok'; entries: LittlefsEntry[]; version: '2.0' | '2.1'; bytes?: Uint8Array }
+  | { status: 'ok'; entries: LittlefsEntry[]; details: LittlefsDetails; bytes?: Uint8Array }
+  | { status: 'otherFormat'; format: 'SPIFFS' | 'FATFS' }
   | { status: 'unavailable' | 'corrupt' | 'changed' };
 
 export interface LittlefsRequest {

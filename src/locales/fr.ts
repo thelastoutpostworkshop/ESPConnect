@@ -426,6 +426,13 @@ const fr = {
   },
   filesystem: {
     inspection: {
+      format: 'Format détecté',
+      blockSize: 'Taille de bloc',
+      blockCount: 'Nombre de blocs',
+      nameMax: 'Taille max. du nom',
+      bytes: '{count} o',
+      capacity: 'Capacité de {size}',
+      otherFormat: 'Le format {fs} a été détecté sur cette partition. Sélectionnez une partition LittleFS pour parcourir ses fichiers.',
       downloadFailed: 'Impossible d’enregistrer le fichier. Réessayez de le télécharger.',
       hint: 'Choisissez « {action} » pour afficher les fichiers. Chaque lecture sur la carte la fait redémarrer.',
       progress: 'Données lues : {size}',
@@ -452,8 +459,8 @@ const fr = {
     filesTitle: 'Fichiers',
     unsavedChanges: 'Changements non-enreg.',
     usage: {
-      used: 'Utilisé(e)s {percent}% ({used} / {capacity})',
-      free: 'Libres {free}',
+      used: '{percent} % utilisés ({used} / {capacity})',
+      free: '{free} libres',
     },
     upload: {
       selectFile: 'Choisir un fichier',

@@ -1,11 +1,12 @@
 import { computed, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import type { LittlefsDetails } from '../types/littlefs';
 import type { InspectionReader, LittlefsReadResult } from '../services/deviceBackend';
 import { SPIFFS_VIEWER_MAX_BYTES } from '../constants/filesystems';
 import { formatBytes } from '../utils/formatBytes';
 import type { useLittlefsManager } from './useFilesystemManagers';
 
-type Issue = Exclude<LittlefsReadResult['status'], 'ok'> | 'tooLarge';
+type Issue = Exclude<LittlefsReadResult, { status: 'ok' }> | { status: 'tooLarge' };
 
 // Keep the directory tree and at most one file per selection. Never construct a
 // writable WASM client or estimate free space from the number of bytes inspected.
@@ -17,16 +18,26 @@ export function useLittlefsInspection(
 ) {
   const { t } = useI18n();
   const { littlefsState: state, littlefsLoadCancelRequested: stopping, littlefsLoadingDialog: dialog } = manager;
-  const version = ref('');
+  const details = ref<LittlefsDetails | null>(null);
+  const usage = computed(() => {
+    if (!details.value) return undefined;
+    const { blockSize, blockCount, usedBlocks } = details.value;
+    const capacityBytes = blockCount * blockSize;
+    const usedBytes = usedBlocks * blockSize;
+    return { capacityBytes, usedBytes, freeBytes: capacityBytes - usedBytes };
+  });
   const issue = ref<Issue | null>(null);
-  const error = computed(() => issue.value
-    ? t(`filesystem.inspection.${issue.value}`, { limit: formatBytes(SPIFFS_VIEWER_MAX_BYTES) })
-    : null);
+  const error = computed(() => {
+    const problem = issue.value;
+    if (!problem) return null;
+    if (problem.status === 'otherFormat') return t('filesystem.inspection.otherFormat', { fs: problem.format });
+    return t(`filesystem.inspection.${problem.status}`, { limit: formatBytes(SPIFFS_VIEWER_MAX_BYTES) });
+  });
   let active: AbortController | null = null;
   let cached: { path: string; bytes: Uint8Array } | null = null;
 
   function clear() {
-    version.value = '';
+    details.value = null;
     state.error = null;
     issue.value = null;
     cached = null;
@@ -53,7 +64,7 @@ export function useLittlefsInspection(
     } else {
       if (!selected) return;
       if (preview && selected.size > SPIFFS_VIEWER_MAX_BYTES) {
-        issue.value = 'tooLarge';
+        issue.value = { status: 'tooLarge' };
         return;
       }
       if (cached?.path === path) return cached.bytes;
@@ -79,7 +90,7 @@ export function useLittlefsInspection(
       signal.throwIfAborted();
       if (result.status !== 'ok') {
         clear();
-        issue.value = result.status;
+        issue.value = result;
         return;
       }
 
@@ -89,13 +100,13 @@ export function useLittlefsInspection(
         const fresh = result.entries.find(f => f.path === selected.path);
         if (fresh?.type !== 'file' || fresh.size !== selected.size || result.bytes?.length !== fresh.size) {
           clear();
-          issue.value = 'changed';
+          issue.value = { status: 'changed' };
           return;
         }
         cached = { path: selected.path, bytes: result.bytes };
       }
       state.files = result.entries;
-      version.value = result.version;
+      details.value = result.details;
       return result.bytes;
     } catch (cause) {
       if (!current()) return;
@@ -113,5 +124,5 @@ export function useLittlefsInspection(
     }
   }
 
-  return { read, clear, cancel, error, version };
+  return { read, clear, cancel, error, details, usage };
 }

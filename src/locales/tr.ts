@@ -426,6 +426,13 @@ const tr = {
   },
   filesystem: {
     inspection: {
+      format: 'Algılanan biçim',
+      blockSize: 'Blok boyutu',
+      blockCount: 'Blok sayısı',
+      nameMax: 'Dosya adı sınırı',
+      bytes: '{count} B',
+      capacity: 'Kapasite {size}',
+      otherFormat: 'Bu bölümde {fs} algılandı. Dosyalara göz atmak için bir LittleFS bölümü seçin.',
       downloadFailed: 'Dosya kaydedilemedi. Yeniden indirmeyi deneyin.',
       hint: 'Dosyaları listelemek için {action} seçeneğini kullanın. Karttan veri okumak kartı yeniden başlatır.',
       progress: '{size} okundu',

@@ -426,6 +426,13 @@ const cs = {
   },
   filesystem: {
     inspection: {
+      format: 'Zjištěný formát',
+      blockSize: 'Velikost bloku',
+      blockCount: 'Počet bloků',
+      nameMax: 'Max. délka názvu',
+      bytes: '{count} B',
+      capacity: 'Kapacita {size}',
+      otherFormat: 'Na tomto oddílu byl zjištěn formát {fs}. Pro procházení souborů vyberte oddíl LittleFS.',
       downloadFailed: 'Soubor se nepodařilo uložit. Zkuste jej stáhnout znovu.',
       hint: 'Vyberte {action} pro zobrazení souborů. Čtení z desky ji restartuje.',
       progress: 'Přečteno {size}',

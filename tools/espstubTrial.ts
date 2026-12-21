@@ -117,17 +117,20 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       }
       const volumes = scan.filesystems;
       if (volumes?.length !== 1 || volumes[0].offset !== offset) throw new Error('Unexpected filesystem response');
-      const { format, status, version, entries, files, bytesRead } = volumes[0];
+      const { format, status, version, littlefs, entries, files, bytesRead } = volumes[0];
       log('info', `LittleFS inspection: ${status}, ${bytesRead} bytes. Port released.`);
+      if (status === 'detected' && (format === 'spiffs' || format === 'fatfs')) {
+        return { status: 'otherFormat', format: format === 'spiffs' ? 'SPIFFS' : 'FATFS' };
+      }
       if (format !== 'littlefs' || (status !== 'ok' && status !== 'empty')) {
         return { status: status === 'corrupt' ? 'corrupt' : 'unavailable' };
       }
-      if (!version || files.length !== (path === undefined ? 0 : 1) || files[0]?.path !== path) {
+      if (!version || !littlefs || files.length !== (path === undefined ? 0 : 1) || files[0]?.path !== path) {
         throw new Error('Incomplete LittleFS response');
       }
       return {
         status: 'ok',
-        version,
+        details: { version, ...littlefs },
         entries: entries.map(entry => ({ ...entry, name: entry.path.slice(entry.path.lastIndexOf('/') + 1) })),
         bytes: files[0]?.bytes,
       };
