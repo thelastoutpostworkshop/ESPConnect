@@ -1,6 +1,9 @@
 <template>
   <v-alert type="warning" variant="tonal" border="start" class="mb-4 advanced-warning" density="comfortable">
-    {{ inspectionOnly ? t('flashFirmware.backup.inspectionHint') : t('flashFirmware.warning') }}
+    {{ espstubTrial ? t('flashFirmware.backup.inspectionHint') : t('flashFirmware.warning') }}
+  </v-alert>
+  <v-alert v-if="espstubTrial && !canProgram" type="info" variant="tonal" density="comfortable" class="mb-4">
+    {{ t('flashFirmware.programming.unsupported') }}
   </v-alert>
   <v-card class="tools-card mb-6" variant="tonal" prepend-icon="mdi-archive-arrow-down" data-testid="tool-backup-card">
     <template v-slot:title>
@@ -49,7 +52,7 @@
             {{ t('flashFirmware.backup.downloadFlashBackup') }}
           </v-btn>
         </div>
-        <p v-if="inspectionOnly" class="flash-tools__hint text-medium-emphasis">
+        <p v-if="espstubTrial" class="flash-tools__hint text-medium-emphasis">
           {{ t('flashFirmware.backup.scopeHint', {
             used: t('flashFirmware.backup.downloadFlashBackup'), full: t('flashFirmware.backup.downloadEntireFlash'),
           }) }}
@@ -72,7 +75,7 @@
           <v-icon start>mdi-download-box</v-icon>
           {{ t('flashFirmware.backup.downloadRegion') }}
         </v-btn>
-        <v-btn v-if="inspectionOnly" color="primary" variant="tonal" :disabled="busy || maintenanceBusy"
+        <v-btn v-if="espstubTrial" color="primary" variant="tonal" :disabled="busy || maintenanceBusy"
           data-testid="tool-backup-full" @click="emit('download-entire-flash')">
           <v-icon start>mdi-download</v-icon>
           {{ t('flashFirmware.backup.downloadEntireFlash') }}
@@ -101,16 +104,16 @@
     <v-card-text class="tools-card__body">
       <v-row class="mb-2" density="comfortable">
         <v-col cols="12" md="8">
-          <v-file-input :label="t('flashFirmware.firmware.binaryLabel')" prepend-icon="mdi-file-upload" accept=".bin"
+          <v-file-input :key="fileKey" data-testid="firmware-input" :label="t('flashFirmware.firmware.binaryLabel')" prepend-icon="mdi-file-upload" accept=".bin"
             density="comfortable" :disabled="flashWriteDisabled"
             @update:model-value="value => emit('firmware-input', value)" />
         </v-col>
         <v-col cols="12" md="4">
-        <v-text-field :model-value="flashOffset" :label="t('flashFirmware.firmware.flashOffset')" placeholder="0x0" density="comfortable"
-            :disabled="flashWriteDisabled" @update:model-value="value => emit('update:flashOffset', value)"
+          <v-text-field :model-value="flashOffset" :label="t('flashFirmware.firmware.flashOffset')" placeholder="0x0" density="comfortable"
+            :disabled="flashWriteDisabled || restoring" @update:model-value="value => emit('update:flashOffset', value)"
             data-testid="flash-offset-input" />
         </v-col>
-        <v-col cols="12" md="4">
+        <v-col v-if="!restoring && offsetPresets.length" cols="12" :md="espstubTrial ? 8 : 4">
           <v-select :model-value="selectedPreset" :items="offsetPresets" :label="t('flashFirmware.firmware.recommendedOffsets')" item-title="label"
             item-value="value" clearable density="comfortable" :disabled="flashWriteDisabled"
             data-testid="flash-preset-select"
@@ -134,18 +137,22 @@
         </v-col>
       </v-row>
 
-      <v-checkbox :model-value="eraseFlash" :label="t('flashFirmware.firmware.eraseBeforeFlash')" density="comfortable" hide-details
+      <v-checkbox v-if="!restoring" data-testid="flash-erase-first" :model-value="eraseFlash" :label="t('flashFirmware.firmware.eraseBeforeFlash')" density="comfortable" hide-details
         :disabled="flashWriteDisabled" @update:model-value="value => emit('update:eraseFlash', value === true)" />
 
-      <p v-if="!inspectionOnly" class="flash-tools__hint text-medium-emphasis">
-        {{ t('flashFirmware.firmware.hint') }}
+      <p class="flash-tools__hint text-medium-emphasis">
+        {{ t(espstubTrial ? 'flashFirmware.programming.hint' : 'flashFirmware.firmware.hint') }}
       </p>
 
-      <v-btn color="primary" size="large" block class="mt-2" :disabled="!canFlash || flashWriteDisabled"
+      <v-btn data-testid="flash-program" color="primary" size="large" block class="mt-2" :disabled="!canFlash || flashWriteDisabled"
         @click="emit('flash')">
         <v-icon start>mdi-lightning-bolt</v-icon>
-        {{ t('flashFirmware.firmware.flashButton') }}
+        {{ t(restoring ? 'flashFirmware.programming.restore' : 'flashFirmware.firmware.flashButton') }}
       </v-btn>
+      <v-alert v-if="programStatus" data-testid="program-status" :type="programStatusType" variant="tonal"
+        density="comfortable" border="start" class="mt-3">
+        {{ programStatus }}
+      </v-alert>
     </v-card-text>
   </v-card>
 
@@ -156,7 +163,7 @@
       <span class="font-weight-black">{{ t('flashFirmware.registerAccess.title') }}</span>
     </template>
     <v-card-text class="tools-card__body">
-      <p v-if="inspectionOnly" class="flash-tools__hint text-medium-emphasis">
+      <p v-if="espstubTrial" class="flash-tools__hint text-medium-emphasis">
         {{ t('flashFirmware.registerAccess.hint') }}
       </p>
       <v-autocomplete v-if="registerOptions.length" class="register-quick-select" :items="registerOptions"
@@ -174,7 +181,7 @@
         class="register-info">
         <div class="register-info__title">{{ selectedRegisterInfo.label }}</div>
         <div class="register-info__address">{{ selectedRegisterInfo.address }}</div>
-        <div v-if="inspectionOnly" class="register-info__description">
+        <div v-if="espstubTrial" class="register-info__description">
           {{ allowedMask ? t('flashFirmware.registerAccess.allowedMask', { mask: allowedMask }) : t('flashFirmware.registerAccess.readOnly') }}
         </div>
         <div v-else class="register-info__description">{{ selectedRegisterInfo.description }}</div>
@@ -184,42 +191,42 @@
       </v-alert>
       <v-alert v-else-if="registerReference" type="info" variant="tonal" border="start" density="comfortable"
         class="register-info">
-        <div v-if="inspectionOnly">{{ t('flashFirmware.registerAccess.unsupported') }}</div>
+        <div v-if="espstubTrial">{{ t('flashFirmware.registerAccess.unsupported') }}</div>
         <div v-else class="register-info__title">{{ registerReference.title }}</div>
         <div class="register-info__link">
           <a :href="registerReference.url" target="_blank" rel="noopener">{{ t('flashFirmware.registerAccess.technicalReferenceLink') }}</a>
         </div>
       </v-alert>
       <v-row density="comfortable">
-        <v-col cols="12" :md="inspectionOnly ? 4 : 6">
-          <v-text-field :model-value="registerAddress" :label="t('flashFirmware.registerAccess.registerAddress')" :placeholder="inspectionOnly ? '0x60004004' : '0x60000000'"
+        <v-col cols="12" :md="espstubTrial ? 4 : 6">
+          <v-text-field :model-value="registerAddress" :label="t('flashFirmware.registerAccess.registerAddress')" :placeholder="espstubTrial ? '0x60004004' : '0x60000000'"
             density="comfortable" :disabled="registerBusy" data-testid="register-address-input"
             @update:model-value="value => emit('update:registerAddress', value)" />
         </v-col>
-        <v-col cols="12" :md="inspectionOnly ? 4 : 6">
+        <v-col cols="12" :md="espstubTrial ? 4 : 6">
           <v-text-field :model-value="registerValue" :label="t('flashFirmware.registerAccess.valueLabel')" placeholder="0x0" density="comfortable"
             :disabled="registerValueDisabled" data-testid="register-value-input"
             @update:model-value="value => emit('update:registerValue', value)" />
         </v-col>
-        <v-col v-if="inspectionOnly" cols="12" md="4">
+        <v-col v-if="espstubTrial" cols="12" md="4">
           <v-text-field :model-value="registerMask" :label="t('flashFirmware.registerAccess.maskLabel')" placeholder="0x0"
             density="comfortable" :disabled="registerValueDisabled" data-testid="register-mask-input"
             @update:model-value="value => emit('update:registerMask', value)" />
         </v-col>
       </v-row>
-      <p v-if="inspectionOnly && allowedMask && !validRegisterTest" class="flash-tools__hint text-medium-emphasis">
+      <p v-if="espstubTrial && allowedMask && !validRegisterTest" class="flash-tools__hint text-medium-emphasis">
         {{ t('flashFirmware.registerAccess.invalidTest', { mask: allowedMask }) }}
       </p>
       <div class="tools-card__actions">
-        <v-btn color="primary" variant="tonal" :disabled="registerBusy || (inspectionOnly && !selectedRegisterInfo)" @click="emit('read-register')"
+        <v-btn color="primary" variant="tonal" :disabled="registerBusy || (espstubTrial && !selectedRegisterInfo)" @click="emit('read-register')"
           data-testid="register-read-btn">
           <v-icon start>mdi-eye</v-icon>
           {{ t('flashFirmware.registerAccess.readButton') }}
         </v-btn>
-        <v-btn color="primary" variant="text" :disabled="registerBusy || (inspectionOnly && !validRegisterTest)" @click="emit('write-register')"
+        <v-btn color="primary" variant="text" :disabled="registerBusy || (espstubTrial && !validRegisterTest)" @click="emit('write-register')"
           data-testid="register-write-btn">
           <v-icon start>mdi-pencil</v-icon>
-          {{ t(inspectionOnly ? 'flashFirmware.registerAccess.testButton' : 'flashFirmware.registerAccess.writeButton') }}
+          {{ t(espstubTrial ? 'flashFirmware.registerAccess.testButton' : 'flashFirmware.registerAccess.writeButton') }}
         </v-btn>
       </div>
       <v-alert v-if="registerStatus" :type="registerStatusType" variant="tonal" density="comfortable" border="start"
@@ -302,7 +309,7 @@
       </v-card-text>
       <v-card-actions class="progress-dialog__actions">
         <v-spacer />
-        <v-btn color="secondary" variant="tonal" :disabled="!flashInProgress" @click="emit('cancel-flash')">
+        <v-btn color="secondary" variant="tonal" :disabled="!flashInProgress || flashStopDisabled" @click="emit('cancel-flash')">
           <v-icon start>mdi-stop</v-icon>
           {{ t('flashFirmware.progress.stop') }}
         </v-btn>
@@ -356,11 +363,17 @@ const props = withDefaults(
     eraseFlash: boolean;
     busy: boolean;
     canFlash: boolean;
+    canProgram?: boolean;
+    restoring?: boolean;
+    programStatus?: string | null;
+    programStatusType?: AlertType;
+    fileKey?: number;
+    flashStopDisabled?: boolean;
     flashInProgress: boolean;
     flashProgress: number;
     flashProgressDialog?: ProgressDialogState;
     maintenanceBusy?: boolean;
-    inspectionOnly?: boolean;
+    espstubTrial?: boolean;
     computingMd5?: boolean;
     downloadStopping?: boolean;
     registerAddress?: string;
@@ -392,7 +405,7 @@ const props = withDefaults(
     selectedPreset: null,
     offsetPresets: () => [],
     maintenanceBusy: false,
-    inspectionOnly: false,
+    espstubTrial: false,
     computingMd5: false,
     downloadStopping: false,
     registerAddress: '',
@@ -452,8 +465,8 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const registerBusy = computed(() => props.busy || props.maintenanceBusy);
 const allowedMask = computed(() => props.selectedRegisterInfo?.writeMask);
-const registerValueDisabled = computed(() => registerBusy.value || (props.inspectionOnly && !allowedMask.value));
-const flashWriteDisabled = computed(() => props.inspectionOnly || props.busy || props.maintenanceBusy);
+const registerValueDisabled = computed(() => registerBusy.value || (props.espstubTrial && !allowedMask.value));
+const flashWriteDisabled = computed(() => (props.espstubTrial && !props.canProgram) || props.busy || props.maintenanceBusy);
 
 function handlePresetChange(value: string | number | null) {
   emit('update:selectedPreset', value);

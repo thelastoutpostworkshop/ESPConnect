@@ -13,7 +13,8 @@ import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
 import { describeEsp32S3 } from '../src/services/chipMetadata/esp32s3';
 import { buildSecurityFacts } from '../src/services/securityInfo';
-import type { DeviceBackend, FilesystemRequest, InspectionReader, InspectS3 } from '../src/services/deviceBackend';
+import { maxProgramBytes, planFlash } from '../src/utils/flashProgram';
+import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReader, InspectS3 } from '../src/services/deviceBackend';
 
 const formatNames = { littlefs: 'LittleFS', fatfs: 'FATFS', spiffs: 'SPIFFS' } as const;
 
@@ -76,6 +77,7 @@ function createReader(
     }
   }
   let pending: Promise<unknown> | null = null;
+  let retired = false;
 
   // The device reader owns the port across all tools, including teardown on unplug.
   async function session<T>(
@@ -86,7 +88,8 @@ function createReader(
   ): Promise<T> {
     const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
     active.throwIfAborted();
-    if (pending) throw new Error('An inspection is already in progress');
+    if (retired) throw new Error('Flash snapshot has expired');
+    if (pending) throw new Error('Another device operation is already in progress');
     if (fromTable && !layout) throw new Error('Partition table unavailable');
     const uartSyncBaudRate = selectedRate();
     log('info', device.transport === 'uart' ? `Opening UART at ${uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
@@ -108,7 +111,46 @@ function createReader(
     return session(true, cancel, settings => inspect(port, log, { ...settings, ...options }));
   }
 
+  const capacity = device.metadata.flashBytes;
+  const programmer: FlashProgrammer | null =
+    !capacity || capacity > maxProgramBytes || device.security.unknownFlags ? null : {
+      capacity,
+      async run(change, cancel, onProgress) {
+        const operations = planFlash(change, capacity);
+        return session(Boolean(layout), cancel, async settings => {
+          // A failed write can also change the layout. Never reuse the old reader after an attempt.
+          retired = true;
+          const { programFlash } = await import('../../ESPStub/client/src/programmer');
+          const { signal, uartSyncBaudRate } = settings;
+          log('info', 'Starting a verified flash operation with the separate ESPStub writer.');
+          const { verifiedBytes } = await programFlash(port, operations, {
+            ...settings, ...identity,
+            onProgress({ phase, completed, total }) {
+              if (phase === 'verify') onProgress({ phase, completed, total });
+            },
+          });
+          onProgress({ phase: 'refresh', completed: verifiedBytes, total: verifiedBytes });
+          log('info', 'Flash verified. Inspecting the updated partition table.');
+          const updated = await inspectDevice(port, log, {
+            signal, expectedMac: mac, uartSyncBaudRate, detectFilesystems: true,
+          });
+          if (updated.jedec !== jedec || updated.transport !== device.transport || updated.security.unknownFlags) {
+            throw new Error('Device changed after programming');
+          }
+          return {
+            verifiedBytes,
+            snapshot: {
+              reader: createReader(port, updated, log, selectedRate),
+              flashBytes: updated.metadata.flashBytes,
+              table: updated.table,
+            },
+          };
+        });
+      },
+    };
+
   return {
+    programmer,
     // These sessions use the ROM directly. No flash layout or RAM upload is needed.
     diagnostics: {
       registers: s3Registers,
@@ -212,7 +254,7 @@ function createReader(
     },
     async close() {
       controller.abort();
-      // The read caller handles errors. Wait for ESPStub's reset and close before allowing reconnect.
+      // Wait for the active sector, verification and port cleanup before allowing reconnect.
       await pending?.catch(() => {});
     },
   };

@@ -1,0 +1,54 @@
+import type { FlashChange } from '../services/deviceBackend';
+
+export const sectorSize = 4096;
+export const maxProgramBytes = 0x1000000;
+
+export function flashNumber(input: string | number | null | undefined) {
+  const text = String(input ?? '').trim();
+  return /^(?:0x[0-9a-f]+|[0-9]+)$/i.test(text) ? Number(text) : NaN;
+}
+
+export function fitsFlash(offset: number, length: number, capacity: number) {
+  return Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(length) &&
+    length > 0 && length <= capacity - offset;
+}
+
+type Operation =
+  | { type: 'write'; offset: number; bytes: Uint8Array }
+  | { type: 'erase'; offset: number; length: number };
+
+// Build one non-overlapping batch before the writer opens. ESPStub snapshots and
+// verifies every sector, preserving both edges for ordinary unaligned writes.
+export function planFlash(change: FlashChange, capacity: number): Operation[] {
+  if (!Number.isSafeInteger(capacity) || capacity < sectorSize || capacity % sectorSize || capacity > maxProgramBytes) {
+    throw new RangeError('Unsupported flash capacity');
+  }
+  const offset = change.kind === 'restore' ? 0 : change.offset;
+  const length = change.kind === 'erase' ? change.length : change.bytes.length;
+  if (!fitsFlash(offset, length, capacity)) throw new RangeError('Invalid flash range');
+  if (change.kind === 'erase') {
+    if (offset % sectorSize || length % sectorSize) throw new RangeError('Expected whole sectors');
+    return [{ type: 'erase', offset, length }];
+  }
+  if (change.kind === 'write' && !change.eraseFirst) {
+    if (length === capacity) throw new RangeError('A full image requires a restore');
+    return [{ type: 'write', offset, bytes: new Uint8Array(change.bytes) }];
+  }
+
+  // Erase-first means even the unused bytes of the two edge sectors must be FF.
+  // The writer skips programming blank sectors and still verifies the erase.
+  let image: Uint8Array;
+  if (change.kind === 'write' && change.eraseFirst) {
+    image = new Uint8Array(capacity).fill(0xff);
+    image.set(change.bytes, offset);
+  } else if (change.kind === 'restore' && length === capacity) {
+    image = new Uint8Array(change.bytes);
+  } else {
+    throw new RangeError('Expected a complete flash backup');
+  }
+  // On a blank S3, install the boot header only after the rest of the image verifies.
+  const batch: Operation[] = [];
+  if (capacity > sectorSize) batch.push({ type: 'write', offset: sectorSize, bytes: image.subarray(sectorSize) });
+  batch.push({ type: 'write', offset: 0, bytes: image.subarray(0, sectorSize) });
+  return batch;
+}

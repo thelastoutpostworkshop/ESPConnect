@@ -97,7 +97,7 @@
             icon="mdi-console-line">
             {{ t('alerts.serialMonitorClosed') }}
           </v-alert>
-          <v-window v-model="activeTab" class="app-tab-content" :disabled="readOnlyTrial">
+          <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
               <DeviceInfoTab :chip-details="chipDetails" />
             </v-window-item>
@@ -105,13 +105,13 @@
             <v-window-item value="partitions">
               <PartitionsTab :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
                 :unused-summary="unusedFlashSummary" :flash-size-label="partitionFlashSizeLabel"
-                :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="readOnlyTrial" />
+                :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial" />
             </v-window-item>
 
             <v-window-item value="nvs">
               <NvsInspectorTab v-if="connected" :partitions="nvsPartitions" :selected-partition-id="nvsState.selectedId"
                 :loading="nvsState.loading" :status="nvsState.status" :error="nvsDisplayError" :result="nvsState.result"
-                :manual-read="readOnlyTrial" :has-partition="hasNvsPartitionSelected"
+                :manual-read="espstubTrial" :has-partition="hasNvsPartitionSelected"
                 @select-partition="handleSelectNvsPartition"
                 @read-nvs="handleReadNvs" />
               <DisconnectedState v-else icon="mdi-database-search" :min-height="420"
@@ -119,7 +119,7 @@
             </v-window-item>
 
             <v-window-item value="spiffs">
-              <LittlefsManagerTab v-if="readOnlyTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
+              <LittlefsManagerTab v-if="espstubTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsVisibleFiles" :current-path="spiffsTree.currentPath"
                 :loading="spiffsState.loading" :busy="inspectionBusy" inspection-only read-only fs-label="SPIFFS"
                 :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
@@ -129,7 +129,7 @@
                 @refresh="readInspectedSpiffs(inspectionBaud, spiffsSelectedPartition?.label)"
                 @navigate="navigateInspectedSpiffs" @navigate-up="navigateInspectedSpiffsUp"
                 @download-file="handleSpiffsDownloadFile" @view-file="handleSpiffsView" />
-              <FilesystemManagerTab v-else-if="connected && !readOnlyTrial" :partitions="spiffsPartitions"
+              <FilesystemManagerTab v-else-if="connected && !espstubTrial" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsState.files" :status="spiffsState.status"
                 :loading="spiffsState.loading" :busy="spiffsState.busy" :saving="spiffsState.saving"
                 :read-only="spiffsState.readOnly" :read-only-reason="spiffsState.readOnlyReason"
@@ -152,15 +152,15 @@
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
                 :loading="littlefsState.loading" :busy="littlefsState.busy || inspectionBusy" :saving="littlefsState.saving"
-                :inspection-only="readOnlyTrial" :inspection-details="littlefsInspectionDetails"
-                :read-only="readOnlyTrial || littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
+                :inspection-only="espstubTrial" :inspection-details="littlefsInspectionDetails"
+                :read-only="espstubTrial || littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
                 :dirty="littlefsState.dirty" :backup-done="littlefsState.backupDone || littlefsState.sessionBackupDone"
                 :error="littlefsInspectionError || littlefsState.error" :has-partition="hasLittlefsPartitionSelected"
-                :has-client="Boolean(littlefsState.client)" :usage="readOnlyTrial ? littlefsInspectionUsage : littlefsState.usage"
+                :has-client="Boolean(littlefsState.client)" :usage="espstubTrial ? littlefsInspectionUsage : littlefsState.usage"
                 :disk-version="littlefsState.diskVersion" :format-disk-version="littlefsFormatDiskVersion"
                 :upload-blocked="littlefsState.uploadBlocked" :upload-blocked-reason="littlefsState.uploadBlockedReason"
                 fs-label="LittleFS" :load-cancelled="littlefsState.loadCancelled"
-                :partition-title="readOnlyTrial ? undefined : 'LittleFS Partition'"
+                :partition-title="espstubTrial ? undefined : 'LittleFS Partition'"
                 empty-state-message="No LittleFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="handleSelectLittlefsPartition" @refresh="handleRefreshLittlefs"
@@ -179,17 +179,17 @@
                 :selected-partition-id="fatfsState.selectedId" :files="fatfsVisibleFiles"
                 :current-path="fatfsState.currentPath" :status="fatfsState.status" :loading="fatfsState.loading"
                 :busy="fatfsState.busy || inspectionBusy" :saving="fatfsState.saving"
-                :inspection-only="readOnlyTrial" :inspection-details="fatfsInspectionDetails"
-                :read-only="readOnlyTrial || fatfsState.readOnly" :read-only-reason="fatfsState.readOnlyReason"
+                :inspection-only="espstubTrial" :inspection-details="fatfsInspectionDetails"
+                :read-only="espstubTrial || fatfsState.readOnly" :read-only-reason="fatfsState.readOnlyReason"
                 :dirty="fatfsState.dirty" :backup-done="fatfsState.backupDone || fatfsState.sessionBackupDone"
                 :error="fatfsInspectionError || fatfsState.error" :has-partition="hasFatfsPartitionSelected"
-                :has-client="Boolean(fatfsState.client)" :usage="readOnlyTrial ? fatfsInspectionUsage : fatfsState.usage"
+                :has-client="Boolean(fatfsState.client)" :usage="espstubTrial ? fatfsInspectionUsage : fatfsState.usage"
                 :upload-blocked="fatfsState.uploadBlocked"
                 :upload-blocked-reason="fatfsState.uploadBlockedReason" :load-cancelled="fatfsState.loadCancelled"
                 :load-cancelled-message="t('filesystem.loadCancelled', {
                   fs: 'FATFS',
                   action: t('filesystem.controls.read'),
-                })" fs-label="FATFS" :partition-title="readOnlyTrial ? undefined : 'FATFS Partition'"
+                })" fs-label="FATFS" :partition-title="espstubTrial ? undefined : 'FATFS Partition'"
                 empty-state-message="No FATFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="handleSelectFatfsPartition" @refresh="handleRefreshFatfs" @backup="handleFatfsBackup"
@@ -204,7 +204,7 @@
 
             <v-window-item value="apps">
               <AppsTab v-if="connected" :apps="appPartitions" :active-slot-id="activeAppSlotId"
-                :active-summary="readOnlyTrial ? '' : appActiveSummary" :ota="recordedOta"
+                :active-summary="espstubTrial ? '' : appActiveSummary" :ota="recordedOta"
                 :loading="appMetadataLoading" :error="appMetadataDisplayError" />
               <DisconnectedState v-else icon="mdi-application-cog-outline" :min-height="420"
                 :title="t('disconnected.defaultTitle')" :subtitle="t('disconnected.apps')" />
@@ -215,8 +215,11 @@
                 v-model:selected-preset="selectedPreset" v-model:erase-flash="eraseFlash"
                 :offset-presets="offsetPresets" :busy="busy" :can-flash="canFlash" :flash-in-progress="flashInProgress"
                 :flash-progress="flashProgress" :flash-progress-dialog="flashProgressDialog"
-                :maintenance-busy="maintenanceBusy || inspectionBusy" :inspection-only="readOnlyTrial"
-                :computing-md5="computingMd5" :download-stopping="readOnlyTrial && downloadCancelRequested"
+                :maintenance-busy="maintenanceBusy || inspectionBusy" :espstub-trial="espstubTrial"
+                :can-program="!!programming.capacity" :restoring="programming.restoring" :file-key="programming.fileKey"
+                :program-status="programming.status" :program-status-type="programming.statusType"
+                :flash-stop-disabled="programming.stopDisabled"
+                :computing-md5="computingMd5" :download-stopping="espstubTrial && downloadCancelRequested"
                 :register-address="registerAddress" :register-value="registerValue" v-model:register-mask="registerMask"
                 :selected-register-info="selectedRegisterInfo" :valid-register-test="!!registerTest"
                 :register-read-result="registerReadResult" :register-status="registerStatus"
@@ -734,6 +737,8 @@ import DisconnectedState from './components/DisconnectedState.vue';
 import registerGuides from './data/register-guides.json';
 import { createSpiffsFromImage, SpiffsErrorCode } from './wasm/spiffs';
 import { useFlashInspection } from './composables/useFlashInspection';
+import { useFlashProgramming } from './composables/useFlashProgramming';
+import { flashNumber } from './utils/flashProgram';
 import { useFilesystemInspection } from './composables/useFilesystemInspection';
 import { useFatfsManager, useLittlefsManager, useSpiffsManager } from './composables/useFilesystemManagers';
 import { useDialogs } from './composables/useDialogs';
@@ -744,7 +749,7 @@ import { createAppPartition, applyAppHeader } from './utils/applications';
 import { formatBytes } from './utils/formatBytes';
 import { connectionLabel } from './utils/connectionLabel';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
-import { deviceBackend, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
+import { deviceBackend, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
 import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
@@ -1256,7 +1261,7 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
     return;
   }
   const id = normalizePartitionId(partitionId);
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     selectInspectedLittlefs(id);
     return;
   }
@@ -1274,7 +1279,7 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
 
 // Reload the active LittleFS partition.
 async function handleRefreshLittlefs() {
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     await readInspectedLittlefs(inspectionBaud.value);
     return;
   }
@@ -1358,7 +1363,7 @@ function cancelLittlefsLoad() {
   if (!littlefsLoadingDialog.visible || littlefsLoadCancelRequested.value) {
     return;
   }
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     cancelInspectedLittlefs();
     return;
   }
@@ -1680,7 +1685,7 @@ async function handleLittlefsDelete(path: string) {
 // Navigate to a specific path within LittleFS.
 async function handleLittlefsNavigate(path: string) {
   const target = normalizeFsPath(path || '/');
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     navigateInspectedLittlefs(target);
     return;
   }
@@ -1858,22 +1863,22 @@ async function readLittlefsFile(path: string) {
 
 // Download a LittleFS file to the host.
 async function handleLittlefsDownloadFile(path: string) {
-  if ((!readOnlyTrial && !littlefsState.client) || !path) return;
+  if ((!espstubTrial && !littlefsState.client) || !path) return;
   try {
-    const data = readOnlyTrial ? getCachedLittlefsFile(path) : await readLittlefsFile(path);
-    if (!data || (readOnlyTrial && !inspectionReader.value)) return;
+    const data = espstubTrial ? getCachedLittlefsFile(path) : await readLittlefsFile(path);
+    if (!data || (espstubTrial && !inspectionReader.value)) return;
     const name = path.split('/').filter(Boolean).pop() || 'file.bin';
     saveBinaryFile(name, data);
     appendLog(`LittleFS file downloaded (${data.length.toLocaleString()} bytes).`, '[ESPConnect-Debug]');
   } catch (error) {
-    littlefsState.error = readOnlyTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
+    littlefsState.error = espstubTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
     littlefsState.status = 'LittleFS download failed.';
   }
 }
 
 // Preview a LittleFS file using the SPIFFS viewer dialog.
 async function handleLittlefsView(path: string) {
-  if (!readOnlyTrial && !littlefsState.client) return;
+  if (!espstubTrial && !littlefsState.client) return;
   const name = path.split('/').filter(Boolean).pop() || path;
   const viewInfo = resolveSpiffsViewInfo(name);
   if (!viewInfo) {
@@ -1881,8 +1886,8 @@ async function handleLittlefsView(path: string) {
     showToast(littlefsState.status, { color: 'info' });
     return;
   }
-  const inspected = readOnlyTrial ? getCachedLittlefsFile(path, true) : undefined;
-  if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
+  const inspected = espstubTrial ? getCachedLittlefsFile(path, true) : undefined;
+  if (espstubTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
   spiffsViewerDialog.name = path;
@@ -2077,7 +2082,7 @@ function handleSelectFatfsPartition(partitionId: string | number | null) {
     return;
   }
   const id = normalizePartitionId(partitionId);
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     selectInspectedFatfs(id);
     return;
   }
@@ -2095,7 +2100,7 @@ function handleSelectFatfsPartition(partitionId: string | number | null) {
 
 // Reload the active FATFS partition.
 async function handleRefreshFatfs() {
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     await readInspectedFatfs(inspectionBaud.value, fatfsSelectedPartition.value?.label);
     return;
   }
@@ -2179,7 +2184,7 @@ function cancelFatfsLoad() {
   if (!fatfsLoadingDialog.visible || fatfsLoadCancelRequested.value) {
     return;
   }
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     cancelInspectedFatfs();
     return;
   }
@@ -2438,7 +2443,7 @@ async function removeFatfsEntry(targetPath: string) {
 // Navigate to a specific path within FATFS.
 async function handleFatfsNavigate(path: string) {
   const target = normalizeFsPath(path || '/');
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     navigateInspectedFatfs(target);
     return;
   }
@@ -2627,10 +2632,10 @@ async function readFatfsFile(targetPath: string) {
 
 // Download a FATFS file to the host.
 async function handleFatfsDownloadFile(path: string) {
-  if ((!readOnlyTrial && !fatfsState.client) || !path) return;
+  if ((!espstubTrial && !fatfsState.client) || !path) return;
   try {
-    const data = readOnlyTrial ? getCachedFatfsFile(path) : await readFatfsFile(path);
-    if (!data || (readOnlyTrial && !inspectionReader.value)) return;
+    const data = espstubTrial ? getCachedFatfsFile(path) : await readFatfsFile(path);
+    if (!data || (espstubTrial && !inspectionReader.value)) return;
     const fileName = path.split('/').filter(Boolean).pop() || 'fatfs-file';
     saveBinaryFile(fileName, data);
     appendLog(
@@ -2638,14 +2643,14 @@ async function handleFatfsDownloadFile(path: string) {
       '[ESPConnect-Debug]',
     );
   } catch (error) {
-    fatfsState.error = readOnlyTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
+    fatfsState.error = espstubTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
     fatfsState.status = 'FATFS download failed.';
   }
 }
 
 // Preview a FATFS file using the SPIFFS viewer dialog.
 async function handleFatfsView(path: string) {
-  if (!readOnlyTrial && !fatfsState.client) return;
+  if (!espstubTrial && !fatfsState.client) return;
   const fileName = path.split('/').filter(Boolean).pop() || path;
   const viewInfo = resolveSpiffsViewInfo(fileName);
   if (!viewInfo) {
@@ -2653,8 +2658,8 @@ async function handleFatfsView(path: string) {
     showToast(fatfsState.status, { color: 'info' });
     return;
   }
-  const inspected = readOnlyTrial ? getCachedFatfsFile(path, true) : undefined;
-  if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
+  const inspected = espstubTrial ? getCachedFatfsFile(path, true) : undefined;
+  if (espstubTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
   spiffsViewerDialog.name = path;
@@ -3273,7 +3278,7 @@ async function readInspectedNvs(reader: InspectionReader, offset: number) {
 }
 
 async function handleReadNvs() {
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     const reader = inspectionReader.value;
     const selected = nvsSelectedPartition.value;
     if (!connected.value || !reader || !selected || inspectionBusy.value) return;
@@ -3461,12 +3466,12 @@ async function handleSpiffsRestore(file: File | null) {
 async function handleSpiffsDownloadFile(name: string) {
   if (!name) return;
   try {
-    const data = readOnlyTrial ? getCachedSpiffsFile(name) : await spiffsState.client?.read(name);
-    if (!data || (readOnlyTrial && !inspectionReader.value)) return;
-    saveBinaryFile(readOnlyTrial ? name.slice(name.lastIndexOf('/') + 1) : name, data);
+    const data = espstubTrial ? getCachedSpiffsFile(name) : await spiffsState.client?.read(name);
+    if (!data || (espstubTrial && !inspectionReader.value)) return;
+    saveBinaryFile(espstubTrial ? name.slice(name.lastIndexOf('/') + 1) : name, data);
     appendLog(`SPIFFS file downloaded (${data.length.toLocaleString()} bytes).`, '[ESPConnect-Debug]');
   } catch (error) {
-    spiffsState.error = readOnlyTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
+    spiffsState.error = espstubTrial ? t('filesystem.inspection.downloadFailed') : formatErrorMessage(error);
   }
 }
 
@@ -3543,15 +3548,15 @@ function showToast(message: string, options: ToastOptions = {}) {
 
 // Preview a SPIFFS file using the viewer dialog.
 async function handleSpiffsView(name: string) {
-  if (!readOnlyTrial && !spiffsState.client) return;
+  if (!espstubTrial && !spiffsState.client) return;
   const viewInfo = resolveSpiffsViewInfo(name);
   if (!viewInfo) {
     spiffsState.status = 'This file type cannot be previewed. Download it instead.';
     showToast('This file type cannot be previewed. Download it instead.', { color: 'info' });
     return;
   }
-  const inspected = readOnlyTrial ? getCachedSpiffsFile(name, true) : undefined;
-  if (readOnlyTrial && (!inspected || !inspectionReader.value)) return;
+  const inspected = espstubTrial ? getCachedSpiffsFile(name, true) : undefined;
+  if (espstubTrial && (!inspected || !inspectionReader.value)) return;
   resetViewerMedia();
   spiffsViewerDialog.visible = true;
   spiffsViewerDialog.name = name;
@@ -3579,7 +3584,7 @@ async function handleSpiffsView(name: string) {
     }
   } catch (error) {
     spiffsViewerDialog.error = formatErrorMessage(error);
-    if (!readOnlyTrial) console.error('[ESPConnect] SPIFFS preview failed', { name, error });
+    if (!espstubTrial) console.error('[ESPConnect] SPIFFS preview failed', { name, error });
   } finally {
     spiffsViewerDialog.loading = false;
   }
@@ -3625,7 +3630,7 @@ function cancelSpiffsLoad() {
   if (!spiffsLoadingDialog.visible || spiffsLoadCancelRequested.value) {
     return;
   }
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     cancelInspectedSpiffs();
     return;
   }
@@ -4124,7 +4129,7 @@ const isE2E =
   import.meta.env.VITE_E2E === 'true' ||
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
 const serialSupported = isE2E || 'serial' in navigator;
-const readOnlyTrial = deviceBackend.kind === 'espstub';
+const espstubTrial = deviceBackend.kind === 'espstub';
 let pendingS3: AbortController | null = null;
 const inspectionReader = shallowRef<InspectionReader | null>(null);
 const recordedOta = shallowRef<RecordedOta | null>(null);
@@ -4212,7 +4217,7 @@ const nvsState = reactive<{
   error: null,
   result: null,
 });
-const registerAddress = ref(readOnlyTrial ? '' : '0x0');
+const registerAddress = ref(espstubTrial ? '' : '0x0');
 const registerMask = ref('');
 const registerValue = ref('');
 const registerReadResult = ref<string | null>(null);
@@ -4222,7 +4227,7 @@ const registerOptions = ref<RegisterOption[]>([]);
 const registerReference = ref<RegisterReference | null>(null);
 const registerOptionLookup = computed(() => new Map(registerOptions.value.map(entry => [entry.address, entry])));
 const selectedRegisterInfo = computed(() => {
-  const address = readOnlyTrial ? parseRegisterWord(registerAddress.value) : registerAddress.value;
+  const address = espstubTrial ? parseRegisterWord(registerAddress.value) : registerAddress.value;
   return registerOptionLookup.value.get(normalizeRegisterAddressValue(address) ?? '') ?? null;
 });
 const registerTest = computed(() => {
@@ -4234,13 +4239,13 @@ const registerTest = computed(() => {
 });
 
 watch(registerAddress, () => {
-  if (!readOnlyTrial) return;
+  if (!espstubTrial) return;
   registerValue.value = '';
   registerMask.value = '';
   registerStatus.value = null;
 });
 watch([registerValue, registerMask], () => {
-  if (readOnlyTrial) registerStatus.value = null;
+  if (espstubTrial) registerStatus.value = null;
 });
 const md5Offset = ref('0x0');
 const md5Length = ref('');
@@ -4249,7 +4254,7 @@ const flashReadLength = ref('');
 const appPartitions = ref<AppPartitionMetadata[]>([]);
 const appMetadataLoading = ref(false);
 const filesystemLoading = computed(() => spiffsState.loading || littlefsState.loading || fatfsState.loading);
-const inspectionBusy = computed(() => readOnlyTrial && (
+const inspectionBusy = computed(() => espstubTrial && (
   appMetadataLoading.value || nvsState.loading || filesystemLoading.value || maintenanceBusy.value
 ));
 
@@ -4304,7 +4309,7 @@ const nvsDisplayError = computed(() => nvsState.issue
   : nvsState.error);
 const nvsPartitions = computed(() =>
   partitionTable.value
-    .filter(entry => readOnlyTrial
+    .filter(entry => espstubTrial
       ? inspectionReader.value?.canReadNvs(entry.offset)
       : entry?.type === 0x01 && (entry.subtype === 0x02 || entry.subtype === 0x87),
     )
@@ -4321,11 +4326,11 @@ const nvsSelectedPartition = computed(() =>
   nvsPartitions.value.find(partition => partition.id === nvsState.selectedId) ?? null,
 );
 const hasNvsPartitionSelected = computed(() =>
-  Boolean(nvsSelectedPartition.value) && (!readOnlyTrial || (!appMetadataLoading.value && !filesystemLoading.value)),
+  Boolean(nvsSelectedPartition.value) && (!espstubTrial || (!appMetadataLoading.value && !filesystemLoading.value)),
 );
 const spiffsPartitions = computed(() =>
   partitionTable.value
-    .filter(entry => readOnlyTrial
+    .filter(entry => espstubTrial
       ? inspectionReader.value?.canReadFilesystem(entry.offset, 'spiffs')
       : entry &&
         typeof entry.type === 'number' &&
@@ -4354,7 +4359,7 @@ const littleFsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
       // ESP-IDF projects often store LittleFS under the SPIFFS subtype.
-      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'littlefs');
+      if (espstubTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'littlefs');
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4386,7 +4391,7 @@ const fatfsVisibleFiles = computed(() => {
 const fatfsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
-      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'fatfs');
+      if (espstubTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'fatfs');
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4461,7 +4466,7 @@ const partitionFlashSizeLabel = computed(() => chipDetails.value?.flashSize ?? n
 const partitionTable = ref<PartitionTableEntry[]>([]);
 const partitionTableReadError = ref<string | { reason: 'invalid' } | null>(null);
 const appMetadataDisplayError = computed(() => {
-  if (partitionTableReadError.value || (readOnlyTrial && !partitionTable.value.length)) {
+  if (partitionTableReadError.value || (espstubTrial && !partitionTable.value.length)) {
     return t('apps.alerts.partitionTableUnavailable');
   }
   return appMetadataError.value;
@@ -4475,7 +4480,7 @@ const navigationItems = computed(() => [
     title: t('navigation.apps'),
     value: 'apps',
     icon: 'mdi-application',
-    disabled: !connected.value || (readOnlyTrial
+    disabled: !connected.value || (espstubTrial
       ? maintenanceBusy.value || ((nvsState.loading || filesystemLoading.value) && !appMetadataLoaded.value)
       : maintenanceNavigationLocked.value),
   },
@@ -4483,28 +4488,28 @@ const navigationItems = computed(() => [
     title: t('navigation.nvs'),
     value: 'nvs',
     icon: 'mdi-database-search',
-    disabled: !connected.value || !nvsAvailable.value || (readOnlyTrial ? filesystemLoading.value || maintenanceBusy.value : maintenanceNavigationLocked.value),
+    disabled: !connected.value || !nvsAvailable.value || (espstubTrial ? filesystemLoading.value || maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.spiffs'),
     value: 'spiffs',
     icon: 'mdi-folder-wrench',
     disabled:
-      !connected.value || !spiffsAvailable.value || (readOnlyTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
+      !connected.value || !spiffsAvailable.value || (espstubTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.littlefs'),
     value: 'littlefs',
     icon: 'mdi-alpha-l-circle-outline',
     disabled:
-      !connected.value || !littleFsAvailable.value || (readOnlyTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
+      !connected.value || !littleFsAvailable.value || (espstubTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.fatfs'),
     value: 'fatfs',
     icon: 'mdi-alpha-f-circle-outline',
     disabled:
-      !connected.value || !fatfsAvailable.value || (readOnlyTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
+      !connected.value || !fatfsAvailable.value || (espstubTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.flash'),
@@ -4512,7 +4517,7 @@ const navigationItems = computed(() => [
     icon: 'mdi-chip',
     disabled: !connected.value || maintenanceNavigationLocked.value || inspectionBusy.value,
   },
-  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: readOnlyTrial },
+  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: espstubTrial },
   { title: t('navigation.log'), value: 'log', icon: 'mdi-clipboard-text-outline', disabled: false },
   {
     title: t('navigation.about'),
@@ -4570,6 +4575,24 @@ const {
     showToast(t('flashFirmware.inspection.failed'), { color: 'error' });
   },
 );
+
+const programming = reactive(useFlashProgramming({
+  reader: inspectionReader,
+  baud: inspectionBaud,
+  blocked: computed(() => busy.value || inspectionBusy.value || !connected.value),
+  maintenanceBusy,
+  inProgress: flashInProgress,
+  dialog: flashProgressDialog,
+  eraseStatus: flashReadStatus,
+  eraseStatusType: flashReadStatusType,
+  confirm: showConfirmation,
+  refresh: refreshProgrammedDevice,
+  async failure(message) {
+    appendLog('Flash operation interrupted or verification failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
+    await disconnect();
+    showToast(message, { color: 'error', timeout: 10000 });
+  },
+}));
 
 const showBusyDialog = ref(false);
 const busyDialogMessage = ref('');
@@ -4729,7 +4752,7 @@ watch(selectedBaud, async (value, oldValue) => {
     }
     return;
   }
-  if (readOnlyTrial && connected.value && chipDetails.value) {
+  if (espstubTrial && connected.value && chipDetails.value) {
     // The port is closed between inspections. Only the next session uses the new rate.
     const facts = chipDetails.value.facts.map(fact => fact.label === 'Connection Baud'
       ? { ...fact, value: `${parsed.toLocaleString()} bps` } : fact);
@@ -4773,7 +4796,7 @@ watch(activeTab, value => {
   if (value === 'apps') {
     void loadAppMetadata();
   }
-  if (readOnlyTrial) return;
+  if (espstubTrial) return;
   if (value === 'spiffs') {
     void ensureSpiffsReady();
   }
@@ -4789,7 +4812,7 @@ watch(
   () => partitionTable.value,
   () => {
     appMetadataLoaded.value = false;
-    if (readOnlyTrial) {
+    if (espstubTrial) {
       resetNvsState();
       nvsState.selectedId = nvsPartitions.value[0]?.id ?? null;
       clearInspectedSpiffs();
@@ -5168,7 +5191,7 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
   if (!force && appMetadataLoaded.value) {
     return;
   }
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     const reader = inspectionReader.value;
     if (connected.value && reader && !inspectionBusy.value && partitionTable.value.some(entry => entry.type === 0)) {
       await loadInspectedApps(reader);
@@ -5206,7 +5229,7 @@ function applyRegisterGuide(chipKey: string | null | undefined, diagnostics?: In
     return;
   }
   registerReference.value = guide.reference || null;
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     // The diagnostics catalog is authoritative. The guide supplies shortcuts and reference links only.
     const presets = new Map<string, string>(guide.registers.map((item: { address: string; url: string }) =>
       [item.address, item.url]));
@@ -5717,7 +5740,7 @@ const formattedPartitions = computed<FormattedPartitionRow[]>(() => {
 
 const partitionDownloadOptions = computed(() => {
   // The map's synthetic bootloader and table rows require a verified layout.
-  if (readOnlyTrial && !partitionTable.value.length) return [];
+  if (espstubTrial && !partitionTable.value.length) return [];
   return formattedPartitions.value
     .filter(row => !row.isUnused && row.size > 0)
     .map(row => {
@@ -5755,7 +5778,8 @@ const offsetPresets = computed(() => {
       color: option.color || null,
     }));
   }
-  return DEFAULT_OFFSET_PRESETS.map(preset => ({ ...preset }));
+  // A blank S3 has no validated partition offsets. Keep manual offset entry available.
+  return espstubTrial ? [] : DEFAULT_OFFSET_PRESETS.map(preset => ({ ...preset }));
 });
 
 watch(partitionDownloadOptions, options => {
@@ -5770,7 +5794,7 @@ watch(partitionDownloadOptions, options => {
 });
 
 watch([md5Offset, md5Length], ([offsetValue, lengthValue]) => {
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     md5Result.value = null;
     md5Status.value = null;
   }
@@ -5804,12 +5828,14 @@ const connectionChipLabel = computed(() => {
   return name || t('status.connected');
 });
 
-const canFlash = computed(
-  () =>
-    !readOnlyTrial && connected.value &&
-    Boolean(firmwareBuffer.value) &&
-    !flashInProgress.value
-);
+const canFlash = computed(() => connected.value && !flashInProgress.value &&
+  (espstubTrial ? Boolean(programming.file && programming.capacity) : Boolean(firmwareBuffer.value)));
+
+watch(flashOffset, offset => {
+  if (espstubTrial && selectedPreset.value != null && flashNumber(offset) !== flashNumber(selectedPreset.value)) {
+    selectedPreset.value = null;
+  }
+});
 
 const showSerialMonitorReconnectNotice = computed(
   () => serialMonitorClosedPrompt.value && !connected.value && serialSupported
@@ -6003,7 +6029,7 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
   const eventPort = target?.port ?? event.port ??
     (target && 'getInfo' in target ? target as SerialPort : null);
   if (eventPort && currentPort.value &&
-      (readOnlyTrial ? eventPort !== currentPort.value : !serialPortsMatch(eventPort, currentPort.value))) {
+      (espstubTrial ? eventPort !== currentPort.value : !serialPortsMatch(eventPort, currentPort.value))) {
     return;
   }
   // The in-flight inspection owns both stream locks and its final reset.
@@ -6013,6 +6039,9 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
   }
   if (!currentPort.value && !transport.value) {
     return;
+  }
+  if (espstubTrial && flashInProgress.value) {
+    showToast(t('flashFirmware.programming.failed'), { color: 'error', timeout: 10000 });
   }
   appendLog('Serial device disconnected from USB. Cleaning up connection.', '[ESPConnect-Warn]');
   if (busy.value) {
@@ -6235,7 +6264,7 @@ async function disconnectTransport() {
   pendingS3?.abort();
   const reader = inspectionReader.value;
   inspectionReader.value = null;
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     if (confirmationDialog.visible) resolveConfirmation(false);
     clearInspectedSpiffs();
     clearInspectedLittlefs();
@@ -6260,7 +6289,7 @@ async function disconnectTransport() {
     monitorPendingText = '';
     if (transport.value) {
       await transport.value.disconnect();
-    } else if (!readOnlyTrial && currentPort.value) {
+    } else if (!espstubTrial && currentPort.value) {
       await currentPort.value.close();
     }
   } catch (error) {
@@ -6289,7 +6318,7 @@ async function disconnectTransport() {
     fatfsState.selectedId = null;
     resetNvsState();
     trialNativeUsb.value = false;
-    currentBaud.value = readOnlyTrial ? selectedBaud.value : DEFAULT_FLASH_BAUD;
+    currentBaud.value = espstubTrial ? selectedBaud.value : DEFAULT_FLASH_BAUD;
     baudChangeBusy.value = false;
     activeTab.value = 'info';
   }
@@ -6451,7 +6480,7 @@ async function connect() {
         ? getUsbDeviceInfo(portDetails.usbVendorId, portDetails.usbProductId)
         : undefined;
 
-    if (!readOnlyTrial && bridge && bridge.productName === 'CH340' && typeof bridge.maxBaudrate === 'number' && desiredBaud > bridge.maxBaudrate) {
+    if (!espstubTrial && bridge && bridge.productName === 'CH340' && typeof bridge.maxBaudrate === 'number' && desiredBaud > bridge.maxBaudrate) {
       // Reduce baud rate for CH340 to the highest supported value under its max.
       const cappedBaud =
         SUPPORTED_BAUDRATES.filter(rate => rate <= bridge.maxBaudrate).pop() ?? DEFAULT_FLASH_BAUD;
@@ -6668,14 +6697,7 @@ async function connect() {
     if (client) {
       await readLegacyPartitions(client, esp.chipName);
     } else {
-      const { table } = device;
-      inspectionReader.value = device.reader;
-      flashSizeBytes.value = device.flashBytes ?? null;
-      partitionTableOffset.value = table.status === 'ok' ? table.tableOffset : 0x8000;
-      partitionTable.value = table.status === 'ok' ? table.entries : [];
-      if (table.status === 'unavailable' && table.reason === 'invalid') {
-        partitionTableReadError.value = { reason: table.reason };
-      }
+      applyFlashSnapshot(device);
     }
 
     if (usbBridge) {
@@ -6849,6 +6871,38 @@ async function refreshPartitionTable(loaderInstance = loader.value) {
   }
 }
 
+function applyFlashSnapshot({ reader, flashBytes, table }: FlashSnapshot) {
+  inspectionReader.value = reader;
+  flashSizeBytes.value = flashBytes ?? null;
+  partitionTableOffset.value = table.status === 'ok' ? table.tableOffset : 0x8000;
+  partitionTableReadError.value = table.status === 'unavailable' && table.reason === 'invalid'
+    ? { reason: table.reason } : null;
+  // Replacing the table also invalidates NVS and all filesystem snapshots.
+  partitionTable.value = table.status === 'ok' ? table.entries : [];
+}
+
+function resetProgramInputs() {
+  programming.reset();
+  eraseFlash.value = false;
+  flashOffset.value = '0x0';
+  selectedPreset.value = null;
+}
+
+function refreshProgrammedDevice(snapshot: FlashSnapshot) {
+  resetProgramInputs();
+  resetAppMetadata();
+  closeSpiffsViewer();
+  md5Result.value = null;
+  md5Status.value = null;
+  integrityPartition.value = null;
+  md5Offset.value = '0x0';
+  md5Length.value = '';
+  selectedPartitionDownload.value = null;
+  flashReadStatus.value = null;
+  registerStatus.value = null;
+  applyFlashSnapshot(snapshot);
+}
+
 // The standard loader may negotiate a lower rate than the initial selection.
 function loaderConnectionLabel() {
   const baud = transport.value?.baudrate || currentBaud.value || selectedBaud.value;
@@ -6857,6 +6911,11 @@ function loaderConnectionLabel() {
 
 // Flash the selected firmware image to the device.
 async function flashFirmware() {
+  if (espstubTrial) {
+    const preset = selectedPreset.value == null ? undefined :
+      partitionDownloadOptions.value.find(entry => entry.offset === flashNumber(selectedPreset.value));
+    return programming.write(flashOffset.value, eraseFlash.value, preset);
+  }
   const loaderInstance = loader.value;
   if (!loaderInstance || !firmwareBuffer.value) {
     appendLog('Select a firmware binary and connect to a device first.', '[ESPConnect-Warn]');
@@ -6963,12 +7022,13 @@ async function flashFirmware() {
 
 // Reset maintenance, register, and MD5 UI state to defaults.
 function resetMaintenanceState() {
+  if (espstubTrial) resetProgramInputs();
   maintenanceBusy.value = false;
   registerStatus.value = null;
   registerStatusType.value = 'info';
   registerReadResult.value = null;
   registerValue.value = '';
-  registerAddress.value = readOnlyTrial ? '' : '0x0';
+  registerAddress.value = espstubTrial ? '' : '0x0';
   registerMask.value = '';
   registerOptions.value = [];
   registerReference.value = null;
@@ -7008,7 +7068,7 @@ function handleSelectRegister(address: string | null) {
   }
   const guide = registerOptionLookup.value.get(normalized);
   registerAddress.value = guide?.address ?? normalized;
-  if (guide && !readOnlyTrial) {
+  if (guide && !espstubTrial) {
     registerReadResult.value = null;
     registerStatusType.value = 'info';
     registerStatus.value = guide.description
@@ -7081,7 +7141,7 @@ async function runRegisterDiagnostic(operation: 'read' | 'test') {
 
 // Read a register value via the loader.
 async function handleReadRegister() {
-  if (readOnlyTrial) return runRegisterDiagnostic('read');
+  if (espstubTrial) return runRegisterDiagnostic('read');
   const loaderInstance = loader.value;
   if (!loaderInstance) {
     registerStatus.value = 'Connect to a device first.';
@@ -7107,7 +7167,7 @@ async function handleReadRegister() {
 
 // Write a value to the selected register via the loader.
 async function handleWriteRegister() {
-  if (readOnlyTrial) return runRegisterDiagnostic('test');
+  if (espstubTrial) return runRegisterDiagnostic('test');
   const loaderInstance = loader.value;
   if (!loaderInstance) {
     registerStatus.value = 'Connect to a device first.';
@@ -7139,7 +7199,7 @@ async function handleWriteRegister() {
 
 // Compute an MD5 checksum over the specified flash region.
 async function handleComputeMd5() {
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     await inspectFlash({
       mode: 'md5', offset: md5Offset.value, length: md5Length.value, fromTable: integrityPartition.value != null,
     });
@@ -7396,7 +7456,7 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
 
 // Handle flash download flows (manual, partition, all, used, custom).
 async function handleDownloadFlash(payload: DownloadFlashPayload = { mode: 'manual' }) {
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     const { mode } = payload;
     if (mode === 'manual') {
       await inspectFlash({ mode, offset: flashReadOffset.value, length: flashReadLength.value });
@@ -7573,6 +7633,7 @@ async function handleDownloadUsedFlash() {
 
 // Request cancellation of the current flash operation.
 function handleCancelFlash() {
+  if (espstubTrial) return programming.stop();
   if (!flashInProgress.value) {
     return;
   }
@@ -7585,7 +7646,7 @@ function handleCancelFlash() {
 
 // Request cancellation of the current flash download.
 function handleCancelDownload(options: CancelDownloadOptions = {}) {
-  if (readOnlyTrial) {
+  if (espstubTrial) {
     stopInspection();
     return;
   }
@@ -7692,6 +7753,11 @@ async function eraseFlashRegion(offset: number, length: number, options: { label
 
 // Erase flash with confirmation (entire chip, partition, or custom region).
 async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
+  if (espstubTrial) {
+    const partition = payload.mode === 'partition'
+      ? partitionDownloadOptions.value.find(entry => entry.value === payload.partition) : undefined;
+    return programming.erase(payload, partition);
+  }
   const loaderInstance = loader.value;
   if (!loaderInstance) {
     flashReadStatus.value = t('flashFirmware.backup.status.connectFirst');
@@ -7890,6 +7956,15 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
 // Load a firmware file into memory for flashing.
 async function handleFirmwareInput(files: File | File[] | null) {
   const file = Array.isArray(files) ? files[0] : files;
+  if (espstubTrial) {
+    programming.selectFile(file ?? null);
+    if (programming.restoring) {
+      flashOffset.value = '0x0';
+      eraseFlash.value = false;
+      selectedPreset.value = null;
+    }
+    return;
+  }
   if (!file) {
     firmwareBuffer.value = null;
     firmwareName.value = '';

@@ -8,6 +8,7 @@ type Scenario =
   | 'skipped-prefix' | 'pause-apps'
   | 'register-enabled' | 'register-restore'
   | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch'
+  | 'flash-program-uart' | 'flash-erase' | 'flash-protected' | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
@@ -21,6 +22,7 @@ declare global {
       commands: number[];
       reads: [number, number][];
       hashes: [number, number][];
+      mutations: [number, number][];
       registers: number[][];
       requests: number;
       baudRates: number[];
@@ -220,8 +222,7 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   }
 
   // NVS and ESP-IDF wear levelling use the same CRC seed.
-  function crc(data: Uint8Array) {
-    let c = 0;
+  function crc(data: Uint8Array, c = 0) {
     for (const b of data) {
       c ^= b;
       for (let i = 0; i < 8; i++) c = (c >>> 1) ^ ((c & 1) ? 0xedb88320 : 0);
@@ -257,18 +258,58 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
     return page;
   }
 
-  // Register and flash commands use SLIP-escaped, little-endian words.
-  function commandWords(frame: Uint8Array, count: number) {
+  // A writer command's CRC may itself contain SLIP escapes.
+  function commandBody(frame: Uint8Array, checkCrc = false) {
     const payload: number[] = [];
-    for (let i = 9; i < frame.length - 1; i++) {
+    for (let i = 1; i < frame.length - 1; i++) {
       if (frame[i] !== 0xdb) payload.push(frame[i]);
       else if (frame[++i] === 0xdc) payload.push(0xc0);
       else if (frame[i] === 0xdd) payload.push(0xdb);
       else throw Error('Bad SLIP escape');
     }
-    if (payload.length !== count * 4) throw Error('Unexpected command length');
-    const view = new DataView(Uint8Array.from(payload).buffer);
+    const packet = Uint8Array.from(payload);
+    const header = new DataView(packet.buffer);
+    const body = packet.slice(8);
+    if (body.length !== header.getUint16(2, true)) throw Error('Unexpected length');
+    if (checkCrc && crc(Uint8Array.of(...packet.subarray(0, 4), ...body), -1) !== header.getUint32(4, true)) {
+      throw Error('Bad writer CRC');
+    }
+    return body;
+  }
+
+  function commandWords(frame: Uint8Array, count: number) {
+    const body = commandBody(frame);
+    if (body.length !== count * 4) throw Error('Unexpected command length');
+    const view = new DataView(body.buffer);
     return Array.from({ length: count }, (_, i) => view.getUint32(4 * i, true));
+  }
+
+  // Expand a raw LZ4 sector independently of the encoder, including overlapping matches.
+  function expandSector(input: Uint8Array) {
+    const output = new Uint8Array(4096);
+    let src = 0, dst = 0;
+    function length(n: number) {
+      if (n === 15) {
+        while (input[src] === 255) { n += 255; src++; }
+        n += input[src++];
+      }
+      return n;
+    }
+    while (src < input.length) {
+      const token = input[src++];
+      const literal = length(token >> 4);
+      if (src + literal > input.length) throw Error('Truncated literal');
+      output.set(input.subarray(src, src + literal), dst);
+      src += literal;
+      dst += literal;
+      if (src === input.length) break;
+      const distance = input[src++] | (input[src++] << 8);
+      const end = dst + length(token & 15) + 4;
+      if (!distance || distance > dst || end > output.length) throw Error('Invalid match');
+      for (; dst < end; dst++) output[dst] = output[dst - distance];
+    }
+    if (dst !== output.length || src !== input.length) throw Error('Incomplete sector');
+    return output;
   }
 
   function flashRange(frame: Uint8Array): [number, number] {
@@ -372,11 +413,15 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
     }
     switch (op) {
       case 8: case 13: case 5: case 7: return reply(); // SYNC, SPI_ATTACH, MEM_BEGIN, MEM_DATA
-      case 0x14: return reply(words(0, 0, 0, scenario === 'wrong-chip' ? 5 : 9, 0));
+      case 0x14: {
+        const flags = scenario === 'flash-protected' && window.trial.opens > 1 ? 1 : 0;
+        return reply(words(flags, 0, 0, scenario === 'wrong-chip' ? 5 : 9, 0));
+      }
       case 10: {
         const [address] = commandWords(frame, 1);
         if (address === 0x60007044) return reply(undefined, 0xccddeeff);
-        const changed = scenario === 'changed-board' && window.trial.opens > 1;
+        const changed = (scenario === 'changed-board' && window.trial.opens > 1) ||
+          (scenario === 'flash-swap' && window.trial.opens > 2);
         if (address === 0x60007048) return reply(undefined, changed ? 0xaabc : 0xaabb);
         window.trial.registers.push([address]);
         if (started || !registers.has(address)) throw Error('Unexpected READ_REG');
@@ -404,7 +449,33 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       case 0xe9:
         if (scenario === 'lost') return rx.close();
         if (scenario === 'unplug') window.trial.unplug(); // A late reply must never restore the selection.
-        return scenario === 'blank' || scenario === 'flash-blank' ? reply() : reply(words(0xc000));
+        return scenario === 'blank' || (chip && chip[0xc000] !== 0xaa) ? reply() : reply(words(0xc000));
+      case 0xe5: case 0xe6: case 0xe7: {
+        const body = commandBody(frame, true);
+        const offset = new DataView(body.buffer).getUint32(0, true);
+        if (!started || !chip || offset % 4096 || offset + 4096 > chip.length) throw Error('Invalid sector');
+        window.trial.mutations.push([op, offset]);
+        const sector = chip.subarray(offset, offset + 4096);
+        if (op === 0xe5) {
+          if (body.length !== 4) throw Error('Unexpected erase length');
+          sector.fill(0xff);
+          if (scenario === 'flash-unplug') {
+            window.trial.unplug();
+            return rx.close(); // Lost the acknowledgment. The erase must never be repeated.
+          }
+          if ((scenario === 'flash-stop' || scenario === 'flash-program-uart') && window.trial.mutations.length === 1) {
+            window.trial.resume = () => reply();
+            return;
+          }
+        } else {
+          if (sector.some(b => b !== 0xff)) throw Error('Programming without erase');
+          const data = op === 0xe6 ? body.subarray(4) : expandSector(body.subarray(4));
+          if (data.length !== sector.length) throw Error('Invalid program length');
+          sector.set(data);
+          if (scenario === 'flash-corrupt') sector[17] ^= 1; // ACK succeeds but verification must fail.
+        }
+        return reply();
+      }
       case 0xe8:
         if (!flash) throw Error('Unexpected FLASH_MD5');
         window.trial.hashes.push(flashRange(frame));
@@ -478,7 +549,7 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   });
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
-    commands: [], reads: [], hashes: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
+    commands: [], reads: [], hashes: [], mutations: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
   };
 }
@@ -823,9 +894,10 @@ test('Flash Tools downloads selected, all and used ranges and hashes a partition
   await selectFlashPartition(page, backup);
   await expect(backup.getByPlaceholder('0x0', { exact: true })).toHaveValue('0xD000');
   await expect(backup.getByPlaceholder('0x100000')).toHaveValue('0x1000');
-  for (const name of ['Erase Selected Partition', 'Erase Flash Region', 'Erase Entire Flash', 'Flash Firmware']) {
-    await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  for (const name of ['Erase Selected Partition', 'Erase Flash Region', 'Erase Entire Flash']) {
+    await expect(backup.getByRole('button', { name, exact: true })).toBeEnabled();
   }
+  await expect(page.getByTestId('flash-program')).toBeDisabled();
   await expect(page.getByTestId('register-address-input').locator('input')).toBeEnabled();
   await selectBaud(page, 460800);
   await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
@@ -973,6 +1045,235 @@ for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'flas
     else if (scenario === 'flash-mismatch') expect(reads.filter(([at]) => at === 0)).toHaveLength(2);
     else expect(reads).toEqual([[0xc000, 3072]]);
     expect(files).toHaveLength(0);
+  });
+}
+
+async function selectBinary(page: Page, buffer: Buffer, offset: string) {
+  await page.getByTestId('firmware-input').locator('input[type=file]').setInputFiles({
+    name: 'fixture.bin', mimeType: 'application/octet-stream', buffer,
+  });
+  const field = page.getByTestId('flash-offset-input').locator('input');
+  if (await field.isEnabled()) await field.fill(offset);
+  else await expect(field).toHaveValue(offset);
+  return page.getByTestId('flash-program');
+}
+
+async function confirmMutation(page: Page, button: Locator, name: string) {
+  await button.click();
+  await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+}
+
+// Read through the normal inspector again so we check all preserved and erased bytes.
+async function checkChip(page: Page, expected: Buffer) {
+  const file = page.waitForEvent('download');
+  await page.getByTestId('tool-backup-full').click();
+  await checkBinary(await file, 'flash_0x0_0x20000.bin', expected);
+}
+
+test('Flash programming preserves both edges, uses raw and compressed sectors and refreshes on UART', async ({ page }) => {
+  const { integrity, compute, forbidden } = await openFlashTools(page, 'flash-program-uart');
+  await selectFlashPartition(page, integrity);
+  await compute.click();
+  await expect(integrity.locator('code')).toBeVisible();
+  await selectBaud(page, 460800);
+
+  const expected = flashImage();
+  const bytes = Buffer.alloc(64 + 8192 + 20, 0xc0);
+  // The first complete sector is incompressible. The second is one repeated byte.
+  for (let i = 0, x = 17; i < 4096; i++) {
+    x = Math.imul(x, 1664525) + 1013904223;
+    bytes[64 + i] = x >>> 24;
+  }
+  bytes.copy(expected, 0x13fc0);
+  const program = await selectBinary(page, bytes, '0x13FC0');
+  const offset = page.getByTestId('flash-offset-input').locator('input');
+  const dialog = page.getByRole('dialog');
+  for (const invalid of ['0x13FC0x', '0x1F000']) {
+    await offset.fill(invalid);
+    await program.click();
+    await expect(page.getByTestId('program-status')).toBeVisible();
+    await expect(dialog).toBeHidden();
+  }
+  await offset.fill('0x13FC0');
+  await program.click();
+  await expect(dialog).toContainText(/0x13FC0/i);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+  expect(forbidden).toEqual([]); // Even opening the confirmation must not fetch the writer.
+  await confirmMutation(page, program, 'Flash Firmware');
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  await expect(dialog).toContainText('460,800 bps');
+  await resumeRead(page);
+  await expect(page.getByTestId('program-status')).toContainText(/Verified.*460,800 bps/);
+  await expect(integrity.locator('code')).toHaveCount(0);
+  const { requests, opens, closes, baudRates, commands, reads, mutations } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 4, 4]); // Connect, MD5, writer, refresh.
+  expect(baudRates).toEqual([921600, 921600, 460800, 460800]);
+  expect(commands.filter(op => op === 0xe9)).toHaveLength(2);
+  expect(reads.filter(([at]) => at === 0xc000)).toHaveLength(4);
+  expect(mutations.filter(([op]) => op === 0xe5).map(([, at]) => at)).toEqual([0x13000, 0x14000, 0x15000, 0x16000]);
+  expect(mutations).toContainEqual([0xe6, 0x14000]);
+  expect(mutations).toContainEqual([0xe7, 0x15000]);
+  await checkChip(page, expected);
+});
+
+test('Flash programming validates ranges and verifies both a region and a partition erase', async ({ page }) => {
+  const { backup } = await openFlashTools(page, 'flash-erase');
+  const offset = backup.getByPlaceholder('0x0', { exact: true });
+  const length = backup.getByPlaceholder('0x100000');
+  const erase = backup.getByRole('button', { name: 'Erase Flash Region' });
+  for (const [start, size] of [['0x10001', '4096'], ['0', '4095'], ['0', '4096x'], ['0x20000', '4096']]) {
+    await offset.fill(start);
+    await length.fill(size);
+    if (await erase.isEnabled()) {
+      await erase.click();
+      await expect(backup.locator('.v-alert')).toBeVisible();
+    }
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+  await offset.fill('0x1E000');
+  await length.fill('8192');
+  await confirmMutation(page, erase, 'Erase Flash');
+  await expect(backup).toContainText(/Verified.*USB Serial\/JTAG/);
+  await selectFlashPartition(page, backup);
+  await confirmMutation(page, backup.getByRole('button', { name: 'Erase Selected Partition' }), 'Erase Flash');
+  await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(5);
+  await expect(backup).toContainText(/Verified.*USB Serial\/JTAG/);
+  const { mutations, reads } = await page.evaluate(() => window.trial);
+  expect(mutations).toEqual([[0xe5, 0x1e000], [0xe5, 0x1f000], [0xe5, 0xd000]]);
+  expect(reads.filter(([at]) => at === 0xc000)).toHaveLength(5);
+  await checkChip(page, flashImage().fill(0xff, 0x1e000).fill(0xff, 0xd000, 0xe000));
+});
+
+test('Flash programming erases an entire device and restores the downloaded backup with sector zero last', async ({ page }) => {
+  const { backup, files } = await openFlashTools(page, 'flash-erase');
+  const original = flashImage();
+  await checkChip(page, original);
+  await confirmMutation(page, backup.getByRole('button', { name: 'Erase Entire Flash' }), 'Erase Flash');
+  await expect(backup).toContainText(/Verified.*USB Serial\/JTAG/);
+  await expect(backup.locator('.v-select')).toHaveCount(0);
+  await checkChip(page, Buffer.alloc(original.length, 0xff));
+  const program = await selectBinary(page, readFileSync(await files[0].path()), '0x0');
+  await expect(program).toHaveText('Restore Entire Flash');
+  await expect(page.getByTestId('flash-offset-input').locator('input')).toBeDisabled();
+  await expect(page.getByTestId('flash-erase-first')).toHaveCount(0);
+  await confirmMutation(page, program, 'Restore Entire Flash');
+  await expect(page.getByTestId('program-status')).toContainText(/Verified.*USB Serial\/JTAG/);
+  await selectFlashPartition(page, backup); // Reinspection discovered the restored non-default table.
+  const { requests, opens, closes, mutations } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 7, 7]);
+  const sectors = original.length / 4096;
+  expect(mutations.filter(([op]) => op === 0xe5)).toHaveLength(2 * sectors);
+  expect(mutations.slice(0, sectors).every(([op]) => op === 0xe5)).toBe(true);
+  expect(mutations.at(-2)).toEqual([0xe5, 0]);
+  expect(mutations.at(-1)?.[1]).toBe(0);
+  await checkChip(page, original);
+});
+
+test('Flash programming with erase first blanks the rest of the chip without erasing any sector twice', async ({ page }) => {
+  await openFlashTools(page, 'flash-erase');
+  const bytes = Buffer.alloc(90, 0xdb);
+  const program = await selectBinary(page, bytes, '0x15C53');
+  await page.getByTestId('flash-erase-first').locator('input').check();
+  await confirmMutation(page, program, 'Flash Firmware');
+  await expect(page.getByTestId('program-status')).toContainText(/Verified.*USB Serial\/JTAG/);
+  const expected = Buffer.alloc(flashImage().length, 0xff);
+  bytes.copy(expected, 0x15c53);
+  const { mutations } = await page.evaluate(() => window.trial);
+  const erased = mutations.filter(([op]) => op === 0xe5).map(([, at]) => at);
+  expect(erased).toHaveLength(expected.length / 4096);
+  expect(new Set(erased).size).toBe(erased.length);
+  await checkChip(page, expected);
+});
+
+for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'flash-protected'] as const) {
+  test('Flash programming sends no destructive command on ' + scenario, async ({ page }) => {
+    const { backup } = await openFlashTools(page, scenario);
+    await selectFlashPartition(page, backup, scenario === 'flash-protected' ? 'settings' : 'otadata');
+    await confirmMutation(page, backup.getByRole('button', { name: 'Erase Selected Partition' }), 'Erase Flash');
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    const { commands, opens, closes } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual([2, 2]);
+    expect(commands.filter(op => [0xe5, 0xe6, 0xe7].includes(op))).toEqual([]);
+    const session = commands.slice(commands.lastIndexOf(8));
+    if (scenario === 'flash-protected') expect(session).toEqual([8, 0x14]);
+    if (scenario === 'changed-board') expect(session).not.toContain(5);
+    if (scenario === 'changed-table') expect(session.at(-1)).toBe(0xe3);
+  });
+}
+
+test('Flash programming discards a replacement board during refresh without repeating the erase', async ({ page }) => {
+  const { backup } = await openFlashTools(page, 'flash-swap');
+  await selectFlashPartition(page, backup);
+  await confirmMutation(page, backup.getByRole('button', { name: 'Erase Selected Partition' }), 'Erase Flash');
+  await expect(page.getByText('Flash verified, but the board could not be inspected again. Reconnect to refresh.')).toBeVisible();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  const { opens, closes, mutations, commands } = await page.evaluate(() => window.trial);
+  expect([opens, closes]).toEqual([3, 3]);
+  expect(mutations).toEqual([[0xe5, 0xd000]]);
+  expect(commands.slice(commands.lastIndexOf(8))).toEqual([8, 0x14, 10, 10]);
+});
+
+test('Flash programming never repeats an erase if the device disappears before the reply', async ({ page }) => {
+  const { backup } = await openFlashTools(page, 'flash-unplug');
+  await confirmMutation(page, backup.getByRole('button', { name: 'Erase Entire Flash' }), 'Erase Flash');
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(page.getByText(/Flash operation failed/)).toBeVisible();
+  const { mutations, opens, closes } = await page.evaluate(() => window.trial);
+  expect(mutations).toEqual([[0xe5, 0]]);
+  expect([opens, closes]).toEqual([2, 2]);
+});
+
+test('Flash programming rejects oversized files and partition overflow before confirmation', async ({ page }) => {
+  await openFlashTools(page, 'flash-erase');
+  const program = await selectBinary(page, Buffer.alloc(0x20001), '0x0');
+  await expect(program).toBeDisabled();
+  await expect(page.getByTestId('program-status')).toBeVisible();
+  for (const [name, size] of [['flash_0x0_0x10000.bin', 65536], ['flash_0x0_0x20000 (1).bin', 8192]] as const) {
+    await page.getByTestId('firmware-input').locator('input[type=file]').setInputFiles({
+      name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(size),
+    });
+    await expect(page.getByTestId('program-status')).toContainText('The full backup size must match');
+    await expect(program).toBeDisabled();
+  }
+  await selectBinary(page, Buffer.alloc(4097), '0x0');
+  await page.getByTestId('flash-preset-select').click();
+  await page.getByRole('option', { name: /settings/ }).click();
+  await program.click();
+  await expect(page.getByTestId('program-status')).toContainText('The file exceeds the selected partition.');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+});
+
+for (const scenario of ['flash-stop', 'flash-corrupt'] as const) {
+  test('Flash programming finishes the current sector and never retries on ' + scenario, async ({ page }) => {
+    await openFlashTools(page, scenario);
+    const bytes = Buffer.alloc(8192, 0xc0);
+    const program = await selectBinary(page, bytes, '0x12000');
+    await confirmMutation(page, program, 'Flash Firmware');
+    if (scenario === 'flash-stop') {
+      await page.waitForFunction(() => Boolean(window.trial.resume));
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('USB Serial/JTAG');
+      await expect(page.getByTestId('baud-select').locator('.v-field')).toHaveClass(/v-field--disabled/);
+      await expect(page.getByTestId('tool-backup-full')).toBeDisabled();
+      await dialog.getByRole('button', { name: 'Stop' }).click();
+      await resumeRead(page);
+    }
+    await expect(page.getByText(scenario === 'flash-stop' ? /Flash operation stopped/ : /Flash operation failed/)).toBeVisible();
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    const { commands, opens, closes, mutations } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual([2, 2]);
+    expect(mutations).toEqual([[0xe5, 0x12000], [0xe7, 0x12000]]);
+    expect(commands.slice(-4)).toEqual([0xe5, 0xe7, 0xe3, 0xe3]);
+    if (scenario === 'flash-stop') {
+      await page.getByTestId('connect-btn').click();
+      await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+      await page.getByText('Flash Tools', { exact: true }).click();
+      await checkChip(page, flashImage().fill(0xc0, 0x12000, 0x13000));
+    }
   });
 }
 

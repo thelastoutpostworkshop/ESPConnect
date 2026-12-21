@@ -41,6 +41,21 @@ export type FlashDownloadRequest = {
   | { mode: 'regions'; ranges: readonly FlashRange[]; fromTable: boolean }
 );
 
+export type FlashChange =
+  | ({ kind: 'erase' } & FlashRange)
+  | { kind: 'write'; offset: number; bytes: Uint8Array; eraseFirst: boolean }
+  | { kind: 'restore'; bytes: Uint8Array };
+
+export interface FlashProgrammer {
+  readonly capacity: number;
+  // Programming consumes the current snapshot. On success the returned reader owns the new layout.
+  run(change: FlashChange, signal: AbortSignal, onProgress: (progress: {
+    phase: 'verify' | 'refresh'; completed: number; total: number;
+  }) => void): Promise<{ verifiedBytes: number; snapshot: FlashSnapshot }>;
+}
+
+export type FlashSnapshot = Pick<InspectionResult, 'reader' | 'flashBytes' | 'table'>;
+
 export interface RegisterDiagnostics {
   readonly registers: readonly { readonly name: string; readonly address: number; readonly writeMask: number }[];
   read(address: number): Promise<number>;
@@ -54,6 +69,7 @@ export interface RegisterDiagnostics {
 // A reader keeps the chosen port and verified identity between short sessions.
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
+  readonly programmer: FlashProgrammer | null;
   readonly diagnostics: RegisterDiagnostics;
   readFlash(request: FlashDownloadRequest): Promise<Uint8Array[]>;
   flashMd5(range: FlashRange, fromTable: boolean, signal: AbortSignal): Promise<string>;
