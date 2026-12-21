@@ -312,6 +312,19 @@ const de = {
   flashFirmware: {
     warning:
       'Firmware-Tools sind für fortgeschrittene Benutzer gedacht. Das Schreiben oder Löschen von Flash kann dauerhaft Daten entfernen oder den Mikrocontroller unbootbar machen. Prüfe die Einstellungen sorgfältig, bevor du fortfährst.',
+    inspection: {
+      invalidRange: 'Gib einen gültigen Offset und eine positive Länge innerhalb des Flash-Speichers ein.',
+      unsupported: 'Für diesen Vorgang muss die Flash-Größe bekannt sein und der Bereich innerhalb der ersten 16 MiB liegen.',
+      progress: '{target} wird mit {baud} bps gelesen - {read} von {total} Bytes',
+      pass: 'Vollständiges Backup, Durchlauf {number} von 2',
+      calculating: 'MD5 für {size} Bytes wird berechnet...',
+      stopping: 'Vorgang wird gestoppt...',
+      cancelled: 'Download abgebrochen.',
+      md5Cancelled: 'MD5-Berechnung abgebrochen.',
+      complete: 'Download für {count} Datei angefordert ({size} Bytes). | Download für {count} Dateien angefordert ({size} Bytes).',
+      failed: 'Flash-Prüfung fehlgeschlagen. Verbinde dich erneut und versuche es noch einmal.',
+      saveFailed: 'Der Download konnte nicht gestartet werden. Prüfe deine Browsereinstellungen und versuche es erneut.',
+    },
     backup: {
       title: 'Flash-Backup & Löschen',
       partitionLabel: 'Partition',
@@ -319,6 +332,9 @@ const de = {
       eraseSelectedPartition: 'Ausgewählte Partition löschen',
       downloadAllPartitions: 'Alle Partitionen herunterladen',
       downloadFlashBackup: 'Flash-Backup herunterladen',
+      downloadEntireFlash: 'Gesamten Flash herunterladen',
+      inspectionHint: 'Die Flash-Werkzeuge sind im Lesemodus. Jeder Download und jede MD5-Prüfung starten das Board neu.',
+      scopeHint: '„{used}“ sichert den belegten Bereich. „{full}“ umfasst auch den ungenutzten Speicher und vergleicht vor dem Speichern zwei Lesevorgänge.',
       startOffset: 'Start-Offset',
       lengthBytes: 'Länge (Bytes)',
       downloadRegion: 'Flash-Bereich herunterladen',

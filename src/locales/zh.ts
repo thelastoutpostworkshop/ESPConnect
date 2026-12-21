@@ -310,6 +310,19 @@ const zh = {
   flashFirmware: {
     warning:
       '固件工具适用于高级用户。写入或擦除闪存可能会永久删除数据或导致微控制器无法启动。操作前请再次核对设置。',
+    inspection: {
+      invalidRange: '请输入有效的起始偏移和大于零的长度，且范围不能超出闪存容量。',
+      unsupported: '此操作要求已知闪存容量，且所选范围必须位于前 16 MiB 内。',
+      progress: '正在以 {baud} bps 读取 {target} - 已读取 {read} 字节，共 {total} 字节',
+      pass: '完整备份，第 {number} 次读取，共 2 次',
+      calculating: '正在计算 {size} 字节的 MD5...',
+      stopping: '正在停止...',
+      cancelled: '下载已取消。',
+      md5Cancelled: 'MD5 计算已取消。',
+      complete: '已请求下载 {count} 个文件（{size} 字节）。',
+      failed: '闪存检查失败。请重新连接后重试。',
+      saveFailed: '无法开始下载。请检查浏览器设置后重试。',
+    },
     backup: {
       title: '闪存备份与擦除',
       partitionLabel: '分区',
@@ -317,6 +330,9 @@ const zh = {
       eraseSelectedPartition: '擦除所选分区',
       downloadAllPartitions: '下载所有分区',
       downloadFlashBackup: '下载闪存备份',
+      downloadEntireFlash: '下载整个闪存',
+      inspectionHint: '闪存工具处于只读模式。每次下载或校验 MD5 都会重启开发板。',
+      scopeHint: '“{used}”仅包含已用范围。“{full}”还包含未使用的空间，并在保存前比对两次读取的结果。',
       startOffset: '起始偏移',
       lengthBytes: '长度（字节）',
       downloadRegion: '下载闪存区域',

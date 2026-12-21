@@ -314,6 +314,19 @@ const es = {
   flashFirmware: {
     warning:
       'Las herramientas de firmware están pensadas para usuarios avanzados. Escribir o borrar el flash puede eliminar permanentemente datos o dejar el microcontrolador sin poder arrancar. Revisa bien la configuración antes de continuar.',
+    inspection: {
+      invalidRange: 'Introduce un offset válido y una longitud positiva dentro de los límites de la memoria flash.',
+      unsupported: 'Esta operación requiere conocer la capacidad de la memoria flash y seleccionar un rango dentro de los primeros 16 MiB.',
+      progress: 'Leyendo {target} a {baud} bps - {read} de {total} bytes',
+      pass: 'Copia de seguridad completa, pasada {number} de 2',
+      calculating: 'Calculando el MD5 de {size} bytes...',
+      stopping: 'Deteniendo...',
+      cancelled: 'Descarga cancelada.',
+      md5Cancelled: 'Cálculo de MD5 cancelado.',
+      complete: 'Descarga solicitada para {count} archivo ({size} bytes). | Descarga solicitada para {count} archivos ({size} bytes).',
+      failed: 'No se pudo inspeccionar la memoria flash. Vuelve a conectarte e inténtalo de nuevo.',
+      saveFailed: 'No se pudo iniciar la descarga. Revisa la configuración del navegador e inténtalo de nuevo.',
+    },
     backup: {
       title: 'Copia de seguridad y borrado de flash',
       partitionLabel: 'Partición',
@@ -321,6 +334,9 @@ const es = {
       eraseSelectedPartition: 'Borrar partición seleccionada',
       downloadAllPartitions: 'Descargar todas las particiones',
       downloadFlashBackup: 'Descargar copia de seguridad de flash',
+      downloadEntireFlash: 'Descargar toda la memoria flash',
+      inspectionHint: 'Las herramientas de flash están en modo de solo lectura. Cada descarga o comprobación MD5 reinicia la placa.',
+      scopeHint: '«{used}» abarca el rango utilizado. «{full}» incluye el espacio libre y compara dos lecturas antes de guardar.',
       startOffset: 'Offset de inicio',
       lengthBytes: 'Longitud (bytes)',
       downloadRegion: 'Descargar región de flash',

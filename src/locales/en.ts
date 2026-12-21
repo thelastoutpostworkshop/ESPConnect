@@ -312,6 +312,19 @@ const en = {
   flashFirmware: {
     warning:
       'Firmware tools are intended for advanced users. Writing or erasing flash can permanently remove data or render the microcontroller unbootable. Double-check settings before proceeding.',
+    inspection: {
+      invalidRange: 'Enter a valid offset and a positive length within flash.',
+      unsupported: 'This operation requires known flash capacity and a range within the first 16 MiB.',
+      progress: "Reading {target} {'@'} {baud} bps - {read} of {total} bytes",
+      pass: 'Full backup, pass {number} of 2',
+      calculating: 'Calculating MD5 for {size} bytes...',
+      stopping: 'Stopping...',
+      cancelled: 'Download cancelled.',
+      md5Cancelled: 'MD5 calculation cancelled.',
+      complete: 'Download requested for {count} file ({size} bytes). | Download requested for {count} files ({size} bytes).',
+      failed: 'Flash inspection failed. Reconnect and try again.',
+      saveFailed: 'Could not start the download. Check your browser settings and try again.',
+    },
     backup: {
       title: 'Flash Backup & Erase',
       partitionLabel: 'Partition',
@@ -319,6 +332,9 @@ const en = {
       eraseSelectedPartition: 'Erase Selected Partition',
       downloadAllPartitions: 'Download All Partitions',
       downloadFlashBackup: 'Download Flash Backup',
+      downloadEntireFlash: 'Download Entire Flash',
+      inspectionHint: 'Flash Tools is in read-only mode. Each download or MD5 check restarts the board.',
+      scopeHint: '“{used}” covers the used range. “{full}” includes unused space and compares two reads before saving.',
       startOffset: 'Start offset',
       lengthBytes: 'Length (bytes)',
       downloadRegion: 'Download Flash Region',

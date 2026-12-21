@@ -312,6 +312,19 @@ const cs = {
   flashFirmware: {
     warning:
       'Nástroje pro firmware jsou určeny pro pokročilé uživatele. Zápis nebo mazání paměti flash může trvale odstranit data nebo způsobit, že mikrokontrolér nebude možné spustit. Před pokračováním pečlivě zkontrolujte nastavení.',
+    inspection: {
+      invalidRange: 'Zadejte platný offset a kladnou délku v mezích paměti flash.',
+      unsupported: 'Tato operace vyžaduje známou kapacitu paměti flash a rozsah v prvních 16 MiB.',
+      progress: 'Čtení {target} rychlostí {baud} bps - {read} z {total} bajtů',
+      pass: 'Úplná záloha, průchod {number} ze 2',
+      calculating: 'Počítám MD5 pro {size} bajtů...',
+      stopping: 'Zastavuji...',
+      cancelled: 'Stahování zrušeno.',
+      md5Cancelled: 'Výpočet MD5 zrušen.',
+      complete: 'Požadavek na stažení {count} souboru ({size} bajtů) byl odeslán. | Požadavek na stažení {count} souborů ({size} bajtů) byl odeslán.',
+      failed: 'Kontrola paměti flash selhala. Připojte se znovu a opakujte akci.',
+      saveFailed: 'Stahování se nepodařilo spustit. Zkontrolujte nastavení prohlížeče a zkuste to znovu.',
+    },
     backup: {
       title: 'Záloha a mazání Flash',
       partitionLabel: 'Oddíl',
@@ -319,6 +332,9 @@ const cs = {
       eraseSelectedPartition: 'Smazat vybraný oddíl',
       downloadAllPartitions: 'Stáhnout všechny oddíly',
       downloadFlashBackup: 'Stáhnout zálohu Flash',
+      downloadEntireFlash: 'Stáhnout celou paměť Flash',
+      inspectionHint: 'Nástroje Flash jsou v režimu jen pro čtení. Každé stažení nebo kontrola MD5 restartuje desku.',
+      scopeHint: '„{used}“ zahrnuje použitý rozsah. „{full}“ zahrnuje i nevyužité místo a před uložením porovná dvě čtení.',
       startOffset: 'Počáteční offset',
       lengthBytes: 'Délka (bajty)',
       downloadRegion: 'Stáhnout oblast Flash',

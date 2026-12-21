@@ -40,7 +40,7 @@
         </v-btn>
         <v-select v-model="selectedBaud" :items="baudrateOptions" :label="t('forms.baudRate')" density="compact"
           variant="outlined" hide-details class="status-select" data-testid="baud-select"
-          :disabled="trialNativeUsb || filesystemBlocked || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
+          :disabled="trialNativeUsb || inspectionBusy || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
         <v-menu offset-y>
           <template #activator="{ props }">
             <v-btn variant="text" class="language-toggle-btn" v-bind="props" :title="languageMenuTitle">
@@ -121,7 +121,7 @@
             <v-window-item value="spiffs">
               <LittlefsManagerTab v-if="readOnlyTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsVisibleFiles" :current-path="spiffsTree.currentPath"
-                :loading="spiffsState.loading" :busy="filesystemBlocked" inspection-only read-only fs-label="SPIFFS"
+                :loading="spiffsState.loading" :busy="inspectionBusy" inspection-only read-only fs-label="SPIFFS"
                 :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
                 :error="spiffsInspectionError || spiffsState.error" :load-cancelled="spiffsState.loadCancelled"
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
@@ -151,7 +151,7 @@
               <LittlefsManagerTab v-if="connected && littleFsAvailable" :partitions="littleFsPartitions"
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
-                :loading="littlefsState.loading" :busy="littlefsState.busy || filesystemBlocked" :saving="littlefsState.saving"
+                :loading="littlefsState.loading" :busy="littlefsState.busy || inspectionBusy" :saving="littlefsState.saving"
                 :inspection-only="readOnlyTrial" :inspection-details="littlefsInspectionDetails"
                 :read-only="readOnlyTrial || littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
                 :dirty="littlefsState.dirty" :backup-done="littlefsState.backupDone || littlefsState.sessionBackupDone"
@@ -178,7 +178,7 @@
               <LittlefsManagerTab v-if="connected && fatfsAvailable" :partitions="fatfsPartitions"
                 :selected-partition-id="fatfsState.selectedId" :files="fatfsVisibleFiles"
                 :current-path="fatfsState.currentPath" :status="fatfsState.status" :loading="fatfsState.loading"
-                :busy="fatfsState.busy || filesystemBlocked" :saving="fatfsState.saving"
+                :busy="fatfsState.busy || inspectionBusy" :saving="fatfsState.saving"
                 :inspection-only="readOnlyTrial" :inspection-details="fatfsInspectionDetails"
                 :read-only="readOnlyTrial || fatfsState.readOnly" :read-only-reason="fatfsState.readOnlyReason"
                 :dirty="fatfsState.dirty" :backup-done="fatfsState.backupDone || fatfsState.sessionBackupDone"
@@ -215,7 +215,9 @@
                 v-model:selected-preset="selectedPreset" v-model:erase-flash="eraseFlash"
                 :offset-presets="offsetPresets" :busy="busy" :can-flash="canFlash" :flash-in-progress="flashInProgress"
                 :flash-progress="flashProgress" :flash-progress-dialog="flashProgressDialog"
-                :maintenance-busy="maintenanceBusy" :register-address="registerAddress" :register-value="registerValue"
+                :maintenance-busy="maintenanceBusy || inspectionBusy" :inspection-only="readOnlyTrial"
+                :computing-md5="computingMd5" :download-stopping="readOnlyTrial && downloadCancelRequested"
+                :register-address="registerAddress" :register-value="registerValue"
                 :register-read-result="registerReadResult" :register-status="registerStatus"
                 :register-status-type="registerStatusType" :register-options="registerOptions"
                 :register-reference="registerReference" :md5-offset="md5Offset" :md5-length="md5Length"
@@ -234,7 +236,8 @@
                 @update:selected-partition="handleSelectPartition"
                 @update:integrity-partition="handleSelectIntegrityPartition" @download-flash="handleDownloadFlash"
                 @download-partition="handleDownloadPartition" @download-all-partitions="handleDownloadAllPartitions"
-                @download-used-flash="handleDownloadUsedFlash" @cancel-flash="handleCancelFlash"
+                @download-used-flash="handleDownloadUsedFlash" @download-entire-flash="handleDownloadFlash({ mode: 'entire' })"
+                @cancel-flash="handleCancelFlash"
                 @erase-flash="handleEraseFlash" @cancel-download="handleCancelDownload"
                 @select-register="handleSelectRegister" />
               <DisconnectedState v-else icon="mdi-chip" :min-height="420" :title="t('disconnected.defaultTitle')"
@@ -729,6 +732,7 @@ import SerialMonitorTab from './components/SerialMonitorTab.vue';
 import DisconnectedState from './components/DisconnectedState.vue';
 import registerGuides from './data/register-guides.json';
 import { createSpiffsFromImage, SpiffsErrorCode } from './wasm/spiffs';
+import { useFlashInspection } from './composables/useFlashInspection';
 import { useFilesystemInspection } from './composables/useFilesystemInspection';
 import { useFatfsManager, useLittlefsManager, useSpiffsManager } from './composables/useFilesystemManagers';
 import { useDialogs } from './composables/useDialogs';
@@ -3270,7 +3274,7 @@ async function handleReadNvs() {
   if (readOnlyTrial) {
     const reader = inspectionReader.value;
     const selected = nvsSelectedPartition.value;
-    if (!connected.value || !reader || !selected || nvsState.loading || appMetadataLoading.value || filesystemLoading.value) return;
+    if (!connected.value || !reader || !selected || inspectionBusy.value) return;
     await readInspectedNvs(reader, selected.offset);
     return;
   }
@@ -3874,7 +3878,7 @@ type DownloadFlashOptions = {
 };
 
 type DownloadFlashPayload = {
-  mode: string;
+  mode: 'manual' | 'partition' | 'all-partitions' | 'used-flash' | 'entire' | 'custom';
   partition?: any;
   partitions?: any[];
   offset?: number;
@@ -4163,8 +4167,6 @@ let suspendBaudWatcher = false;
 let removeSerialPortPickerListener: (() => void) | null = null;
 const baudChangeBusy = ref(false);
 const maintenanceBusy = ref(false);
-const downloadProgress = reactive<ProgressDialogState>({ visible: false, value: 0, label: '' });
-const downloadCancelRequested = ref(false);
 const spiffsManager = useSpiffsManager();
 const {
   spiffsState,
@@ -4232,18 +4234,13 @@ const registerOptionLookup = computed(() => {
 });
 const md5Offset = ref('0x0');
 const md5Length = ref('');
-const md5Result = ref<string | null>(null);
-const md5Status = ref<string | null>(null);
-const md5StatusType = ref<AlertType>('info');
 const flashReadOffset = ref('0x0');
 const flashReadLength = ref('');
-const flashReadStatus = ref<string | null>(null);
-const flashReadStatusType = ref<AlertType>('info');
 const appPartitions = ref<AppPartitionMetadata[]>([]);
 const appMetadataLoading = ref(false);
 const filesystemLoading = computed(() => spiffsState.loading || littlefsState.loading || fatfsState.loading);
-const filesystemBlocked = computed(() => readOnlyTrial && (
-  appMetadataLoading.value || nvsState.loading || filesystemLoading.value
+const inspectionBusy = computed(() => readOnlyTrial && (
+  appMetadataLoading.value || nvsState.loading || filesystemLoading.value || maintenanceBusy.value
 ));
 
 async function onFilesystemConnectionFailure(expected: string) {
@@ -4263,7 +4260,7 @@ const {
   cancel: cancelInspectedSpiffs,
   error: spiffsInspectionError,
   details: spiffsInspectionDetails,
-} = useFilesystemInspection(spiffsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
+} = useFilesystemInspection(spiffsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
 const {
   read: readInspectedLittlefs,
   getFile: getCachedLittlefsFile,
@@ -4274,7 +4271,7 @@ const {
   error: littlefsInspectionError,
   details: littlefsInspectionDetails,
   usage: littlefsInspectionUsage,
-} = useFilesystemInspection(littlefsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
+} = useFilesystemInspection(littlefsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
 const {
   read: readInspectedFatfs,
   getFile: getCachedFatfsFile,
@@ -4285,7 +4282,7 @@ const {
   error: fatfsInspectionError,
   details: fatfsInspectionDetails,
   usage: fatfsInspectionUsage,
-} = useFilesystemInspection(fatfsManager, inspectionReader, filesystemBlocked, onFilesystemConnectionFailure);
+} = useFilesystemInspection(fatfsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
 const appMetadataError = ref<string | null>(null);
 const activeAppSlotId = ref<string | null>(null);
 const appActiveSummary = ref('Active slot unknown.');
@@ -4418,7 +4415,7 @@ const monitorAbortController = ref<AbortController | null>(null);
 const serialMonitorClosedPrompt = ref(false);
 const maintenanceReturnInProgress = ref(false);
 const maintenanceNavigationLocked = computed(
-  () => readOnlyTrial || monitorActive.value || maintenanceReturnInProgress.value
+  () => monitorActive.value || maintenanceReturnInProgress.value
 );
 const MONITOR_BUFFER_LIMIT = 20000;
 let monitorPendingText = '';
@@ -4469,41 +4466,41 @@ const navigationItems = computed(() => [
     value: 'apps',
     icon: 'mdi-application',
     disabled: !connected.value || (readOnlyTrial
-      ? (nvsState.loading || filesystemLoading.value) && !appMetadataLoaded.value
+      ? maintenanceBusy.value || ((nvsState.loading || filesystemLoading.value) && !appMetadataLoaded.value)
       : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.nvs'),
     value: 'nvs',
     icon: 'mdi-database-search',
-    disabled: !connected.value || !nvsAvailable.value || (readOnlyTrial ? filesystemLoading.value : maintenanceNavigationLocked.value),
+    disabled: !connected.value || !nvsAvailable.value || (readOnlyTrial ? filesystemLoading.value || maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.spiffs'),
     value: 'spiffs',
     icon: 'mdi-folder-wrench',
     disabled:
-      !connected.value || !spiffsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
+      !connected.value || !spiffsAvailable.value || (readOnlyTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.littlefs'),
     value: 'littlefs',
     icon: 'mdi-alpha-l-circle-outline',
     disabled:
-      !connected.value || !littleFsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
+      !connected.value || !littleFsAvailable.value || (readOnlyTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.fatfs'),
     value: 'fatfs',
     icon: 'mdi-alpha-f-circle-outline',
     disabled:
-      !connected.value || !fatfsAvailable.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
+      !connected.value || !fatfsAvailable.value || (readOnlyTrial ? maintenanceBusy.value : maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.flash'),
     value: 'flash',
     icon: 'mdi-chip',
-    disabled: !connected.value || maintenanceNavigationLocked.value,
+    disabled: !connected.value || maintenanceNavigationLocked.value || inspectionBusy.value,
   },
   { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: readOnlyTrial },
   { title: t('navigation.log'), value: 'log', icon: 'mdi-clipboard-text-outline', disabled: false },
@@ -4552,6 +4549,17 @@ const resourceLinks = computed(() => [
   },
 ]);
 const flashSizeBytes = ref<number | null>(null);
+const {
+  md5Result, md5Status, md5StatusType, flashReadStatus, flashReadStatusType,
+  downloadProgress, downloadCancelRequested, computingMd5, inspectFlash, stopInspection,
+} = useFlashInspection(
+  inspectionReader, inspectionBusy, maintenanceBusy, flashSizeBytes, selectedBaud, saveBinaryFile,
+  async () => {
+    appendLog('Flash inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
+    await disconnect();
+    showToast(t('flashFirmware.inspection.failed'), { color: 'error' });
+  },
+);
 
 const showBusyDialog = ref(false);
 const busyDialogMessage = ref('');
@@ -5141,7 +5149,7 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
   }
   if (readOnlyTrial) {
     const reader = inspectionReader.value;
-    if (connected.value && reader && !nvsState.loading && !filesystemLoading.value && partitionTable.value.some(entry => entry.type === 0)) {
+    if (connected.value && reader && !inspectionBusy.value && partitionTable.value.some(entry => entry.type === 0)) {
       await loadInspectedApps(reader);
     }
     return;
@@ -5674,6 +5682,8 @@ const formattedPartitions = computed<FormattedPartitionRow[]>(() => {
 });
 
 const partitionDownloadOptions = computed(() => {
+  // The map's synthetic bootloader and table rows require a verified layout.
+  if (readOnlyTrial && !partitionTable.value.length) return [];
   return formattedPartitions.value
     .filter(row => !row.isUnused && row.size > 0)
     .map(row => {
@@ -5726,6 +5736,10 @@ watch(partitionDownloadOptions, options => {
 });
 
 watch([md5Offset, md5Length], ([offsetValue, lengthValue]) => {
+  if (readOnlyTrial) {
+    md5Result.value = null;
+    md5Status.value = null;
+  }
   if (integrityPartition.value == null) {
     return;
   }
@@ -7019,6 +7033,12 @@ async function handleWriteRegister() {
 
 // Compute an MD5 checksum over the specified flash region.
 async function handleComputeMd5() {
+  if (readOnlyTrial) {
+    await inspectFlash({
+      mode: 'md5', offset: md5Offset.value, length: md5Length.value, fromTable: integrityPartition.value != null,
+    });
+    return;
+  }
   if (!loader.value) {
     md5Status.value = 'Connect to a device first.';
     md5StatusType.value = 'warning';
@@ -7275,6 +7295,20 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
 
 // Handle flash download flows (manual, partition, all, used, custom).
 async function handleDownloadFlash(payload: DownloadFlashPayload = { mode: 'manual' }) {
+  if (readOnlyTrial) {
+    const { mode } = payload;
+    if (mode === 'manual') {
+      await inspectFlash({ mode, offset: flashReadOffset.value, length: flashReadLength.value });
+    } else if (mode === 'entire') {
+      await inspectFlash({ mode });
+    } else if (mode !== 'custom') {
+      const partitions = mode === 'partition'
+        ? partitionDownloadOptions.value.filter(option => option.value === selectedPartitionDownload.value)
+        : partitionDownloadOptions.value;
+      await inspectFlash({ mode, partitions });
+    }
+    return;
+  }
   if (!loader.value) {
     flashReadStatus.value = 'Connect to a device first.';
     flashReadStatusType.value = 'warning';
@@ -7450,6 +7484,10 @@ function handleCancelFlash() {
 
 // Request cancellation of the current flash download.
 function handleCancelDownload(options: CancelDownloadOptions = {}) {
+  if (readOnlyTrial) {
+    stopInspection();
+    return;
+  }
   if (downloadCancelRequested.value) {
     return;
   }

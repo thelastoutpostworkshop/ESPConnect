@@ -312,6 +312,19 @@ const vi = {
   flashFirmware: {
     warning:
       'Các công cụ firmware chỉ dành cho người dùng nâng cao. Viết hoặc xóa flash có thể xóa vĩnh viễn dữ liệu hoặc làm cho vi điều khiển không thể khởi động lại. Kiểm tra kỹ cài đặt trước khi tiếp tục.',
+    inspection: {
+      invalidRange: 'Nhập offset hợp lệ và độ dài dương trong phạm vi bộ nhớ flash.',
+      unsupported: 'Thao tác này yêu cầu biết dung lượng bộ nhớ flash và chọn vùng nằm trong 16 MiB đầu tiên.',
+      progress: 'Đang đọc {target} ở tốc độ {baud} bps - {read} trên {total} byte',
+      pass: 'Sao lưu toàn bộ, lượt {number} trên 2',
+      calculating: 'Đang tính MD5 cho {size} byte...',
+      stopping: 'Đang dừng...',
+      cancelled: 'Đã hủy tải xuống.',
+      md5Cancelled: 'Đã hủy tính MD5.',
+      complete: 'Đã yêu cầu tải xuống {count} tệp ({size} byte).',
+      failed: 'Không thể kiểm tra bộ nhớ flash. Hãy kết nối lại và thử lại.',
+      saveFailed: 'Không thể bắt đầu tải xuống. Hãy kiểm tra cài đặt trình duyệt và thử lại.',
+    },
     backup: {
       title: 'Sao lưu & Xóa Flash',
       partitionLabel: 'Phân vùng',
@@ -319,6 +332,9 @@ const vi = {
       eraseSelectedPartition: 'Xóa Phân vùng Đã chọn',
       downloadAllPartitions: 'Tải xuống Tất cả Phân vùng',
       downloadFlashBackup: 'Tải xuống Sao lưu Flash',
+      downloadEntireFlash: 'Tải xuống toàn bộ Flash',
+      inspectionHint: 'Công cụ Flash đang ở chế độ chỉ đọc. Mỗi lần tải xuống hoặc kiểm tra MD5 sẽ khởi động lại bo mạch.',
+      scopeHint: '“{used}” lưu vùng đã sử dụng. “{full}” bao gồm cả vùng chưa sử dụng và so sánh hai lần đọc trước khi lưu.',
       startOffset: 'Offset bắt đầu',
       lengthBytes: 'Độ dài (byte)',
       downloadRegion: 'Tải xuống Vùng Flash',

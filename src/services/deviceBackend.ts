@@ -28,9 +28,24 @@ export interface FilesystemRequest {
   onProgress: (bytesRead: number, totalBytes: number) => void;
 }
 
+export interface FlashRange {
+  offset: number;
+  length: number;
+}
+
+export type FlashDownloadRequest = {
+  signal: AbortSignal;
+  onProgress: (progress: { rangeIndex: number; bytesRead: number; totalBytes: number }) => void;
+} & (
+  | { mode: 'entire' }
+  | { mode: 'regions'; ranges: readonly FlashRange[]; fromTable: boolean }
+);
+
 // A reader keeps the chosen port and verified identity between short sessions.
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
+  readFlash(request: FlashDownloadRequest): Promise<Uint8Array[]>;
+  flashMd5(range: FlashRange, fromTable: boolean, signal: AbortSignal): Promise<string>;
   readApplications(): Promise<ApplicationInspection>;
   canReadNvs(offset: number): boolean;
   readNvs(offset: number): Promise<NvsReadResult>;

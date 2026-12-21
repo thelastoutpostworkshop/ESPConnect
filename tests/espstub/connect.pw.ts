@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 
 type Scenario =
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
   | 'skipped-prefix' | 'pause-apps'
+  | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
@@ -17,6 +19,7 @@ declare global {
     trial: {
       commands: number[];
       reads: [number, number][];
+      hashes: [number, number][];
       requests: number;
       baudRates: number[];
       opens: number;
@@ -27,8 +30,34 @@ declare global {
   }
 }
 
+// A small synthetic flash with a non-default table, a gap and a free tail.
+// Build it independently of the adapter so every downloaded byte can be checked.
+function flashImage(blank = false) {
+  const image = Buffer.alloc(0x20000);
+  for (let i = 0; i < image.length; i++) image[i] = i ^ (i >> 8) ^ (i >> 16);
+  image.fill(0xff, 0xc000, 0xd000);
+  if (!blank) {
+    const entry = (at: number, subtype: number, offset: number, name: string) => {
+      image.fill(0, at, at + 32);
+      image.writeUInt16LE(0x50aa, at);
+      image[at + 2] = 1;
+      image[at + 3] = subtype;
+      image.writeUInt32LE(offset, at + 4);
+      image.writeUInt32LE(0x1000, at + 8);
+      image.write(name, at + 12);
+    };
+    entry(0xc000, 2, 0xd000, 'settings');
+    entry(0xc020, 1, 0x11000, 'calibration');
+  }
+  return image;
+}
+
+type FlashFixture = { image: string; digest: number[] };
+
 // Only replace Web Serial. The real adapter loads the assembly image and validates every reply.
-function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: string[] }) {
+function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volumes?: string[]; flash?: FlashFixture }) {
+  const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
+  let passes = 0;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
   localStorage.setItem('espconnect-language', 'en');
   const words = (...values: number[]) => {
@@ -226,8 +255,8 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
     return page;
   }
 
-  function readFlash(frame: Uint8Array) {
-    // Decode the two READ_FLASH arguments, including the escaped 0xc0 in the table offset.
+  function flashRange(frame: Uint8Array): [number, number] {
+    // READ_FLASH and FLASH_MD5 share two little-endian arguments, with SLIP escaping.
     const payload: number[] = [];
     for (let i = 9; i < frame.length - 1; i++) {
       if (frame[i] !== 0xdb) payload.push(frame[i]);
@@ -235,11 +264,20 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
       else if (frame[i] === 0xdd) payload.push(0xdb);
       else throw Error('Bad SLIP escape');
     }
-    if (payload.length !== 8) throw Error('Bad READ_FLASH request');
+    if (payload.length !== 8) throw Error('Bad flash range request');
     const view = new DataView(Uint8Array.from(payload).buffer);
-    const offset = view.getUint32(0, true);
-    const length = view.getUint32(4, true);
+    return [view.getUint32(0, true), view.getUint32(4, true)];
+  }
+
+  function readFlash(frame: Uint8Array) {
+    const [offset, length] = flashRange(frame);
     window.trial.reads.push([offset, length]);
+    if (chip) {
+      if (offset + length > chip.length) throw Error('Read beyond flash');
+      const bytes = chip.slice(offset, offset + length);
+      if (scenario === 'flash-mismatch' && offset === 0 && ++passes === 2) bytes[0] ^= 1;
+      return bytes;
+    }
     if (offset === 0xc000 && length === 3072) return partitionTable();
     const base = offset & ~0xfff;
     if (scenario.startsWith('nvs-') && (base === 0x312000 || base === 0x313000)) {
@@ -334,13 +372,19 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
         return;
       case 0xe2: {
         const changed = scenario === 'changed-flash' && window.trial.opens > 1;
-        const flashId = volumesByOffset.length ? 0x174068 : 0x164068;
+        const flashId = chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068;
         return reply(words(changed ? 0x164069 : flashId, 9, 1, 0x8000, 0, 0, 0, 0));
       }
       case 0xe9:
         if (scenario === 'lost') return rx.close();
         if (scenario === 'unplug') window.trial.unplug(); // A late reply must never restore the selection.
-        return scenario === 'blank' ? reply() : reply(words(0xc000));
+        return scenario === 'blank' || scenario === 'flash-blank' ? reply() : reply(words(0xc000));
+      case 0xe8:
+        if (!flash) throw Error('Unexpected FLASH_MD5');
+        window.trial.hashes.push(flashRange(frame));
+        // MD5 accepts an abort signal while waiting for the single digest reply.
+        if (scenario === 'flash-pause-uart' && window.trial.hashes.length === 1) return;
+        return reply(Uint8Array.from(flash.digest));
       case 0xe3: {
         const data = readFlash(frame);
         const address = window.trial.reads.at(-1)?.[0];
@@ -352,7 +396,8 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
         // Pause before the first byte and again after one complete 4 KiB block.
         const filesystemPause = scenario.endsWith('-pause') && window.trial.opens === 2 &&
           (address === 0x320000 || address === 0x321000);
-        if (baudPause || filesystemPause || (scenario === 'nvs-pause' && address === 0x312000) ||
+        const flashPause = scenario === 'flash-pause-uart' && window.trial.opens === 2 && address === 0xdc00;
+        if (flashPause || baudPause || filesystemPause || (scenario === 'nvs-pause' && address === 0x312000) ||
           (scenario === 'lfs-v21' && window.trial.opens === 3 && address === 0x320000) ||
           (scenario === 'lfs-cancel-refresh' && window.trial.opens === 3 && address === 0x328000)) {
           window.trial.resume = () => reply(data);
@@ -399,7 +444,7 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
   });
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
-    commands: [], reads: [], requests: 0, baudRates: [], opens: 0, closes: 0,
+    commands: [], reads: [], hashes: [], requests: 0, baudRates: [], opens: 0, closes: 0,
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
   };
 }
@@ -422,7 +467,14 @@ async function connect(page: Page, scenario: Scenario, baudRate?: number) {
       fixtures + 'fatfs/empty.bin', fixtures + 'littlefs/demo.bin', v21,
     ] : undefined;
   const volumes = paths?.map(path => readFileSync(new URL(path, import.meta.url), 'base64'));
-  await page.addInitScript(installSerial, { scenario, volumes });
+  let flash: FlashFixture | undefined;
+  if (scenario.startsWith('flash-')) {
+    const blank = scenario === 'flash-blank';
+    const image = flashImage(blank);
+    const range = blank ? image.subarray(0x1f0db) : image.subarray(0xd000, 0xe000);
+    flash = { image: image.toString('base64'), digest: [...createHash('md5').update(range).digest()] };
+  }
+  await page.addInitScript(installSerial, { scenario, volumes, flash });
   await page.goto('/');
   if (baudRate !== undefined) {
     await expect(page.getByTestId('baud-select')).toContainText('921600');
@@ -461,7 +513,7 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(summary).toContainText(/0x164068/i);
     await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
     await expect(page.locator('.app-drawer__list-item').filter({ hasText: 'Flash Tools' }))
-      .toHaveClass(/v-list-item--disabled/);
+      .not.toHaveClass(/v-list-item--disabled/);
     await page.getByText('Partitions', { exact: true }).click();
     await expect(page.getByRole('row', { name: /Partition Table/ })).toContainText('0xC000');
     await expect(page.getByRole('row', { name: /trial_factory/ })).toContainText('0x10000');
@@ -687,6 +739,178 @@ function ranges(parts: [number, number][]) {
     else result.push([offset, length]);
   }
   return result;
+}
+
+async function openFlashTools(page: Page, scenario: Scenario) {
+  const forbidden = await connect(page, scenario);
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+  await page.getByText('Flash Tools', { exact: true }).click();
+  const backup = page.getByTestId('tool-backup-card');
+  const integrity = page.getByTestId('tool-integrity-card');
+  const compute = integrity.getByTestId('tool-integrity-run');
+  const files: Download[] = [];
+  page.on('download', file => files.push(file));
+  await expect(backup).toBeVisible();
+  return { backup, integrity, compute, forbidden, files };
+}
+
+async function selectFlashPartition(page: Page, card: Locator, name = 'settings') {
+  await card.locator('.v-select').click();
+  await page.getByRole('option', { name }).click();
+}
+
+async function checkBinary(file: Download, name: string, bytes: Buffer) {
+  expect(file.suggestedFilename()).toBe(name);
+  expect(readFileSync(await file.path()).equals(bytes), name).toBe(true);
+}
+
+test('Flash Tools downloads selected, all and used ranges and hashes a partition in one UART session per action', async ({ page }) => {
+  const { backup, integrity, compute, files, forbidden } = await openFlashTools(page, 'flash-uart');
+  const image = flashImage();
+  const settings = image.subarray(0xd000, 0xe000);
+  let prior = await page.evaluate(() => window.trial.reads.length);
+  async function checkGuardedReads(expected: [number, number][]) {
+    const reads = await page.evaluate(() => window.trial.reads);
+    expect(reads[prior]).toEqual([0xc000, 3072]); // Verify the layout before each table-based action.
+    expect(ranges(reads.slice(prior + 1))).toEqual(expected);
+    prior = reads.length;
+  }
+  await selectFlashPartition(page, backup);
+  await expect(backup.getByPlaceholder('0x0', { exact: true })).toHaveValue('0xD000');
+  await expect(backup.getByPlaceholder('0x100000')).toHaveValue('0x1000');
+  for (const name of ['Erase Selected Partition', 'Erase Flash Region', 'Erase Entire Flash', 'Flash Firmware']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  }
+  await expect(page.getByTestId('register-read-btn')).toBeDisabled();
+  await expect(page.getByTestId('register-write-btn')).toBeDisabled();
+  await selectBaud(page, 460800);
+  await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+  await expect.poll(() => files.length).toBe(1);
+  await checkBinary(files[0], 'settings_0xD000.bin', settings);
+  await checkGuardedReads([[0xd000, 0x1000]]);
+
+  await backup.getByRole('button', { name: 'Download All Partitions' }).click();
+  await expect.poll(() => files.length).toBe(5);
+  await checkGuardedReads([[0, 0xe000], [0x11000, 0x1000]]);
+  const all = new Map(files.slice(1).map(file => [file.suggestedFilename(), file]));
+  for (const [name, bytes] of [
+    ['Bootloader_0x0.bin', image.subarray(0, 0xc000)],
+    ['Partition_Table_0xC000.bin', image.subarray(0xc000, 0xd000)],
+    ['settings_0xD000.bin', settings],
+    ['calibration_0x11000.bin', image.subarray(0x11000, 0x12000)],
+  ] as const) {
+    expect(all.has(name), name).toBe(true);
+    await checkBinary(all.get(name)!, name, bytes);
+  }
+  await backup.getByRole('button', { name: 'Download Flash Backup' }).click();
+  await expect.poll(() => files.length).toBe(6);
+  await checkBinary(files[5], 'used_flash_0x0.bin', image.subarray(0, 0x12000));
+  await checkGuardedReads([[0, 0x12000]]);
+
+  await selectBaud(page, 1500000);
+  await selectFlashPartition(page, integrity);
+  await compute.click();
+  await expect(integrity.locator('code')).toHaveText(createHash('md5').update(settings).digest('hex'));
+  await checkGuardedReads([]); // Only the on-board checksum command touches the target.
+  const { requests, opens, closes, commands, hashes, baudRates } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 5, 5]);
+  expect(baudRates).toEqual([921600, 460800, 460800, 460800, 1500000]);
+  expect(commands.filter(op => op === 6)).toHaveLength(5);
+  expect(hashes).toEqual([[0xd000, 4096]]);
+  expect(forbidden).toEqual([]);
+});
+
+test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up the entire chip without a table', async ({ page }) => {
+  const { backup, integrity, compute, files, forbidden } = await openFlashTools(page, 'flash-blank');
+  const image = flashImage(true);
+  const tail = image.subarray(0x1f0db);
+  const region = backup.getByRole('button', { name: 'Download Flash Region' });
+  for (const [card, button] of [[backup, region], [integrity, compute]]) {
+    await expect(card.locator('.v-select')).toHaveCount(0);
+    await card.getByPlaceholder('0x0', { exact: true }).fill('0x1F0DB');
+    const length = card.getByPlaceholder('0x100000');
+    for (const invalid of ['0', '10x', String(tail.length + 1)]) {
+      await length.fill(invalid);
+      await button.click();
+      await expect(card).toContainText('Enter a valid offset and a positive length within flash.');
+    }
+    await length.fill(String(tail.length));
+  }
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+  await region.click();
+  await expect.poll(() => files.length).toBe(1);
+  await checkBinary(files[0], 'manual_flash_region_0x1F0DB_0xF25.bin', tail);
+  await compute.click();
+  await expect(integrity.locator('code')).toHaveText(createHash('md5').update(tail).digest('hex'));
+  await integrity.getByPlaceholder('0x100000').fill('16');
+  await expect(integrity.locator('code')).toHaveCount(0);
+  const prior = await page.evaluate(() => window.trial.reads);
+  expect(ranges(prior)).toEqual([[0x1f0db, tail.length]]);
+  await backup.getByTestId('tool-backup-full').click();
+  await expect.poll(() => files.length).toBe(2);
+  await checkBinary(files[1], 'flash_0x0_0x20000.bin', image);
+  const { requests, opens, closes, reads, hashes } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 4, 4]);
+  expect(hashes).toEqual([[0x1f0db, tail.length]]);
+  const passes = reads.slice(prior.length);
+  const second = passes.findIndex(([at], i) => i > 0 && at === 0);
+  expect(second).toBeGreaterThan(0);
+  expect(ranges(passes.slice(0, second))).toEqual([[0, image.length]]);
+  expect(ranges(passes.slice(second))).toEqual([[0, image.length]]);
+  expect(forbidden).toEqual([]);
+});
+
+test('Flash Tools stops a batch without partial files, cancels MD5 and reuses the same port', async ({ page }) => {
+  const { backup, integrity, compute, files } = await openFlashTools(page, 'flash-pause-uart');
+  await backup.getByRole('button', { name: 'Download All Partitions' }).click();
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  const dialog = page.getByRole('dialog');
+  const stop = dialog.getByRole('button', { name: 'Stop' });
+  await expect(dialog).toContainText('Flash download in progress');
+  await expect(dialog.locator('.progress-dialog__label')).toContainText('921,600 bps');
+  await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow', /[1-9]/);
+  await expect(page.getByTestId('baud-select').locator('.v-field')).toHaveClass(/v-field--disabled/);
+  await expect(compute).toBeDisabled();
+  await stop.click();
+  await expect(stop).toBeDisabled();
+  await resumeRead(page);
+  await expect(backup).toContainText('Download cancelled.');
+  expect(await page.evaluate(() => window.trial.reads.at(-1))).toEqual([0xdc00, 1024]);
+
+  await selectFlashPartition(page, integrity);
+  await compute.click();
+  await page.waitForFunction(() => window.trial.hashes.length === 1);
+  await expect(dialog).toContainText('Flash Integrity');
+  await expect(backup.getByTestId('tool-backup-full')).toBeDisabled();
+  await stop.click();
+  await expect(integrity).toContainText('MD5 calculation cancelled.');
+  await compute.click();
+  const digest = createHash('md5').update(flashImage().subarray(0xd000, 0xe000)).digest('hex');
+  await expect(integrity.locator('code')).toHaveText(digest);
+  const { requests, opens, closes, hashes } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 4, 4]);
+  expect(hashes).toEqual([[0xd000, 4096], [0xd000, 4096]]);
+  expect(files).toHaveLength(0);
+});
+
+for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'flash-mismatch'] as const) {
+  test('Flash Tools discards the session and saves nothing on ' + scenario, async ({ page }) => {
+    const { backup, integrity, compute, files } = await openFlashTools(page, scenario);
+    if (scenario === 'changed-table') {
+      await selectFlashPartition(page, integrity, 'otadata');
+      await compute.click();
+    } else {
+      await backup.getByTestId('tool-backup-full').click();
+    }
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    const { opens, closes, reads, hashes } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual([2, 2]);
+    expect(hashes).toEqual([]);
+    if (scenario === 'changed-table') expect(reads).toEqual([[0xc000, 3072], [0xc000, 3072]]);
+    else if (scenario === 'flash-mismatch') expect(reads.filter(([at]) => at === 0)).toHaveLength(2);
+    else expect(reads).toEqual([[0xc000, 3072]]);
+    expect(files).toHaveLength(0);
+  });
 }
 
 // The initial session reads the table, the two signature prefixes and any FAT mapping metadata.

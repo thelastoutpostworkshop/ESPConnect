@@ -1,8 +1,8 @@
 <template>
   <v-alert type="warning" variant="tonal" border="start" class="mb-4 advanced-warning" density="comfortable">
-    {{ t('flashFirmware.warning') }}
+    {{ inspectionOnly ? t('flashFirmware.backup.inspectionHint') : t('flashFirmware.warning') }}
   </v-alert>
-  <v-card class="tools-card mb-6" variant="tonal" prepend-icon="mdi-archive-arrow-down">
+  <v-card class="tools-card mb-6" variant="tonal" prepend-icon="mdi-archive-arrow-down" data-testid="tool-backup-card">
     <template v-slot:title>
       <span class="font-weight-black">{{ t('flashFirmware.backup.title') }}</span>
     </template>
@@ -33,7 +33,7 @@
             <v-icon start>mdi-download-multiple</v-icon>
             {{ t('flashFirmware.backup.downloadSelectedPartition') }}
           </v-btn>
-          <v-btn color="error" variant="tonal" :disabled="busy || maintenanceBusy || selectedPartition === null"
+          <v-btn color="error" variant="tonal" :disabled="writeAndRegisterDisabled || selectedPartition === null"
             @click="emit('erase-flash', { mode: 'partition', partition: selectedPartition })">
             <v-icon start>mdi-delete-empty</v-icon>
             {{ t('flashFirmware.backup.eraseSelectedPartition') }}
@@ -49,6 +49,11 @@
             {{ t('flashFirmware.backup.downloadFlashBackup') }}
           </v-btn>
         </div>
+        <p v-if="inspectionOnly" class="flash-tools__hint text-medium-emphasis">
+          {{ t('flashFirmware.backup.scopeHint', {
+            used: t('flashFirmware.backup.downloadFlashBackup'), full: t('flashFirmware.backup.downloadEntireFlash'),
+          }) }}
+        </p>
       </div>
       <v-divider v-if="partitionOptions.length" class="my-4" />
       <v-row density="comfortable">
@@ -67,12 +72,17 @@
           <v-icon start>mdi-download-box</v-icon>
           {{ t('flashFirmware.backup.downloadRegion') }}
         </v-btn>
-        <v-btn color="error" variant="tonal" :disabled="busy || maintenanceBusy"
+        <v-btn v-if="inspectionOnly" color="primary" variant="tonal" :disabled="busy || maintenanceBusy"
+          data-testid="tool-backup-full" @click="emit('download-entire-flash')">
+          <v-icon start>mdi-download</v-icon>
+          {{ t('flashFirmware.backup.downloadEntireFlash') }}
+        </v-btn>
+        <v-btn color="error" variant="tonal" :disabled="writeAndRegisterDisabled"
           @click="emit('erase-flash', { mode: 'region', offset: flashReadOffset, length: flashReadLength })">
           <v-icon start>mdi-select-remove</v-icon>
           {{ t('flashFirmware.backup.eraseRegion') }}
         </v-btn>
-        <v-btn color="error" variant="outlined" :disabled="busy || maintenanceBusy"
+        <v-btn color="error" variant="outlined" :disabled="writeAndRegisterDisabled"
           @click="emit('erase-flash', { mode: 'full' })">
           <v-icon start>mdi-delete-sweep</v-icon>
           {{ t('flashFirmware.backup.eraseEntireFlash') }}
@@ -92,17 +102,17 @@
       <v-row class="mb-2" density="comfortable">
         <v-col cols="12" md="8">
           <v-file-input :label="t('flashFirmware.firmware.binaryLabel')" prepend-icon="mdi-file-upload" accept=".bin"
-            density="comfortable" :disabled="busy || maintenanceBusy"
+            density="comfortable" :disabled="writeAndRegisterDisabled"
             @update:model-value="value => emit('firmware-input', value)" />
         </v-col>
         <v-col cols="12" md="4">
         <v-text-field :model-value="flashOffset" :label="t('flashFirmware.firmware.flashOffset')" placeholder="0x0" density="comfortable"
-            :disabled="busy || maintenanceBusy" @update:model-value="value => emit('update:flashOffset', value)"
+            :disabled="writeAndRegisterDisabled" @update:model-value="value => emit('update:flashOffset', value)"
             data-testid="flash-offset-input" />
         </v-col>
         <v-col cols="12" md="4">
           <v-select :model-value="selectedPreset" :items="offsetPresets" :label="t('flashFirmware.firmware.recommendedOffsets')" item-title="label"
-            item-value="value" clearable density="comfortable" :disabled="busy || maintenanceBusy"
+            item-value="value" clearable density="comfortable" :disabled="writeAndRegisterDisabled"
             data-testid="flash-preset-select"
             @update:model-value="value => handlePresetChange(value)">
             <template #item="{ props, item }">
@@ -125,13 +135,13 @@
       </v-row>
 
       <v-checkbox :model-value="eraseFlash" :label="t('flashFirmware.firmware.eraseBeforeFlash')" density="comfortable" hide-details
-        :disabled="busy || maintenanceBusy" @update:model-value="value => emit('update:eraseFlash', value === true)" />
+        :disabled="writeAndRegisterDisabled" @update:model-value="value => emit('update:eraseFlash', value === true)" />
 
-      <p class="flash-tools__hint text-medium-emphasis">
+      <p v-if="!inspectionOnly" class="flash-tools__hint text-medium-emphasis">
         {{ t('flashFirmware.firmware.hint') }}
       </p>
 
-      <v-btn color="primary" size="large" block class="mt-2" :disabled="!canFlash || busy || maintenanceBusy"
+      <v-btn color="primary" size="large" block class="mt-2" :disabled="!canFlash || writeAndRegisterDisabled"
         @click="emit('flash')">
         <v-icon start>mdi-lightning-bolt</v-icon>
         {{ t('flashFirmware.firmware.flashButton') }}
@@ -149,7 +159,7 @@
       <v-autocomplete v-if="registerOptions.length" class="register-quick-select" :items="registerOptions"
         item-title="label" item-value="address" density="comfortable" variant="outlined" hide-details
         :label="t('flashFirmware.registerAccess.quickSelectLabel')" :model-value="selectedRegisterAddress" :return-object="false" clearable
-        @update:model-value="handleRegisterSelect">
+        :disabled="inspectionOnly" @update:model-value="handleRegisterSelect">
         <template #item="{ props, item }">
           <v-list-item v-bind="props">
             <v-list-item-title>{{ resolveSelectItemLabel(item) }}</v-list-item-title>
@@ -179,22 +189,22 @@
       <v-row density="comfortable">
         <v-col cols="12" md="6">
           <v-text-field :model-value="registerAddress" :label="t('flashFirmware.registerAccess.registerAddress')" placeholder="0x60000000"
-            density="comfortable" :disabled="busy || maintenanceBusy" data-testid="register-address-input"
+            density="comfortable" :disabled="writeAndRegisterDisabled" data-testid="register-address-input"
             @update:model-value="value => emit('update:registerAddress', value)" />
         </v-col>
         <v-col cols="12" md="6">
           <v-text-field :model-value="registerValue" :label="t('flashFirmware.registerAccess.valueLabel')" placeholder="0x0" density="comfortable"
-            :disabled="busy || maintenanceBusy" data-testid="register-value-input"
+            :disabled="writeAndRegisterDisabled" data-testid="register-value-input"
             @update:model-value="value => emit('update:registerValue', value)" />
         </v-col>
       </v-row>
       <div class="tools-card__actions">
-        <v-btn color="primary" variant="tonal" :disabled="busy || maintenanceBusy" @click="emit('read-register')"
+        <v-btn color="primary" variant="tonal" :disabled="writeAndRegisterDisabled" @click="emit('read-register')"
           data-testid="register-read-btn">
           <v-icon start>mdi-eye</v-icon>
           {{ t('flashFirmware.registerAccess.readButton') }}
         </v-btn>
-        <v-btn color="primary" variant="text" :disabled="busy || maintenanceBusy" @click="emit('write-register')"
+        <v-btn color="primary" variant="text" :disabled="writeAndRegisterDisabled" @click="emit('write-register')"
           data-testid="register-write-btn">
           <v-icon start>mdi-pencil</v-icon>
           {{ t('flashFirmware.registerAccess.writeButton') }}
@@ -289,18 +299,19 @@
   <v-dialog :model-value="downloadProgress.visible" persistent max-width="500" class="progress-dialog">
     <v-card class="progress-dialog__card">
       <v-card-title class="progress-dialog__title">
-        <v-icon start color="primary">mdi-download</v-icon>
-        {{ t('flashFirmware.progress.downloadTitle') }}
+        <v-icon start color="primary">{{ computingMd5 ? 'mdi-fingerprint' : 'mdi-download' }}</v-icon>
+        {{ computingMd5 ? t('flashFirmware.integrity.title') : t('flashFirmware.progress.downloadTitle') }}
       </v-card-title>
       <v-card-text class="progress-dialog__body">
         <div class="progress-dialog__label">
-          {{ downloadProgress.label || t('flashFirmware.progress.preparingDownload') }}
+          {{ downloadProgress.label || (computingMd5 ? t('flashFirmware.integrity.computeButton') : t('flashFirmware.progress.preparingDownload')) }}
         </div>
-        <v-progress-linear :model-value="downloadProgress.value" height="24" color="primary" rounded striped />
+        <v-progress-linear :model-value="downloadProgress.value" height="24" color="primary" rounded striped
+          :indeterminate="computingMd5 || downloadProgress.indeterminate === true" />
       </v-card-text>
       <v-card-actions class="progress-dialog__actions">
         <v-spacer />
-        <v-btn color="secondary" variant="tonal" @click="emit('cancel-download')">
+        <v-btn color="secondary" variant="tonal" :disabled="downloadStopping" @click="emit('cancel-download')">
           <v-icon start>mdi-stop</v-icon>
           {{ t('flashFirmware.progress.stop') }}
         </v-btn>
@@ -336,6 +347,9 @@ const props = withDefaults(
     flashProgress: number;
     flashProgressDialog?: ProgressDialogState;
     maintenanceBusy?: boolean;
+    inspectionOnly?: boolean;
+    computingMd5?: boolean;
+    downloadStopping?: boolean;
     registerAddress?: string;
     registerValue?: string;
     registerOptions?: RegisterOption[];
@@ -361,6 +375,9 @@ const props = withDefaults(
     selectedPreset: null,
     offsetPresets: () => [],
     maintenanceBusy: false,
+    inspectionOnly: false,
+    computingMd5: false,
+    downloadStopping: false,
     registerAddress: '',
     registerValue: '',
     registerOptions: () => [],
@@ -406,6 +423,7 @@ const emit = defineEmits<{
   (e: 'download-partition'): void;
   (e: 'download-all-partitions'): void;
   (e: 'download-used-flash'): void;
+  (e: 'download-entire-flash'): void;
   (e: 'cancel-flash'): void;
   (e: 'erase-flash', payload: EraseFlashPayload): void;
   (e: 'cancel-download'): void;
@@ -414,6 +432,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const writeAndRegisterDisabled = computed(() => props.inspectionOnly || props.busy || props.maintenanceBusy);
 
 function handlePresetChange(value: string | number | null) {
   emit('update:selectedPreset', value);

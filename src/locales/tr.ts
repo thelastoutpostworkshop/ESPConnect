@@ -312,6 +312,19 @@ const tr = {
   flashFirmware: {
     warning:
       'Bellenim araçları ileri düzey kullanıcılar içindir. Flaşı yazmak veya silmek verileri kalıcı olarak silebilir veya mikro denetleyiciyi önyüklenemez hale getirebilir. Devam etmeden önce ayarları iki kez kontrol edin.',
+    inspection: {
+      invalidRange: 'Flaş belleğin sınırları içinde geçerli bir ofset ve pozitif bir uzunluk girin.',
+      unsupported: 'Bu işlem için flaş kapasitesi bilinmeli ve aralık ilk 16 MiB içinde olmalıdır.',
+      progress: '{target} {baud} bps hızında okunuyor - {total} baytın {read} baytı okundu',
+      pass: 'Tam yedekleme, geçiş {number}/2',
+      calculating: '{size} bayt için MD5 hesaplanıyor...',
+      stopping: 'Durduruluyor...',
+      cancelled: 'İndirme iptal edildi.',
+      md5Cancelled: 'MD5 hesaplaması iptal edildi.',
+      complete: '{count} dosya ({size} bayt) için indirme isteği gönderildi.',
+      failed: 'Flaş incelemesi başarısız oldu. Yeniden bağlanıp tekrar deneyin.',
+      saveFailed: 'İndirme başlatılamadı. Tarayıcı ayarlarınızı kontrol edip tekrar deneyin.',
+    },
     backup: {
       title: 'Flaş Yedekleme & Silme',
       partitionLabel: 'Bölüm',
@@ -319,6 +332,9 @@ const tr = {
       eraseSelectedPartition: 'Seçili Bölümü Sil',
       downloadAllPartitions: 'Tüm Bölümleri İndir',
       downloadFlashBackup: 'Flaş Yedeğini İndir',
+      downloadEntireFlash: 'Tüm Flaşı İndir',
+      inspectionHint: 'Flaş araçları salt okunur modda. Her indirme veya MD5 denetimi kartı yeniden başlatır.',
+      scopeHint: '“{used}” kullanılan aralığı kapsar. “{full}” kullanılmayan alanı da kapsar ve kaydetmeden önce iki okumanın sonuçlarını karşılaştırır.',
       startOffset: 'Başlangıç ofseti',
       lengthBytes: 'Uzunluk (bayt)',
       downloadRegion: 'Flaş Bölgesini İndir',

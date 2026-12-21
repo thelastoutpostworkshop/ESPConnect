@@ -1,7 +1,8 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
 import {
-  inspect, inspectDevice, isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
+  backupFlash, flashMd5, inspect, inspectDevice, readFlashRanges,
+  isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
   type DeviceInspection, type Log, type Scan, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
 import { nvsDetails } from './espstubNvs';
@@ -46,56 +47,91 @@ function createReader(
   device: DeviceInspection,
   log: Log,
   selectedRate: () => (typeof uartBaudRates)[number],
-): InspectionReader | null {
+): InspectionReader {
   const { table, mac, jedec } = device;
-  if (table.status !== 'ok') return null;
+  const layout = table.status === 'ok'
+    ? { tableOffset: table.tableOffset, expectedTable: table.bytes.slice() }
+    : null;
+  const entries = table.status === 'ok' ? table.entries : [];
 
-  // Hold the permission and identity only. Each operation opens and releases the port itself.
+  // Raw reads remain useful on a blank device. Only layout-based requests need a table.
   const controller = new AbortController();
   const { signal } = controller;
-  const identity = {
-    expectedMac: mac,
-    expectedJedec: jedec,
-    tableOffset: table.tableOffset,
-    expectedTable: table.bytes.slice(),
-  };
-  const nvsOffsets = new Set(table.entries
-    .filter(entry => isReadableNvsPartition(entry, table.tableOffset))
+  const identity = { expectedMac: mac, expectedJedec: jedec };
+  const nvsOffsets = new Set(entries
+    .filter(entry => layout && isReadableNvsPartition(entry, layout.tableOffset))
     .map(entry => entry.offset));
   // Use the same Connect snapshot for the menus and the read guard. A label or
   // subtype alone cannot establish the format, and FAT32 is not readable here.
   const formats = new Map<number, FilesystemRequest['expectedFormat']>();
-  for (const entry of table.entries) {
-    if (!isReadableFilesystemPartition(entry, table.tableOffset)) continue;
+  for (const entry of entries) {
+    if (!layout || !isReadableFilesystemPartition(entry, layout.tableOffset)) continue;
     const format = entry.detectedFilesystem;
     if (format === 'spiffs' || format === 'littlefs' ||
         (format === 'fatfs' && (entry.fatBits === 12 || entry.fatBits === 16))) {
       formats.set(entry.offset, format);
     }
   }
-  let pending: Promise<Scan> | null = null;
+  let pending: Promise<unknown> | null = null;
 
-  async function read(
-    options: Pick<ScanOptions, 'firmware' | 'nvs' | 'filesystems' | 'onFilesystemProgress'>,
-    cancel?: AbortSignal,
-  ) {
-    // Cancelling a transfer leaves the authorized port usable for another request.
+  // The device reader owns the port across all tools, including teardown on unplug.
+  async function session<T>(
+    fromTable: boolean,
+    cancel: AbortSignal | undefined,
+    run: (options: Pick<ScanOptions, 'expectedMac' | 'expectedJedec' | 'tableOffset' | 'expectedTable' |
+      'signal' | 'uartSyncBaudRate'>) => Promise<T>,
+  ): Promise<T> {
     const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
     active.throwIfAborted();
     if (pending) throw new Error('An inspection is already in progress');
+    if (fromTable && !layout) throw new Error('Partition table unavailable');
     const uartSyncBaudRate = selectedRate();
     if (device.transport === 'uart') log('info', `Opening UART at ${uartSyncBaudRate} bps.`);
-    pending = inspect(port, log, { ...identity, ...options, signal: active, uartSyncBaudRate });
+    const operation = run({ ...identity, ...(fromTable && layout), signal: active, uartSyncBaudRate });
+    pending = operation;
     try {
-      const scan = await pending;
+      const result = await operation;
       active.throwIfAborted();
-      return scan;
+      return result;
     } finally {
       pending = null;
     }
   }
 
+  function read(
+    options: Pick<ScanOptions, 'firmware' | 'nvs' | 'filesystems' | 'onFilesystemProgress'>,
+    cancel?: AbortSignal,
+  ) {
+    return session(true, cancel, settings => inspect(port, log, { ...settings, ...options }));
+  }
+
   return {
+    async readFlash(request) {
+      const { onProgress, signal: cancel } = request;
+      log('info', request.mode === 'entire' ? 'Reading the entire flash twice for verification.' : 'Reading flash regions.');
+      const files = await session(request.mode === 'regions' && request.fromTable, cancel, async settings => {
+        const options = { ...settings, onProgress };
+        if (request.mode === 'entire') {
+          const { bytes } = await backupFlash(port, options);
+          if (bytes.length !== device.metadata.flashBytes) throw new Error('Incorrect flash backup size');
+          return [bytes];
+        }
+        const reads = await readFlashRanges(port, request.ranges, options);
+        if (reads.length !== request.ranges.length || reads.some(({ offset, bytes }, i) =>
+          offset !== request.ranges[i].offset || bytes.length !== request.ranges[i].length)) {
+          throw new Error('Incomplete flash download');
+        }
+        return reads.map(({ bytes }) => bytes);
+      });
+      log('info', `Flash read complete. ${files.length} region(s). Port released.`);
+      return files;
+    },
+    async flashMd5({ offset, length }, fromTable, cancel) {
+      log('info', `Computing flash MD5 on the device for ${length} bytes.`);
+      const digest = await session(fromTable, cancel, settings => flashMd5(port, offset, length, settings));
+      log('info', 'Flash MD5 complete. Port released.');
+      return digest;
+    },
     async readApplications() {
       log('info', 'Reading application headers and OTA selection.');
       const scan = await read({ firmware: true });

@@ -18,7 +18,7 @@ npm run dev
 
 ### ESP32-S3 read-only trial
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `0465c4b` or a compatible revision with `filesystems.snapshot`, `uartSyncBaudRate` and `uartBaudRates`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `f1b86a6` or a compatible revision with `readFlashRanges`, `backupFlash` and `flashMd5` supporting direct UART synchronization and partition table checks. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -50,7 +50,16 @@ Each filesystem tab offers only matching volumes detected at connection time. A 
 
 Opening folders, previewing different files, downloading and switching tabs use the snapshot without further resets. Choose **Read** again to see changes made by the firmware. Starting a refresh or selecting another partition clears that tab’s snapshot. A cancelled or failed read leaves no partial results. Disconnecting clears all snapshots. Use synthetic files in screenshots and tests.
 
-The trial disables programming, monitoring and other unsupported actions. Its browser tests use the real adapter with simulated serial traffic. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
+Open **Flash Tools** for read-only downloads and checksums. Each action uses a single session and restarts the application. Keep downloaded binaries private. They may contain credentials.
+
+- **Download Selected Partition** reads one entry. **Download All Partitions** requests a separate file for each listed entry, including the bootloader and partition table, after all reads succeed. Allow multiple downloads in the browser if prompted.
+- **Download Flash Backup** covers the span from the first reserved or partition byte through the end of the last partition, including gaps.
+- **Download Flash Region** and **Compute MD5** accept decimal or hexadecimal offsets and positive lengths. The inspector computes MD5 on the board. The range must fit in the detected flash and the first 16 MiB.
+- **Download Entire Flash** includes unused space. It compares two full reads in one session before offering a single binary. Progress counts bytes across both passes. Full backups support chips up to 16 MiB.
+
+Without a valid partition table, the trial still supports raw regions, full backups and MD5 by offset. **Stop** cancels a pending read or checksum. No partial files are offered. A change in device identity, a changed table for a partition-based request or a failed transfer discards the session.
+
+The trial disables programming, erasing, register access, monitoring and other unsupported actions. Its browser tests use the real adapter with simulated serial traffic. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
 
 ## Typecheck
 - Run typecheck: `npm run typecheck`
