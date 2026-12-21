@@ -53,6 +53,18 @@ const vi = {
     chipId: 'ID chip: {chipId}',
   },
   serialMonitor: {
+    trial: {
+      baudRate: 'Baud của trình giám sát',
+      uart: 'Trình giám sát đang dùng tốc độ {baud} bps. Chọn tốc độ trước khi bắt đầu. Công cụ Flash giữ nguyên tốc độ baud riêng.',
+      usb: 'Trình giám sát sử dụng USB Serial/JTAG. Cài đặt tốc độ baud UART không áp dụng ở đây.',
+      info: '“Bắt đầu” đặt lại bo mạch và hiển thị dữ liệu đầu ra của firmware. “Dừng” giải phóng cổng và để firmware tiếp tục chạy. Bo mạch sẽ được xác minh lại ở thao tác tiếp theo.',
+      busy: 'Cổng đang bận. Đóng các trình giám sát serial khác rồi nhấn lại “Bắt đầu”.',
+      ended: 'Luồng dữ liệu serial đã kết thúc. Nhấn lại “Bắt đầu” hoặc kết nối lại bo mạch.',
+      failed: 'Không thể khởi động trình giám sát. Hãy kiểm tra kết nối và thử lại.',
+      commandFailed: 'Lệnh serial thất bại. Hãy kiểm tra kết nối và thử lại.',
+      noisy: 'Kiểm tra tốc độ baud của trình giám sát. Dữ liệu nhận được có thể là dữ liệu nhị phân.',
+      closeFailed: 'Không thể giải phóng cổng serial. Hãy kết nối lại bo mạch trước khi tiếp tục.',
+    },
     title: 'Serial Monitor',
     status: {
       live: 'Trực tiếp',
@@ -91,6 +103,8 @@ const vi = {
     },
   },
   dialogs: {
+    inspectionTimeout: 'Bo mạch không phản hồi kịp thời. Hãy kiểm tra kết nối và kết nối lại bo mạch.',
+    portBusy: 'Cổng serial đang bận. Đóng các ứng dụng hoặc thẻ khác đang dùng cổng này rồi kết nối lại bo mạch.',
     usbReading: 'Đang đọc {target} qua USB Serial/JTAG...',
     usbReadProgress: 'Đang đọc {target} qua USB Serial/JTAG - {read} trên {total} byte',
     connecting: 'Đang kết nối',

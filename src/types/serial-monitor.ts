@@ -1,6 +1,8 @@
 export type SerialMonitorError = string | null;
 
 export type SerialMonitorTabProps = {
+  /** Undefined for the legacy connection, null for native USB. */
+  trialBaud?: number | null;
   monitorText?: string;
   monitorActive?: boolean;
   monitorError?: SerialMonitorError;

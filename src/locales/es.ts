@@ -54,6 +54,18 @@ const es = {
     chipId: 'Chip ID: {chipId}',
   },
   serialMonitor: {
+    trial: {
+      baudRate: 'Baudios del monitor',
+      uart: 'El monitor usa {baud} bps. Selecciona la velocidad antes de iniciar. Las Herramientas de flash conservan su propia velocidad.',
+      usb: 'El monitor usa USB Serial/JTAG. La velocidad en baudios de UART no se aplica.',
+      info: '«Iniciar» reinicia la placa y muestra la salida del firmware. «Detener» libera el puerto y deja el firmware en ejecución. La siguiente operación volverá a verificar la placa.',
+      busy: 'El puerto está ocupado. Cierra los demás monitores serie y vuelve a pulsar «Iniciar».',
+      ended: 'El flujo de datos serie ha terminado. Vuelve a pulsar «Iniciar» o reconecta la placa.',
+      failed: 'No se pudo iniciar el monitor. Comprueba la conexión e inténtalo de nuevo.',
+      commandFailed: 'Falló el comando serie. Comprueba la conexión e inténtalo de nuevo.',
+      noisy: 'Comprueba la velocidad en baudios del monitor. Los datos recibidos podrían ser binarios.',
+      closeFailed: 'No se pudo liberar el puerto serie. Vuelve a conectar la placa antes de continuar.',
+    },
     title: 'Monitor serie',
     status: {
       live: 'En vivo',
@@ -92,6 +104,8 @@ const es = {
     },
   },
   dialogs: {
+    inspectionTimeout: 'La placa no respondió a tiempo. Comprueba la conexión y vuelve a conectar la placa.',
+    portBusy: 'El puerto serie está ocupado. Cierra las demás aplicaciones o pestañas que lo usan y vuelve a conectar la placa.',
     usbReading: 'Leyendo {target} por USB Serial/JTAG...',
     usbReadProgress: 'Leyendo {target} por USB Serial/JTAG - {read} de {total} bytes',
     connecting: 'Conectando',

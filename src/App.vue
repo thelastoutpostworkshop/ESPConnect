@@ -26,7 +26,7 @@
         </v-list-item>
       </v-list>
     </v-navigation-drawer>
-    <v-app-bar app :elevation="8">
+    <v-app-bar app :elevation="8" :height="espstubTrial && viewportWidth < 1100 ? 108 : 64">
       <div class="status-actions">
         <v-btn color="primary" variant="outlined" density="comfortable"
           :disabled="!serialSupported || connected || busy" @click="connect" data-testid="connect-btn">
@@ -38,7 +38,8 @@
           <v-icon start>mdi-close-circle</v-icon>
           {{ t('actions.disconnect') }}
         </v-btn>
-        <v-select v-model="selectedBaud" :items="baudrateOptions" :label="trialNativeUsb ? t('forms.uartBaudRate') : t('forms.baudRate')" density="compact"
+        <v-select v-model="toolbarBaud" :items="selectingMonitorBaud ? monitorBaudOptions : baudrateOptions"
+          :label="selectingMonitorBaud ? t('serialMonitor.trial.baudRate') : trialNativeUsb ? t('forms.uartBaudRate') : t('forms.baudRate')" density="compact"
           variant="outlined" hide-details class="status-select" data-testid="baud-select"
           :disabled="trialNativeUsb || inspectionBusy || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
         <v-menu offset-y>
@@ -248,7 +249,9 @@
                 :subtitle="t('disconnected.flash')" />
             </v-window-item>
             <v-window-item value="console">
-              <SerialMonitorTab :monitor-text="monitorText" :monitor-active="monitorActive"
+              <SerialMonitorTab :key="espstubTrial && connected ? 'connected' : 'console'"
+                :trial-baud="espstubTrial ? (trialNativeUsb ? null : monitorBaud) : undefined"
+                :monitor-text="monitorText" :monitor-active="monitorActive"
                 :monitor-error="monitorError" :monitor-starting="monitorStarting" :can-start="canStartMonitor"
                 :can-command="canIssueMonitorCommands" @start-monitor="startMonitor" @stop-monitor="stopMonitor()"
                 @clear-monitor="clearMonitorOutput" @send-monitor-text="sendMonitorText"
@@ -722,7 +725,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useTheme } from 'vuetify';
+import { useDisplay, useTheme } from 'vuetify';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
 import FlashFirmwareTab from './components/FlashFirmwareTab.vue';
 import AppsTab from './components/AppsTab.vue';
@@ -793,6 +796,7 @@ import type { FilePreviewInfo } from './types/filesystem';
 import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsEntryType, LittlefsUploadPayload } from './types/littlefs';
 import type { FormattedPartitionRow, PartitionSegment, PartitionTableEntry, UnusedFlashSummary } from './types/partitions';
 import type { SerialMonitorError } from './types/serial-monitor';
+import type { MonitorCommands } from './services/serialMonitor';
 import type { SessionLogTabRef } from './types/session-log';
 import type {
   AlertType,
@@ -4134,6 +4138,7 @@ let pendingS3: AbortController | null = null;
 const inspectionReader = shallowRef<InspectionReader | null>(null);
 const recordedOta = shallowRef<RecordedOta | null>(null);
 const { t } = useI18n();
+const { width: viewportWidth } = useDisplay();
 const serialPortPicker = reactive({
   visible: false,
   requestId: '',
@@ -4427,6 +4432,10 @@ const monitorActive = ref<boolean>(false);
 const monitorError = ref<SerialMonitorError>(null);
 const monitorStarting = ref<boolean>(false);
 const monitorAbortController = ref<AbortController | null>(null);
+const monitorCommands = shallowRef<MonitorCommands | null>(null);
+const monitorCommandBusy = ref(false);
+const monitorBaud = ref<number>(MONITOR_BAUD);
+const monitorBaudOptions = [9600, 19200, 38400, 57600, ...SUPPORTED_BAUDRATES];
 const serialMonitorClosedPrompt = ref(false);
 const maintenanceReturnInProgress = ref(false);
 const maintenanceNavigationLocked = computed(
@@ -4472,6 +4481,16 @@ const appMetadataDisplayError = computed(() => {
   return appMetadataError.value;
 });
 const activeTab = ref('info');
+const selectingMonitorBaud = computed(() =>
+  espstubTrial && connected.value && activeTab.value === 'console' && !trialNativeUsb.value
+);
+const toolbarBaud = computed<number>({
+  get: () => selectingMonitorBaud.value ? monitorBaud.value : selectedBaud.value,
+  set(value) {
+    if (selectingMonitorBaud.value) monitorBaud.value = value;
+    else selectedBaud.value = value as BaudRate;
+  },
+});
 const sessionLogRef = ref<SessionLogTabRef | null>(null);
 const navigationItems = computed(() => [
   { title: t('navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
@@ -4517,7 +4536,7 @@ const navigationItems = computed(() => [
     icon: 'mdi-chip',
     disabled: !connected.value || maintenanceNavigationLocked.value || inspectionBusy.value,
   },
-  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: espstubTrial },
+  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: espstubTrial && !connected.value },
   { title: t('navigation.log'), value: 'log', icon: 'mdi-clipboard-text-outline', disabled: false },
   {
     title: t('navigation.about'),
@@ -5871,10 +5890,13 @@ function appendLog(message: string, detailOrPrefix: unknown = '[ESPConnect-ui]',
 
 const logText = computed(() => logBuffer.value);
 
-const canStartMonitor = computed(
-  () => connected.value && !busy.value && !flashInProgress.value && Boolean(transport.value)
+const canStartMonitor = computed(() =>
+  connected.value && !busy.value && !flashInProgress.value &&
+  (espstubTrial ? Boolean(inspectionReader.value) && !inspectionBusy.value : Boolean(transport.value))
 );
-const canIssueMonitorCommands = computed(() => connected.value && Boolean(transport.value));
+const canIssueMonitorCommands = computed(() => connected.value && (espstubTrial
+  ? monitorActive.value && Boolean(monitorCommands.value) && !monitorCommandBusy.value
+  : Boolean(transport.value)));
 
 const terminal = {
   clean() {
@@ -5977,19 +5999,17 @@ function appendMonitorChunk(bytes: Uint8Array) {
   }
   const text = monitorDecoder.decode(bytes, { stream: true });
   if (!text) return;
-  const printable = text.replace(/[^\x20-\x7e\r\n\t]/g, '');
-  if (text.length > 0) {
+  const printable = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]/g, '');
+  if (!trialNativeUsb.value) {
     const readableRatio = printable.length / text.length;
     if (readableRatio < 0.2) {
       monitorNoiseChunks += 1;
       if (!monitorNoiseWarned && monitorNoiseChunks >= 3 && !monitorError.value) {
-        const activeBaud =
-          transport.value?.baudrate ||
-          selectedBaud.value ||
-          DEFAULT_ROM_BAUD;
-        monitorError.value =
-          `Monitor data looks binary. Check that the device UART baud matches the selected ` +
-          `rate (currently ${activeBaud.toLocaleString()} bps). Try switching to 115200 bps and reconnecting.`;
+        const activeBaud = transport.value?.baudrate || selectedBaud.value || DEFAULT_ROM_BAUD;
+        monitorError.value = espstubTrial
+          ? t('serialMonitor.trial.noisy')
+          : `Monitor data looks binary. Check that the device UART baud matches the selected ` +
+            `rate (currently ${activeBaud.toLocaleString()} bps). Try switching to 115200 bps and reconnecting.`;
         monitorNoiseWarned = true;
       }
     } else {
@@ -5997,7 +6017,8 @@ function appendMonitorChunk(bytes: Uint8Array) {
       if (
         monitorNoiseWarned &&
         monitorError.value &&
-        monitorError.value.startsWith('Monitor data looks binary.')
+        (espstubTrial ? monitorError.value === t('serialMonitor.trial.noisy') :
+          monitorError.value.startsWith('Monitor data looks binary.'))
       ) {
         monitorError.value = null;
       }
@@ -6016,6 +6037,7 @@ function clearMonitorOutput() {
   cancelMonitorFlush();
   monitorText.value = '';
   monitorPendingText = '';
+  monitorDecoder = null;
   monitorError.value = null;
   monitorNoiseChunks = 0;
   monitorNoiseWarned = false;
@@ -6072,10 +6094,86 @@ async function monitorLoop(signal: AbortSignal) {
   flushPendingMonitorText();
 }
 
+function prepareMonitorOutput() {
+  monitorError.value = null;
+  cancelMonitorFlush();
+  flushPendingMonitorText();
+  monitorPendingText = '';
+  monitorDecoder = new TextDecoder();
+  monitorNoiseChunks = 0;
+  monitorNoiseWarned = false;
+}
+
+function beginTrialMonitor() {
+  const reader = inspectionReader.value;
+  if (!reader) return;
+  const controller = new AbortController();
+  monitorAbortController.value = controller;
+  monitorStarting.value = true;
+  maintenanceBusy.value = true;
+  prepareMonitorOutput();
+  const link = connectionLabel(trialNativeUsb.value ? null : monitorBaud.value);
+  monitorTask = reader.monitor({
+    baudRate: monitorBaud.value,
+    signal: controller.signal,
+    onReady(commands) {
+      if (inspectionReader.value !== reader || controller.signal.aborted) return;
+      monitorCommands.value = commands;
+      monitorActive.value = true;
+      monitorStarting.value = false;
+      appendLog(`Serial monitor started at ${link}.`, '[ESPConnect-Debug]');
+    },
+    onData(bytes) {
+      if (inspectionReader.value === reader && !controller.signal.aborted) appendMonitorChunk(bytes);
+    },
+  }).catch(() => 'failed' as const).then(async exit => {
+    cancelMonitorFlush();
+    monitorPendingText += monitorDecoder?.decode() ?? '';
+    monitorDecoder = null;
+    flushPendingMonitorText();
+    monitorCommands.value = null;
+    monitorCommandBusy.value = false;
+    monitorStarting.value = false;
+    monitorActive.value = false;
+    monitorAbortController.value = null;
+    monitorTask = null;
+    maintenanceBusy.value = false;
+    if (inspectionReader.value !== reader) return;
+    if (exit === 'stopped') {
+      appendLog('Serial monitor stopped. Port released.', '[ESPConnect-Debug]');
+      return;
+    }
+    const message = t(`serialMonitor.trial.${exit}`);
+    monitorError.value = message;
+    appendLog(`Serial monitor session ended (${exit}).`, '[ESPConnect-Warn]');
+    if (exit === 'closeFailed') {
+      await disconnect();
+      showToast(message, { color: 'error' });
+    }
+  });
+}
+
+async function runMonitorCommand(action: (commands: MonitorCommands) => Promise<void>) {
+  const commands = monitorCommands.value;
+  if (!commands || !canIssueMonitorCommands.value) return;
+  monitorCommandBusy.value = true;
+  try {
+    await action(commands);
+  } catch {
+    if (monitorCommands.value === commands) {
+      monitorError.value = t('serialMonitor.trial.commandFailed');
+      appendLog('Serial monitor command failed.', '[ESPConnect-Warn]');
+    }
+  } finally {
+    if (monitorCommands.value === commands) monitorCommandBusy.value = false;
+  }
+}
+
 async function sendMonitorText(text: string) {
   if (!text || !monitorActive.value || !canIssueMonitorCommands.value) {
     return;
   }
+  if (espstubTrial) return runMonitorCommand(commands => commands.write(monitorTextEncoder.encode(text)));
   const transportInstance = transport.value;
   if (!transportInstance) {
     return;
@@ -6092,6 +6190,7 @@ async function startMonitor() {
   if (!canStartMonitor.value || monitorActive.value || monitorStarting.value) {
     return;
   }
+  if (espstubTrial) return beginTrialMonitor();
   if (!transport.value) {
     appendLog('Monitor unavailable: transport not ready.', '[ESPConnect-Warn]');
     return;
@@ -6121,13 +6220,7 @@ async function startMonitorFlow() {
     await enterUserFirmware();
     monitorAutoResetPerformed = true;
   }
-  monitorError.value = null;
-  cancelMonitorFlush();
-  flushPendingMonitorText();
-  monitorPendingText = '';
-  monitorDecoder = new TextDecoder();
-  monitorNoiseChunks = 0;
-  monitorNoiseWarned = false;
+  prepareMonitorOutput();
   const controller = new AbortController();
   monitorAbortController.value = controller;
   monitorActive.value = true;
@@ -6156,6 +6249,13 @@ async function stopMonitor(options: StopMonitorOptions = {}) {
 
   const controller = monitorAbortController.value;
   const task = monitorTask;
+  if (espstubTrial) {
+    controller?.abort();
+    monitorCommands.value = null;
+    monitorActive.value = false;
+    await task;
+    return;
+  }
 
   if (!monitorActive.value && !controller && !task) {
     return;
@@ -6246,6 +6346,7 @@ async function stopMonitor(options: StopMonitorOptions = {}) {
 
 // Pulse RTS/DTR to reset the target board.
 async function enterUserFirmware() {
+  if (espstubTrial) return runMonitorCommand(commands => commands.reset());
   const currentLoader = loader.value;
   if (!currentLoader) {
     appendLog('Cannot reset: loader not available.', '[ESPConnect-Warn]');
@@ -6276,6 +6377,7 @@ async function disconnectTransport() {
       // Ignore a second USB disconnect while the in-flight read releases its streams.
       currentPort.value = null;
       await reader.close();
+      await monitorTask;
     }
     if (monitorActive.value) {
       await stopMonitor({ returnToMaintenance: false });
@@ -6754,11 +6856,11 @@ async function connect() {
       appendLog('Device inspection interrupted.', '[ESPConnect-Warn]');
     } else if (errorName === 'AbortError' || errorName === 'NotFoundError') {
       appendLog('Port selection was cancelled.');
-    } else if (errorName === 'NetworkError') {
+    } else if (errorName === 'NetworkError' || (espstubTrial && errorName === 'InvalidStateError')) {
       const busyMessage = 'Selected port is busy or in use. Close other apps or tabs using it and try again.';
       appendLog(busyMessage, '[warn]');
-      lastErrorMessage.value = busyMessage;
-      busyDialogMessage.value = busyMessage;
+      lastErrorMessage.value = espstubTrial ? t('dialogs.portBusy') : busyMessage;
+      busyDialogMessage.value = lastErrorMessage.value;
       showBusyDialog.value = true;
       showBootDialog.value = false;
       showGeneralErrorDialog.value = false;
@@ -6772,7 +6874,7 @@ async function connect() {
     } else {
       const message = formatErrorMessage(error);
       appendLog(`General code error: ${message}`, '[error]');
-      lastErrorMessage.value = message;
+      lastErrorMessage.value = espstubTrial && errorName === 'TimeoutError' ? t('dialogs.inspectionTimeout') : message;
       busyDialogMessage.value = '';
       connectDialog.visible = false;
       connectDialog.message = '';

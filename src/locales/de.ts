@@ -53,6 +53,18 @@ const de = {
     chipId: 'Chip ID: {chipId}',
   },
   serialMonitor: {
+    trial: {
+      baudRate: 'Monitor-Baudrate',
+      uart: 'Der Monitor verwendet {baud} bps. Wähle die Baudrate vor dem Start. Die Flash-Tools behalten ihre eigene Baudrate.',
+      usb: 'Der Monitor verwendet USB Serial/JTAG. Die eingestellte UART-Baudrate gilt hier nicht.',
+      info: '„Start“ setzt das Board zurück und zeigt die Firmware-Ausgabe an. „Stopp“ gibt den Port frei und lässt die Firmware weiterlaufen. Beim nächsten Zugriff wird das Board erneut geprüft.',
+      busy: 'Der Port ist belegt. Schließe andere serielle Monitore und klicke erneut auf „Start“.',
+      ended: 'Der serielle Datenstrom wurde beendet. Klicke erneut auf „Start“ oder verbinde das Board neu.',
+      failed: 'Der Monitor konnte nicht gestartet werden. Prüfe die Verbindung und versuche es erneut.',
+      commandFailed: 'Der serielle Befehl ist fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.',
+      noisy: 'Prüfe die Baudrate des Monitors. Möglicherweise empfängst du Binärdaten.',
+      closeFailed: 'Der serielle Port konnte nicht freigegeben werden. Verbinde das Board erneut, bevor du fortfährst.',
+    },
     title: 'Serieller Monitor',
     status: {
       live: 'Live',
@@ -91,6 +103,8 @@ const de = {
     },
   },
   dialogs: {
+    inspectionTimeout: 'Das Board hat nicht rechtzeitig geantwortet. Prüfe die Verbindung und verbinde das Board erneut.',
+    portBusy: 'Der serielle Port ist belegt. Schließe andere Apps oder Tabs, die ihn verwenden, und verbinde das Board erneut.',
     usbReading: '{target} wird über USB Serial/JTAG gelesen...',
     usbReadProgress: '{target} wird über USB Serial/JTAG gelesen - {read} von {total} Bytes',
     connecting: 'Verbinde',

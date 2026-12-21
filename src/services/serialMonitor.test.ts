@@ -1,0 +1,213 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { monitorSerialPort, type MonitorCommands } from './serialMonitor';
+
+const assertReset = { dataTerminalReady: false, requestToSend: true };
+const releaseReset = { dataTerminalReady: false, requestToSend: false };
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function monitorFixture() {
+  let input!: ReadableStreamDefaultController<Uint8Array>;
+  const cancel = vi.fn();
+  const write = vi.fn<(bytes: Uint8Array) => Promise<void>>().mockResolvedValue(undefined);
+  const readable = new ReadableStream<Uint8Array>({
+    start(controller) { input = controller; },
+    cancel,
+  });
+  const writable = new WritableStream<Uint8Array>({ write: bytes => write(bytes) });
+  const port = Object.assign(new EventTarget(), {
+    readable, writable,
+    getInfo: () => ({}),
+    getSignals: vi.fn<SerialPort['getSignals']>(),
+    setSignals: vi.fn<SerialPort['setSignals']>().mockResolvedValue(undefined),
+    open: vi.fn<SerialPort['open']>().mockResolvedValue(undefined),
+    close: vi.fn(async () => {
+      if (readable.locked || writable.locked) throw new Error('Serial streams still locked');
+    }),
+  }) satisfies SerialPort;
+  const controller = new AbortController();
+  const onData = vi.fn<(bytes: Uint8Array) => void>();
+  const onReady = vi.fn<(commands: MonitorCommands) => void>();
+  const start = () => monitorSerialPort(port, { baudRate: 115200, signal: controller.signal, onReady, onData });
+  async function listen() {
+    const done = start();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onReady).toHaveBeenCalledOnce();
+    return { commands: onReady.mock.calls[0][0], done };
+  }
+  return { port, input, cancel, write, onData, onReady, start, listen, stop: () => controller.abort() };
+}
+
+describe('serial monitor', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('preserves split ANSI sequences and binary data in both directions without framing', async () => {
+    const m = monitorFixture();
+    const { commands, done } = await m.listen();
+    expect(m.port.open).toHaveBeenCalledWith(expect.objectContaining({ baudRate: 115200 }));
+    const bytes = Uint8Array.of(0x1b, 0x5b, 0x33, 0x31, 0x6d, 0, 0xff, 0xc0, 0xdb, 3, 13, 10);
+    m.input.enqueue(bytes.slice(0, 2));
+    m.input.enqueue(bytes.slice(2));
+    await commands.write(bytes.slice());
+    m.input.close();
+    expect(await done).toBe('ended');
+    expect(m.onData.mock.calls.flatMap(([chunk]) => [...chunk])).toEqual([...bytes]);
+    expect(m.write.mock.calls).toEqual([[bytes]]);
+    expect(m.port.close).toHaveBeenCalledOnce();
+    await expect(commands.write(bytes)).rejects.toThrow();
+  });
+
+  it.each(['InvalidStateError', 'NetworkError'])('leaves the existing owner alone on %s', async name => {
+    const m = monitorFixture();
+    m.port.open.mockRejectedValueOnce(new DOMException('In use', name));
+    expect(await m.start()).toBe('busy');
+    expect(m.port.setSignals).not.toHaveBeenCalled();
+    expect(m.cancel).not.toHaveBeenCalled();
+    expect(m.port.close).not.toHaveBeenCalled();
+    expect(m.port.readable.locked || m.port.writable.locked).toBe(false);
+  });
+
+  it('skips opening when already stopped', async () => {
+    const m = monitorFixture();
+    m.stop();
+    expect(await m.start()).toBe('stopped');
+    expect(m.port.open).not.toHaveBeenCalled();
+    expect(m.port.close).not.toHaveBeenCalled();
+  });
+
+  it('closes a late successful open without resetting or starting a stopped session', async () => {
+    const m = monitorFixture();
+    const opening = deferred();
+    m.port.open.mockReturnValueOnce(opening.promise);
+    const done = m.start();
+    m.stop();
+    expect(m.port.close).not.toHaveBeenCalled();
+    opening.resolve();
+    expect(await done).toBe('stopped');
+    expect(m.port.setSignals).not.toHaveBeenCalled();
+    expect(m.onReady).not.toHaveBeenCalled();
+    expect(m.port.close).toHaveBeenCalledOnce();
+  });
+
+  it('finishes the reset pulse even when stopped during startup', async () => {
+    const m = monitorFixture();
+    const done = m.start();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(m.port.setSignals.mock.calls).toEqual([[assertReset]]);
+    m.stop();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await done).toBe('stopped');
+    expect(m.port.setSignals.mock.calls).toEqual([[assertReset], [releaseReset]]);
+    expect(m.onReady).not.toHaveBeenCalled();
+    expect(m.cancel).toHaveBeenCalledOnce();
+    expect(m.port.close).toHaveBeenCalledOnce();
+  });
+
+  it('cancels and unlocks the reader if the writer cannot be acquired', async () => {
+    const m = monitorFixture();
+    vi.spyOn(m.port.writable, 'getWriter').mockImplementationOnce(() => { throw new TypeError('Unavailable'); });
+    expect(await m.start()).toBe('failed');
+    expect(m.cancel).toHaveBeenCalledOnce();
+    expect(m.port.close).toHaveBeenCalledOnce();
+    expect(m.port.setSignals).not.toHaveBeenCalled();
+  });
+
+  it('releases both lines and the streams when the initial reset fails', async () => {
+    const m = monitorFixture();
+    m.port.setSignals.mockRejectedValueOnce(new Error('Reset failed'));
+    expect(await m.start()).toBe('failed');
+    expect(m.port.setSignals.mock.calls).toEqual([[assertReset], [releaseReset]]);
+    expect(m.onReady).not.toHaveBeenCalled();
+    expect(m.cancel).toHaveBeenCalledOnce();
+    expect(m.port.close).toHaveBeenCalledOnce();
+  });
+
+  it('allows a reset retry after a rejected command and releases both lines before closing', async () => {
+    const m = monitorFixture();
+    const { commands, done } = await m.listen();
+    m.port.setSignals.mockClear().mockRejectedValueOnce(new Error('Reset failed'));
+    await expect(commands.reset()).rejects.toThrow('Reset failed');
+    const retry = commands.reset();
+    m.stop();
+    await vi.advanceTimersByTimeAsync(100);
+    await retry;
+    expect(await done).toBe('stopped');
+    expect(m.port.setSignals.mock.calls).toEqual([[assertReset], [releaseReset], [assertReset], [releaseReset]]);
+    expect(m.port.setSignals.mock.invocationCallOrder.at(-1)).toBeLessThan(m.port.close.mock.invocationCallOrder[0]);
+    expect(m.port.close).toHaveBeenCalledOnce();
+  });
+
+  it('drains a pending write on Stop, rejecting concurrent and stale commands', async () => {
+    const m = monitorFixture();
+    const { commands, done } = await m.listen();
+    const sending = deferred();
+    m.write.mockReturnValueOnce(sending.promise);
+    const pending = commands.write(Uint8Array.of(1));
+    await expect(commands.write(Uint8Array.of(2))).rejects.toThrow();
+    await expect(commands.reset()).rejects.toThrow();
+    m.input.enqueue(Uint8Array.of(4));
+    m.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.onData).not.toHaveBeenCalled();
+    expect(m.cancel).toHaveBeenCalledOnce();
+    expect(m.port.close).not.toHaveBeenCalled();
+    sending.resolve();
+    await pending;
+    expect(await done).toBe('stopped');
+    await expect(commands.write(Uint8Array.of(3))).rejects.toThrow();
+    await expect(commands.reset()).rejects.toThrow();
+    expect(m.write.mock.calls).toEqual([[Uint8Array.of(1)]]);
+    expect(m.port.close).toHaveBeenCalledOnce();
+  });
+
+  it('propagates a failed write and releases the streams after unplug without retrying', async () => {
+    const m = monitorFixture();
+    const { commands, done } = await m.listen();
+    const disconnected = new DOMException('Disconnected', 'NetworkError');
+    m.write.mockRejectedValueOnce(disconnected);
+    await expect(commands.write(Uint8Array.of(1))).rejects.toBe(disconnected);
+    m.input.error(disconnected);
+    expect(await done).toBe('ended');
+    expect(m.port.open).toHaveBeenCalledOnce();
+    expect(m.port.close).toHaveBeenCalledOnce();
+    await expect(commands.write(Uint8Array.of(3))).rejects.toThrow();
+    expect(m.write).toHaveBeenCalledOnce();
+  });
+
+  it.each(['write', 'close'])('bounds shutdown when a driver leaves %s pending', async operation => {
+    const m = monitorFixture();
+    const stalled = deferred();
+    const { commands, done } = await m.listen();
+    let pending: Promise<void> | undefined;
+    if (operation === 'write') {
+      m.write.mockReturnValueOnce(stalled.promise);
+      pending = commands.write(Uint8Array.of(1));
+    } else {
+      m.port.close.mockReturnValueOnce(stalled.promise);
+    }
+    m.stop();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(await done).toBe('closeFailed');
+    expect(m.port.readable.locked || m.port.writable.locked).toBe(false);
+    expect(m.port.close).toHaveBeenCalledOnce();
+    await expect(commands.reset()).rejects.toThrow();
+    stalled.resolve();
+    await pending;
+  });
+
+  it('reports a close failure after Stop with both streams unlocked', async () => {
+    const m = monitorFixture();
+    m.port.close.mockRejectedValueOnce(new Error('Close failed'));
+    const { done } = await m.listen();
+    m.stop();
+    expect(await done).toBe('closeFailed');
+    expect(m.port.close).toHaveBeenCalledOnce();
+    expect(m.port.readable.locked).toBe(false);
+    expect(m.port.writable.locked).toBe(false);
+  });
+});

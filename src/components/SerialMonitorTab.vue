@@ -95,8 +95,10 @@
           />
         </div>
       </v-card-title>
-      <v-card-subtitle class="monitor-card__subtitle text-medium-emphasis">
-        {{ t('serialMonitor.subtitle') }}
+      <v-card-subtitle class="monitor-card__subtitle text-medium-emphasis" :class="{ 'text-wrap': trialBaud !== undefined }">
+        {{ trialBaud === undefined ? t('serialMonitor.subtitle')
+          : trialBaud === null ? t('serialMonitor.trial.usb')
+          : t('serialMonitor.trial.uart', { baud: trialBaud.toLocaleString(locale) }) }}
       </v-card-subtitle>
       <v-alert
         type="info"
@@ -104,7 +106,7 @@
         class="monitor-card__info"
         icon="mdi-information-outline"
       >
-        {{ t('serialMonitor.info') }}
+        {{ t(trialBaud === undefined ? 'serialMonitor.info' : 'serialMonitor.trial.info') }}
       </v-alert>
       <v-divider />
       <v-card-text ref="terminalEl" class="monitor-terminal">
@@ -177,7 +179,7 @@ const props = withDefaults(defineProps<SerialMonitorTabProps>(), {
 });
 
   const emit = defineEmits<SerialMonitorTabEmits>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
 const terminalEl = ref<unknown>(null);
 const filterText = ref('');

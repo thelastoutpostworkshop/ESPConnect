@@ -8,6 +8,8 @@ import {
 import {
   readRegister, writeRegister, s3Registers, RegisterTestRefusedError, RegisterRestoreError,
 } from '../../ESPStub/client/src/diagnostics';
+import { Timeout } from '../../ESPStub/client/src/serial';
+import { monitorSerialPort } from '../src/services/serialMonitor';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
@@ -79,29 +81,36 @@ function createReader(
   let pending: Promise<unknown> | null = null;
   let retired = false;
 
-  // The device reader owns the port across all tools, including teardown on unplug.
-  async function session<T>(
+  // One owner covers the entire operation, including reset, cancellation and port cleanup.
+  async function exclusive<T>(run: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
+    if (retired) throw new Error('Flash snapshot has expired');
+    if (pending) throw new Error('Another device operation is already in progress');
+    const operation = Promise.resolve().then(run);
+    pending = operation;
+    try {
+      return await operation;
+    } finally {
+      pending = null;
+    }
+  }
+
+  function session<T>(
     fromTable: boolean,
     cancel: AbortSignal | undefined,
     run: (options: Pick<ScanOptions, 'expectedMac' | 'expectedJedec' | 'tableOffset' | 'expectedTable' |
       'signal' | 'uartSyncBaudRate'>) => Promise<T>,
   ): Promise<T> {
-    const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
-    active.throwIfAborted();
-    if (retired) throw new Error('Flash snapshot has expired');
-    if (pending) throw new Error('Another device operation is already in progress');
-    if (fromTable && !layout) throw new Error('Partition table unavailable');
-    const uartSyncBaudRate = selectedRate();
-    log('info', device.transport === 'uart' ? `Opening UART at ${uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
-    const operation = run({ ...identity, ...(fromTable && layout), signal: active, uartSyncBaudRate });
-    pending = operation;
-    try {
-      const result = await operation;
+    return exclusive(async () => {
+      const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
+      active.throwIfAborted();
+      if (fromTable && !layout) throw new Error('Partition table unavailable');
+      const uartSyncBaudRate = selectedRate();
+      log('info', device.transport === 'uart' ? `Opening UART at ${uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
+      const result = await run({ ...identity, ...(fromTable && layout), signal: active, uartSyncBaudRate });
       active.throwIfAborted();
       return result;
-    } finally {
-      pending = null;
-    }
+    });
   }
 
   function read(
@@ -150,6 +159,17 @@ function createReader(
     };
 
   return {
+    monitor(request) {
+      return exclusive(async () => {
+        const exit = await monitorSerialPort(port, {
+          ...request,
+          baudRate: device.transport === 'usb' ? 115200 : request.baudRate,
+          signal: AbortSignal.any([signal, request.signal]),
+        });
+        if (exit === 'closeFailed') retired = true;
+        return exit;
+      });
+    },
     programmer,
     // These sessions use the ROM directly. No flash layout or RAM upload is needed.
     diagnostics: {
@@ -254,7 +274,7 @@ function createReader(
     },
     async close() {
       controller.abort();
-      // Wait for the active sector, verification and port cleanup before allowing reconnect.
+      // Wait for any active operation and port cleanup before allowing reconnect.
       await pending?.catch(() => {});
     },
   };
@@ -274,6 +294,9 @@ export const inspectS3: InspectS3 = async (port, signal, log, selectedBaud) => {
   };
   const snapshot = await inspectDevice(port, onLog, {
     signal, detectFilesystems: true, uartSyncBaudRate: selectedRate(),
+  }).catch(error => {
+    if (error instanceof Timeout) throw new DOMException('Device inspection timed out', 'TimeoutError');
+    throw error;
   });
   signal.throwIfAborted();
   const { metadata, mac, security, jedec, table } = snapshot;

@@ -53,6 +53,18 @@ const cs = {
     chipId: 'Chip ID: {chipId}',
   },
   serialMonitor: {
+    trial: {
+      baudRate: 'Rychlost monitoru',
+      uart: 'Monitor používá rychlost {baud} bps. Rychlost zvolte před spuštěním. Nástroje Flash si zachovají vlastní rychlost.',
+      usb: 'Monitor používá USB Serial/JTAG. Nastavení rychlosti UART se zde neuplatní.',
+      info: 'Tlačítko „Spustit“ resetuje desku a zobrazí výstup firmwaru. Tlačítko „Zastavit“ uvolní port a nechá firmware běžet. Při příští operaci se deska znovu ověří.',
+      busy: 'Port je obsazený. Zavřete ostatní sériové monitory a znovu klikněte na „Spustit“.',
+      ended: 'Sériový datový tok skončil. Znovu klikněte na „Spustit“ nebo desku znovu připojte.',
+      failed: 'Monitor nelze spustit. Zkontrolujte připojení a zkuste to znovu.',
+      commandFailed: 'Sériový příkaz se nezdařil. Zkontrolujte připojení a zkuste to znovu.',
+      noisy: 'Zkontrolujte rychlost monitoru. Přijímaná data mohou být binární.',
+      closeFailed: 'Sériový port se nepodařilo uvolnit. Než budete pokračovat, znovu připojte desku.',
+    },
     title: 'Sériový monitor',
     status: {
       live: 'Aktivní',
@@ -91,6 +103,8 @@ const cs = {
     },
   },
   dialogs: {
+    inspectionTimeout: 'Deska neodpověděla včas. Zkontrolujte připojení a desku znovu připojte.',
+    portBusy: 'Sériový port je obsazený. Zavřete ostatní aplikace nebo karty prohlížeče, které ho používají, a desku znovu připojte.',
     usbReading: 'Čtení {target} přes USB Serial/JTAG...',
     usbReadProgress: 'Čtení {target} přes USB Serial/JTAG - {read} z {total} bajtů',
     connecting: 'Připojování',

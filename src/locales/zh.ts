@@ -41,6 +41,18 @@ const zh = {
     serialMonitorClosed: '串口监视器已关闭 - 单击“连接”重新进入维护模式。',
   },
   serialMonitor: {
+    trial: {
+      baudRate: '监视器波特率',
+      uart: '监视器速率为 {baud} bps。请在启动前选择速率。闪存工具会保留自己的波特率设置。',
+      usb: '监视器使用 USB Serial/JTAG。UART 波特率设置在此不生效。',
+      info: '“开始”会重置开发板并显示固件输出。“停止”会释放串口，固件仍将继续运行。下次操作设备时会重新验证开发板。',
+      busy: '串口正忙。请关闭其他串口监视器，然后再次点击“开始”。',
+      ended: '串口数据流已结束。请再次点击“开始”或重新连接开发板。',
+      failed: '无法启动监视器。请检查连接后重试。',
+      commandFailed: '串口命令执行失败。请检查连接后重试。',
+      noisy: '请检查监视器的波特率。收到的数据可能是二进制数据。',
+      closeFailed: '无法释放串口。请重新连接开发板后再继续。',
+    },
     title: '串口监视器',
     status: {
       live: '正在运行',
@@ -91,6 +103,8 @@ const zh = {
     chipId: 'Chip ID: {chipId}',
   },
   dialogs: {
+    inspectionTimeout: '开发板未及时响应。请检查连接并重新连接开发板。',
+    portBusy: '串口正忙。请关闭占用此串口的其他应用或标签页，然后重新连接开发板。',
     usbReading: '正在通过 USB Serial/JTAG 读取 {target}...',
     usbReadProgress: '正在通过 USB Serial/JTAG 读取 {target} - 已读取 {read} 字节，共 {total} 字节',
     connecting: '连接中',

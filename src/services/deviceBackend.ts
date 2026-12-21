@@ -1,3 +1,4 @@
+import type { MonitorExit, MonitorRequest } from './serialMonitor';
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
 import type { FatfsDetails, SpiffsDetails } from '../types/filesystem';
 import type { PartitionTableEntry } from '../types/partitions';
@@ -69,6 +70,7 @@ export interface RegisterDiagnostics {
 // A reader keeps the chosen port and verified identity between short sessions.
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
+  monitor(request: MonitorRequest): Promise<MonitorExit>;
   readonly programmer: FlashProgrammer | null;
   readonly diagnostics: RegisterDiagnostics;
   readFlash(request: FlashDownloadRequest): Promise<Uint8Array[]>;

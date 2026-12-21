@@ -53,6 +53,18 @@ const tr = {
     chipId: 'Chip ID: {chipId}',
   },
   serialMonitor: {
+    trial: {
+      baudRate: 'Monitör baud hızı',
+      uart: 'Monitör {baud} bps hızında çalışır. Başlatmadan önce bir hız seçin. Flaş Araçları kendi baud hızını korur.',
+      usb: 'Monitör USB Serial/JTAG kullanır. UART baud hızı ayarı burada geçerli değildir.',
+      info: '“Başlat” kartı sıfırlar ve bellenim çıktısını gösterir. “Durdur” bağlantı noktasını serbest bırakır ve bellenim çalışmaya devam eder. Bir sonraki işlemde kart yeniden doğrulanır.',
+      busy: 'Bağlantı noktası meşgul. Diğer seri monitörleri kapatıp “Başlat” düğmesine tekrar basın.',
+      ended: 'Seri veri akışı sona erdi. “Başlat” düğmesine tekrar basın veya kartı yeniden bağlayın.',
+      failed: 'Monitör başlatılamadı. Bağlantıyı kontrol edip tekrar deneyin.',
+      commandFailed: 'Seri komut başarısız oldu. Bağlantıyı kontrol edip tekrar deneyin.',
+      noisy: 'Monitörün baud hızını kontrol edin. Gelen veriler ikili biçimde olabilir.',
+      closeFailed: 'Seri bağlantı noktası serbest bırakılamadı. Devam etmeden önce kartı yeniden bağlayın.',
+    },
     title: 'Seri Monitör',
     status: {
       live: 'Canlı',
@@ -91,6 +103,8 @@ const tr = {
     },
   },
   dialogs: {
+    inspectionTimeout: 'Kart zamanında yanıt vermedi. Bağlantıyı kontrol edip kartı yeniden bağlayın.',
+    portBusy: 'Seri bağlantı noktası meşgul. Bu bağlantı noktasını kullanan diğer uygulamaları veya sekmeleri kapatıp kartı yeniden bağlayın.',
     usbReading: '{target} USB Serial/JTAG üzerinden okunuyor...',
     usbReadProgress: '{target} USB Serial/JTAG üzerinden okunuyor - {total} baytın {read} baytı okundu',
     connecting: 'Bağlanıyor',

@@ -53,6 +53,18 @@ const fr = {
     chipId: 'Chip ID: {chipId}',
   },
   serialMonitor: {
+    trial: {
+      baudRate: 'Débit du moniteur',
+      uart: 'Le moniteur utilise un débit de {baud} bauds. Choisissez le débit avant de le lancer. Les Outils Flash conservent leur propre débit.',
+      usb: 'Le moniteur utilise USB Serial/JTAG. Le réglage du débit UART ne s’applique pas.',
+      info: '« Lancer » réinitialise la carte et affiche les messages du firmware. « Arrêter » libère le port et laisse le firmware en cours d’exécution. La prochaine opération vérifiera à nouveau la carte.',
+      busy: 'Le port est occupé. Fermez les autres moniteurs série et cliquez à nouveau sur « Lancer ».',
+      ended: 'Le flux série s’est interrompu. Cliquez à nouveau sur « Lancer » ou reconnectez la carte.',
+      failed: 'Impossible de lancer le moniteur. Vérifiez la connexion et réessayez.',
+      commandFailed: 'Échec de la commande série. Vérifiez la connexion et réessayez.',
+      noisy: 'Vérifiez le débit du moniteur. Les données reçues sont peut-être binaires.',
+      closeFailed: 'Impossible de libérer le port série. Reconnectez la carte avant de continuer.',
+    },
     title: 'Moniteur série',
     status: {
       live: 'En ligne',
@@ -91,6 +103,8 @@ const fr = {
     },
   },
   dialogs: {
+    inspectionTimeout: 'La carte n’a pas répondu à temps. Vérifiez la connexion et reconnectez la carte.',
+    portBusy: 'Le port série est occupé. Fermez les autres applications ou onglets qui l’utilisent et reconnectez la carte.',
     usbReading: 'Lecture de {target} via USB Serial/JTAG...',
     usbReadProgress: 'Lecture de {target} via USB Serial/JTAG - {read} sur {total} octets',
     connecting: 'Connexion en cours',

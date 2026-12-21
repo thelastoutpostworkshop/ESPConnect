@@ -6,6 +6,8 @@ type Scenario =
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
   | 'skipped-prefix' | 'pause-apps'
+  | 'monitor-usb' | 'monitor-uart' | 'monitor-busy' | 'monitor-swap' | 'monitor-timeout-uart' | 'monitor-connect-busy'
+  | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
   | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch'
   | 'flash-program-uart' | 'flash-erase' | 'flash-protected' | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
@@ -24,6 +26,10 @@ declare global {
       hashes: [number, number][];
       mutations: [number, number][];
       registers: number[][];
+      monitorTx: number[];
+      monitorResets: number;
+      emitText: (text: string) => void;
+      endStream: () => void;
       requests: number;
       baudRates: number[];
       opens: number;
@@ -72,6 +78,9 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   };
   let rx: ReadableStreamDefaultController<Uint8Array>;
   let started = false;
+  let downloadMode = false;
+  let resetAsserted = false;
+  let monitoring = false;
   function send(data: Uint8Array) {
     const bytes = [0xc0];
     for (const b of data) {
@@ -403,6 +412,10 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   ]);
 
   function write(frame: Uint8Array) {
+    if (monitoring) {
+      window.trial.monitorTx.push(...frame);
+      return;
+    }
     // The first bytes (delimiter, direction, opcode) never need SLIP unescaping here.
     const op = frame[2];
     window.trial.commands.push(op);
@@ -412,7 +425,11 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       send(Uint8Array.of(...header, ...data, ...status));
     }
     switch (op) {
-      case 8: case 13: case 5: case 7: return reply(); // SYNC, SPI_ATTACH, MEM_BEGIN, MEM_DATA
+      case 8:
+        if (scenario === 'monitor-connect-timeout-uart' && window.trial.opens === 1) return;
+        if (scenario === 'monitor-timeout-uart' && window.trial.opens === 3) return;
+        return reply();
+      case 13: case 5: case 7: return reply(); // SPI_ATTACH, MEM_BEGIN, MEM_DATA
       case 0x14: {
         const flags = scenario === 'flash-protected' && window.trial.opens > 1 ? 1 : 0;
         return reply(words(flags, 0, 0, scenario === 'wrong-chip' ? 5 : 9, 0));
@@ -421,7 +438,8 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
         const [address] = commandWords(frame, 1);
         if (address === 0x60007044) return reply(undefined, 0xccddeeff);
         const changed = (scenario === 'changed-board' && window.trial.opens > 1) ||
-          (scenario === 'flash-swap' && window.trial.opens > 2);
+          (scenario === 'flash-swap' && window.trial.opens > 2) ||
+          (scenario === 'monitor-swap' && window.trial.opens === 3);
         if (address === 0x60007048) return reply(undefined, changed ? 0xaabc : 0xaabb);
         window.trial.registers.push([address]);
         if (started || !registers.has(address)) throw Error('Unexpected READ_REG');
@@ -525,20 +543,44 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
     getInfo: () => uart
       ? { usbVendorId: 0x1a86, usbProductId: 0x55d3 }
       : { usbVendorId: 0x303a, usbProductId: 0x1001 },
-    setSignals() {},
+    setSignals({ dataTerminalReady, requestToSend }: { dataTerminalReady?: boolean; requestToSend?: boolean }) {
+      if (!scenario.startsWith('monitor-')) return;
+      // A download sequence asserts DTR. A standalone RTS pulse boots the application.
+      if (dataTerminalReady) downloadMode = true;
+      if (downloadMode) return;
+      if (requestToSend) resetAsserted = true;
+      else if (resetAsserted && requestToSend === false) {
+        resetAsserted = false;
+        monitoring = true;
+        // Deliver the boot banner immediately, splitting ANSI and a multibyte character across reads.
+        const boot = ++window.trial.monitorResets;
+        rx.enqueue(encoder.encode('\x1b[3'));
+        rx.enqueue(encoder.encode('2mBoot ' + boot + ' '));
+        rx.enqueue(Uint8Array.of(0xe2));
+        rx.enqueue(Uint8Array.of(0x98, 0x83));
+        rx.enqueue(encoder.encode('\x1b[0m <b>raw</b>\r\n'));
+      }
+    },
     open({ baudRate }: { baudRate: number }) {
-      window.trial.baudRates.push(baudRate);
+      const attempt = window.trial.baudRates.push(baudRate);
+      if ((scenario === 'monitor-connect-busy' && attempt === 1) || (scenario === 'monitor-busy' && attempt === 2)) {
+        throw new DOMException('Port in use', 'NetworkError');
+      }
       const supported = uart ? [115200, 460800, 921600, 1500000] : [115200];
       if (!supported.includes(baudRate) || port.readable) throw Error('Unexpected open at ' + baudRate);
       window.trial.opens++;
       started = false;
+      downloadMode = resetAsserted = monitoring = false;
       port.readable = new ReadableStream({ start(controller) { rx = controller; } });
       port.writable = new WritableStream({ write });
     },
     close() {
-      window.trial.closes++;
       if (port.readable?.locked || port.writable?.locked) throw Error('Port still locked');
+      window.trial.closes++;
       port.readable = port.writable = null;
+      if (scenario === 'monitor-close-failed' && window.trial.closes === 2) {
+        throw new DOMException('Driver rejected close', 'NetworkError');
+      }
     },
   };
   const serial = Object.assign(new EventTarget(), {
@@ -550,6 +592,9 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
     commands: [], reads: [], hashes: [], mutations: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
+    monitorTx: [], monitorResets: 0,
+    emitText: text => rx.enqueue(encoder.encode(text)),
+    endStream: () => rx.close(),
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
   };
 }
@@ -687,6 +732,202 @@ for (const transport of ['usb', 'uart'] as const) {
     expect(forbidden).toEqual([]);
   });
 }
+
+async function openMonitor(page: Page, scenario: Scenario, flashRate?: number) {
+  const forbidden = await connect(page, scenario, flashRate);
+  return { forbidden, ...await selectMonitor(page) };
+}
+
+async function selectMonitor(page: Page) {
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+  const nav = (name: string) => page.locator('.app-drawer__list-item').filter({ hasText: name });
+  await nav('Serial Monitor').click();
+  const shell = page.locator('.monitor-shell');
+  const action = (name: string) => shell.getByRole('button', { name, exact: true });
+  const output = shell.locator('.monitor-terminal__output');
+  const status = shell.locator('.monitor-card__status');
+  const input = shell.locator('.monitor-input input');
+  const start = action('Start');
+  const stop = action('Stop');
+  await expect(start).toBeEnabled();
+  await expect(status).toHaveText('Stopped');
+  await expect(action('Reset')).toBeDisabled();
+  await expect(input).toBeDisabled();
+  return { action, input, nav, output, start, status, stop };
+}
+
+for (const transport of ['usb', 'uart'] as const) {
+  test('Serial Monitor preserves input and output and returns to inspection over ' + transport, async ({ page }) => {
+    const { action, forbidden, input, nav, output, start, status, stop } = await openMonitor(
+      page, transport === 'usb' ? 'monitor-usb' : 'monitor-uart', 1500000,
+    );
+    const baud = page.getByTestId('baud-select');
+    if (transport === 'uart') {
+      await expect(baud).toContainText('Monitor baud rate');
+      await expect(baud).toContainText('115200');
+      await baud.click();
+      await page.getByRole('option', { name: '460800', exact: true }).click();
+    } else {
+      await expect(baud).toContainText('1500000');
+      await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
+      await expect(page.locator('.monitor-shell')).toContainText('USB Serial/JTAG');
+    }
+    const commandsBefore = await page.evaluate(() => window.trial.commands);
+    await start.click();
+    await expect(status).toHaveText('Live');
+    await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
+    await expect(nav('Apps')).toHaveClass(/v-list-item--disabled/);
+    await expect(nav('Flash Tools')).toHaveClass(/v-list-item--disabled/);
+    await expect(output.locator('.ansi-fg-32')).toHaveText('Boot 1 ☃');
+    await expect(output).toHaveText('Boot 1 ☃ <b>raw</b>');
+    await expect(output.locator('b')).toHaveCount(0);
+
+    await action('Pause').click();
+    await page.evaluate(() => window.trial.emitText('Buffered while paused\n'));
+    await input.fill('café');
+    await input.press('Enter');
+    await input.fill('next');
+    await action('Send').click();
+    await input.press('Control+c');
+    await expect.poll(() => page.evaluate(() => window.trial.monitorTx))
+      .toEqual([...Buffer.from('café\nnext\n\x03')]);
+    await expect(output).not.toContainText('Buffered while paused');
+    await action('Resume').click();
+    await expect(output).toContainText('Buffered while paused');
+    await action('Clear').click();
+    await expect(output).toHaveText('');
+    await action('Reset').click();
+    await expect(output).toContainText('Boot 2 ☃');
+    await stop.click();
+    await expect(start).toBeEnabled();
+    await expect(status).toHaveText('Stopped');
+    await expect(output).toContainText('Boot 2 ☃');
+    const afterStop = await page.evaluate(() => window.trial);
+    expect([afterStop.opens, afterStop.closes, afterStop.monitorResets]).toEqual([2, 2, 2]);
+    expect(afterStop.commands).toEqual(commandsBefore);
+
+    await nav('Apps').click();
+    await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+    await expect(baud).toContainText('1500000');
+    const { opens, closes, requests, baudRates, commands } = await page.evaluate(() => window.trial);
+    expect([opens, closes, requests]).toEqual([3, 3, 1]);
+    expect(baudRates).toEqual(transport === 'usb' ? [115200, 115200, 115200] : [1500000, 460800, 1500000]);
+    expect(commands.slice(commandsBefore.length, commandsBefore.length + 5)).toEqual([8, 0x14, 10, 10, 13]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('Serial Monitor retries a busy port and EOF on the same selection', async ({ page }) => {
+  const { forbidden, output, start, status, stop } = await openMonitor(page, 'monitor-busy');
+  const alert = page.locator('.monitor-alert');
+  await start.click();
+  await expect(alert).toContainText('The port is busy.');
+  expect(await page.evaluate(() => window.trial.closes)).toBe(1);
+  await start.click();
+  await expect(output).toContainText('Boot 1 ☃');
+  await expect(status).toHaveText('Live');
+  await page.evaluate(() => window.trial.endStream());
+  await expect(alert).toContainText('The serial stream ended.');
+  await start.click();
+  await expect(output).toContainText('Boot 2 ☃');
+  await expect(alert).toBeHidden();
+  await stop.click();
+  await expect(start).toBeEnabled();
+  const { requests, opens, closes, baudRates } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 3, 3]);
+  expect(baudRates).toEqual([115200, 115200, 115200, 115200]);
+  expect(forbidden).toEqual([]);
+});
+
+for (const action of ['unplug', 'disconnect'] as const) {
+  test('Serial Monitor releases active streams on ' + action + ' and allows reconnect', async ({ page }) => {
+    const { forbidden, output, start, status, nav } = await openMonitor(page, 'monitor-uart');
+    await start.click();
+    await expect(output).toContainText('Boot 1 ☃');
+    await expect(status).toHaveText('Live');
+    if (action === 'unplug') await page.evaluate(() => window.trial.unplug());
+    else await page.getByTestId('disconnect-btn').click();
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    await page.getByTestId('connect-btn').click();
+    await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+    await nav('Serial Monitor').click();
+    await expect(output).toHaveText('');
+    await expect(start).toBeEnabled();
+    const { opens, closes, requests, baudRates } = await page.evaluate(() => window.trial);
+    expect([opens, closes, requests]).toEqual([3, 3, 2]);
+    expect(baudRates).toEqual([921600, 115200, 921600]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+for (const fault of ['monitor-timeout-uart', 'monitor-swap'] as const) {
+  test('Serial Monitor recovers from ' + fault + ' on the next inspection', async ({ page }) => {
+    const { forbidden, output, start, stop, nav } = await openMonitor(page, fault);
+    await start.click();
+    await expect(output).toContainText('Boot 1 ☃');
+    await stop.click();
+    await nav('Apps').click();
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    const { commands, opens, closes } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual([3, 3]);
+    expect(commands.slice(commands.lastIndexOf(0xe3) + 1))
+      .toEqual(fault === 'monitor-timeout-uart' ? [8, 8, 8, 8, 8] : [8, 0x14, 10, 10]);
+    await page.getByTestId('connect-btn').click();
+    await openApps(page);
+    await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+    expect(await page.evaluate(() => [window.trial.requests, window.trial.opens, window.trial.closes]))
+      .toEqual([2, 5, 5]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('Serial Monitor retires the selection if the port fails to close', async ({ page }) => {
+  const { forbidden, output, start, stop } = await openMonitor(page, 'monitor-close-failed');
+  await start.click();
+  await expect(output).toContainText('Boot 1');
+  await stop.click();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(page.getByText(/The serial port could not be released/)).toBeVisible();
+  await page.getByTestId('connect-btn').click();
+  await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
+  await expect(page.getByTestId('disconnect-btn')).toBeEnabled();
+  expect(await page.evaluate(() => [window.trial.requests, window.trial.opens, window.trial.closes]))
+    .toEqual([2, 3, 3]);
+  expect(forbidden).toEqual([]);
+});
+
+test('Serial Monitor can start after a Connect timeout and a successful retry', async ({ page }) => {
+  const forbidden = await connect(page, 'monitor-connect-timeout-uart');
+  const dialog = page.getByRole('dialog').filter({ hasText: 'The board did not respond in time.' });
+  await dialog.getByRole('button', { name: 'Got it' }).click();
+  expect(await page.evaluate(() => window.trial.commands)).toEqual([8, 8, 8, 8, 8]);
+  await page.getByTestId('connect-btn').click();
+  const { output, start, stop } = await selectMonitor(page);
+  await start.click();
+  await expect(output).toContainText('Boot 1');
+  await stop.click();
+  await expect(start).toBeEnabled();
+  expect(await page.evaluate(() => [window.trial.requests, window.trial.opens, window.trial.closes]))
+    .toEqual([2, 3, 3]);
+  expect(forbidden).toEqual([]);
+});
+
+test('Serial Monitor can start after a busy Connect and a successful retry', async ({ page }) => {
+  const forbidden = await connect(page, 'monitor-connect-busy');
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Port Busy' });
+  await expect(dialog).toContainText('The serial port is busy.');
+  await dialog.getByRole('button', { name: 'Got it' }).click();
+  expect(await page.evaluate(() => [window.trial.opens, window.trial.closes])).toEqual([0, 0]);
+  await page.getByTestId('connect-btn').click();
+  const { output, start, stop } = await selectMonitor(page);
+  await start.click();
+  await expect(output).toContainText('Boot 1 ☃');
+  await stop.click();
+  await expect(start).toBeEnabled();
+  expect(await page.evaluate(() => [window.trial.requests, window.trial.opens, window.trial.closes]))
+    .toEqual([2, 2, 2]);
+  expect(forbidden).toEqual([]);
+});
 
 function nvsMenu(page: Page) {
   return page.locator('.app-drawer__list-item').filter({ hasText: 'NVS Inspector' });

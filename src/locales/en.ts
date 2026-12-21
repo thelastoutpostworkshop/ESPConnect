@@ -53,6 +53,18 @@ const en = {
     chipId: 'Chip ID: {chipId}',
   },
   serialMonitor: {
+    trial: {
+      baudRate: 'Monitor baud rate',
+      uart: 'Monitor at {baud} bps. Select a rate before starting. Flash Tools keeps its own baud rate.',
+      usb: 'The monitor uses USB Serial/JTAG. The UART baud setting does not apply.',
+      info: 'Start resets the board and displays firmware output. Stop releases the port and leaves the firmware running. The next device operation verifies the board again.',
+      busy: 'The port is busy. Close any other serial monitor and try Start again.',
+      ended: 'The serial stream ended. Try Start again or reconnect the board.',
+      failed: 'Could not start the monitor. Check the connection and try again.',
+      commandFailed: 'The serial command failed. Check the connection and try again.',
+      noisy: 'Check the monitor baud rate. The incoming data may be binary.',
+      closeFailed: 'The serial port could not be released. Reconnect the board before continuing.',
+    },
     title: 'Serial Monitor',
     status: {
       live: 'Live',
@@ -91,6 +103,8 @@ const en = {
     },
   },
   dialogs: {
+    inspectionTimeout: 'The board did not respond in time. Check the connection and reconnect.',
+    portBusy: 'The serial port is busy. Close other apps or tabs using it and reconnect.',
     usbReading: 'Reading {target} via USB Serial/JTAG...',
     usbReadProgress: 'Reading {target} via USB Serial/JTAG - {read} of {total} bytes',
     connecting: 'Connecting',

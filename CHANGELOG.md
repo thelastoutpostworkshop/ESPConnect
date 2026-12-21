@@ -2,7 +2,8 @@
 
 ## 1.2.0 (Unreleased)
 ### Development tooling
-- Added an opt-in ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools, SPIFFS Tools and Flash Tools over native USB or a UART bridge. The default connection path is unchanged.
+- Added an opt-in ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools, SPIFFS Tools, Flash Tools and Serial Monitor over native USB or a UART bridge. The default connection path is unchanged.
+- **Serial Monitor** uses the selected port directly in the trial. Start resets the board and Stop leaves the application running. UART monitoring defaults to 115200 baud and keeps a separate rate from Flash Tools. Busy ports and interrupted sessions now offer a retry or reconnect.
 - **Register Access** reads 108 listed ESP32-S3 registers in ROM download mode. **Test Write** can temporarily change allowed bits in `GPIO_DATE_REG` or disabled, unrouted output latches in `GPIO_OUT_REG`. It verifies and displays the original, test and restored values. Corrected the GPIO0 routing and UART0 raw interrupt presets.
 - **Flash Firmware** now programs binary images at the selected offset. The ESPStub trial also supports partition, region and full erases. Choosing a full-size backup switches the action to **Restore Entire Flash**.
 - The writer verifies every changed sector, then reloads the partition table and clears cached results. **Stop** finishes the active sector. The board may need a restore after an interruption.

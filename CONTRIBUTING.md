@@ -28,7 +28,7 @@ npm run dev:espstub
 
 Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. The trial supports ESP32-S3 native USB Serial/JTAG and CH343 UART. Inspection resets the board, uploads the RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders.
 
-CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next operation that opens the port uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** stays disabled and displays your preferred UART rate. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
+CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** stays disabled and displays your preferred UART rate. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
 
 In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. The detected format comes from the volume itself. The trial displays the LittleFS disk version or FAT width when known. **Unknown** means the probe found no reliable match, including erased data. A dash marks a skipped row, such as an application or encrypted partition. Detection leaves directory validation to **Read**.
 
@@ -77,7 +77,23 @@ Under **Flash Tools → Register Access**, select a register by name or enter it
 
 **Test Write** requires a value, a nonzero mask within the displayed allowed mask, and confirmation. For a reversible test, read `GPIO_DATE_REG` and enter a mask of `0x1`. Choose value `1` if the low bit was clear or `0` if it was set. Keep the board connected until the original value has been restored and verified. The result shows all three values. If restoration cannot be verified, reset the board before reconnecting.
 
-Only `GPIO_DATE_REG` and selected disabled, unrouted output latches in `GPIO_OUT_REG` support these tests. The remaining entries are read only. Serial Monitor and filesystem editing remain disabled in the trial. Its browser tests use the real adapter with simulated serial traffic. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
+Only `GPIO_DATE_REG` and selected disabled, unrouted output latches in `GPIO_OUT_REG` support these tests. The remaining entries are read only.
+
+#### Serial Monitor
+
+After **Connect**, open **Serial Monitor**. For UART, set **Monitor baud rate** to match the installed firmware before starting. It defaults to 115200 and is independent of the Flash Tools rate. Native USB uses USB Serial/JTAG and ignores the UART setting.
+
+**Start** opens the same port and resets the board into its application. **Reset** repeats the pulse without closing the port. **Pause** freezes the display while input continues. **Send** and Enter transmit a line of UTF-8 text. Ctrl+C in the input sends byte `0x03`. These commands go directly to the running firmware.
+
+**Stop** releases both streams, retains the terminal history and leaves the application running. The next inspection checks device identity again. If the port is busy, release it and try again. If the board disappears, the selection changes or the port cannot be released, reconnect and inspect again. **Disconnect** clears the monitor.
+
+Browser tests use simulated serial traffic. To check an actual S3, configure one lab board with a valid partition table and application startup markers in ESPStub's ignored `boards.local.json`. Run the following **from ESPStub** with the ESPConnect trial checkout path and one configured port. The test resets the board several times, compares the partition table and confirms startup without saving output, sending application commands or programming flash.
+
+```sh
+node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts PORT
+```
+
+Filesystem editing remains disabled in the trial. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
 
 ## Typecheck
 - Run typecheck: `npm run typecheck`
