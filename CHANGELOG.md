@@ -3,6 +3,7 @@
 ## 1.2.0 (Unreleased)
 ### Development tooling
 - Added an opt-in, read-only ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools and SPIFFS Tools over native USB or a UART bridge. The default connection path is unchanged.
+- The trial defaults to 921600 baud on CH343 UART. Change the rate before connecting or between reads without losing cached files. Native USB keeps its existing port setting.
 - The trial detects filesystem formats during Connect. Partitions shows the detected format alongside the declared subtype. Each filesystem tool lists only matching volumes.
 - **Read** loads the entire selected LittleFS, FATFS or SPIFFS partition once. The trial uses TypeScript to decode files locally. You can preview and download any number of files without another board reset.
 - SPIFFS Tools groups files into virtual folders and reports block size and count, page size and pages in use.

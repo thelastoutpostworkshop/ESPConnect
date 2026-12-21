@@ -39,8 +39,8 @@
           {{ t('actions.disconnect') }}
         </v-btn>
         <v-select v-model="selectedBaud" :items="baudrateOptions" :label="t('forms.baudRate')" density="compact"
-          variant="outlined" hide-details class="status-select"
-          :disabled="readOnlyTrial || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
+          variant="outlined" hide-details class="status-select" data-testid="baud-select"
+          :disabled="trialNativeUsb || filesystemBlocked || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
         <v-menu offset-y>
           <template #activator="{ props }">
             <v-btn variant="text" class="language-toggle-btn" v-bind="props" :title="languageMenuTitle">
@@ -4141,8 +4141,13 @@ const flashProgressDialog = reactive<ProgressDialogState>({
 const flashCancelRequested = ref(false);
 const ERASE_CANCEL_MESSAGE = 'Flash erase cancelled by user';
 let eraseFillBlock: number[] | null = null;
-const selectedBaud = ref<BaudRate>((readOnlyTrial ? DEFAULT_ROM_BAUD : DEFAULT_FLASH_BAUD) as BaudRate);
-const baudrateOptions = SUPPORTED_BAUDRATES;
+const trialNativeUsb = ref(false);
+const preferredBaud = ref<BaudRate>(DEFAULT_FLASH_BAUD);
+const selectedBaud = computed<BaudRate>({
+  get: () => trialNativeUsb.value ? DEFAULT_ROM_BAUD : preferredBaud.value,
+  set: value => { preferredBaud.value = value; },
+});
+const baudrateOptions = deviceBackend.kind === 'espstub' ? deviceBackend.uartBaudRates : SUPPORTED_BAUDRATES;
 const flashOffset = ref('0x0');
 const partitionTableOffset = ref(0x8000);
 const eraseFlash = ref(false);
@@ -4704,6 +4709,12 @@ watch(selectedBaud, async (value, oldValue) => {
       });
     }
     return;
+  }
+  if (readOnlyTrial && connected.value && chipDetails.value) {
+    // The port is closed between inspections. Only the next session uses the new rate.
+    const facts = chipDetails.value.facts.map(fact => fact.label === 'Connection Baud'
+      ? { ...fact, value: `${parsed.toLocaleString()} bps` } : fact);
+    chipDetails.value = { ...chipDetails.value, facts, factGroups: buildFactGroups(facts) };
   }
   if (!connected.value || !loader.value) {
     currentBaud.value = parsed;
@@ -6227,7 +6238,8 @@ async function disconnectTransport() {
     resetFatfsState();
     fatfsState.selectedId = null;
     resetNvsState();
-    currentBaud.value = DEFAULT_FLASH_BAUD;
+    trialNativeUsb.value = false;
+    currentBaud.value = readOnlyTrial ? selectedBaud.value : DEFAULT_FLASH_BAUD;
     baudChangeBusy.value = false;
     activeTab.value = 'info';
   }
@@ -6239,10 +6251,11 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
   if (deviceBackend.kind === 'espstub') {
     const controller = new AbortController();
     pendingS3 = controller;
-    currentBaud.value = DEFAULT_ROM_BAUD;
     connectDialog.message = t('dialogs.handshakingBootloader');
-    const result = await deviceBackend.inspect(port, controller.signal, appendLog);
+    const result = await deviceBackend.inspect(port, controller.signal, appendLog, () => selectedBaud.value);
     controller.signal.throwIfAborted();
+    trialNativeUsb.value = result.transport === 'usb';
+    currentBaud.value = selectedBaud.value;
     return { client: null, ...result };
   }
 

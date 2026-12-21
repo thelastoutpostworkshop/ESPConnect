@@ -40,6 +40,7 @@ export interface InspectionReader {
 }
 
 export interface InspectionResult {
+  transport: 'uart' | 'usb';
   reader: InspectionReader | null;
   esp: ConnectHandshakeResult;
   metadata: ChipMetadata;
@@ -58,13 +59,14 @@ export type InspectS3 = (
   port: SerialPort,
   signal: AbortSignal,
   log: (message: string) => void,
+  selectedBaud: () => number,
 ) => Promise<InspectionResult>;
 
 // Select one implementation before the port picker opens. A failed inspection
 // must never retry on a different backend.
 export type DeviceBackend =
   | { kind: 'esptool'; requestPort: typeof requestSerialPort; createClient: typeof createEsptoolClient }
-  | { kind: 'espstub'; requestPort: typeof requestSerialPort; inspect: InspectS3 };
+  | { kind: 'espstub'; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectS3 };
 
 export const deviceBackend: DeviceBackend = {
   kind: 'esptool',

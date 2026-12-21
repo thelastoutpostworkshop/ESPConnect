@@ -1,7 +1,7 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
 import {
-  inspect, inspectDevice, isReadableNvsPartition, isReadableFilesystemPartition,
+  inspect, inspectDevice, isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
   type DeviceInspection, type Log, type Scan, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
 import { nvsDetails } from './espstubNvs';
@@ -41,7 +41,12 @@ function appDetails({ applications, applicationReads, ota }: Scan): ApplicationI
   return { apps, ota: { status: status === 'absent' || status === 'no-selection' ? status : 'unavailable' } };
 }
 
-function createReader(port: SerialPort, device: DeviceInspection, log: Log): InspectionReader | null {
+function createReader(
+  port: SerialPort,
+  device: DeviceInspection,
+  log: Log,
+  selectedRate: () => (typeof uartBaudRates)[number],
+): InspectionReader | null {
   const { table, mac, jedec } = device;
   if (table.status !== 'ok') return null;
 
@@ -78,7 +83,9 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
     const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
     active.throwIfAborted();
     if (pending) throw new Error('An inspection is already in progress');
-    pending = inspect(port, log, { ...identity, ...options, signal: active });
+    const uartSyncBaudRate = selectedRate();
+    if (device.transport === 'uart') log('info', `Opening UART at ${uartSyncBaudRate} bps.`);
+    pending = inspect(port, log, { ...identity, ...options, signal: active, uartSyncBaudRate });
     try {
       const scan = await pending;
       active.throwIfAborted();
@@ -153,12 +160,21 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
   };
 }
 
-export const inspectS3: InspectS3 = async (port, signal, log) => {
+export const inspectS3: InspectS3 = async (port, signal, log, selectedBaud) => {
+  // Each short session opens at the current preference. Native USB ignores the UART rate.
+  function selectedRate() {
+    const value = selectedBaud();
+    const rate = uartBaudRates.find(candidate => candidate === value);
+    if (!rate) throw new RangeError('Unsupported UART baud rate');
+    return rate;
+  }
   log('Inspecting ESP32-S3 with ESPStub in read-only mode.');
   const onLog: Log = (direction, message) => {
     if (direction === 'info') log(message);
   };
-  const snapshot = await inspectDevice(port, onLog, { signal, detectFilesystems: true });
+  const snapshot = await inspectDevice(port, onLog, {
+    signal, detectFilesystems: true, uartSyncBaudRate: selectedRate(),
+  });
   signal.throwIfAborted();
   const { metadata, mac, security, jedec, table } = snapshot;
   const { chipName, flashBytes } = metadata;
@@ -181,7 +197,8 @@ export const inspectS3: InspectS3 = async (port, signal, log) => {
       securityFacts: buildSecurityFacts(security, chipName),
     },
     metadata: describeEsp32S3({ ...metadata, macAddress: mac }),
-    reader: createReader(port, snapshot, onLog),
+    transport: snapshot.transport,
+    reader: createReader(port, snapshot, onLog, selectedRate),
     flashId: jedec,
     flashBytes,
     table,
@@ -190,6 +207,7 @@ export const inspectS3: InspectS3 = async (port, signal, log) => {
 
 export const deviceBackend: DeviceBackend = {
   kind: 'espstub',
+  uartBaudRates,
   requestPort: (filters = []) => navigator.serial.requestPort({ filters }),
   inspect: inspectS3,
 };

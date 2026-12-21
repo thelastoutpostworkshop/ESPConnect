@@ -8,7 +8,7 @@ type Scenario =
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
-  | 'lfs-usb' | 'lfs-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
+  | 'lfs-usb' | 'lfs-uart' | 'lfs-baud-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
   | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-refresh'
   | 'fat-usb' | 'fat-uart' | 'fat-format' | 'fat-pause' | 'fat-missing' | 'fat-changed' | 'fat-unplug';
 
@@ -18,6 +18,7 @@ declare global {
       commands: number[];
       reads: [number, number][];
       requests: number;
+      baudRates: number[];
       opens: number;
       closes: number;
       unplug: () => void;
@@ -343,7 +344,12 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
       case 0xe3: {
         const data = readFlash(frame);
         const address = window.trial.reads.at(-1)?.[0];
-        if ((scenario === 'nvs-pause' && address === 0x312000) ||
+        // Hold the table on Connect and the selected volume on Read so the test can check both locks.
+        const baudPause = scenario === 'lfs-baud-uart' && (
+          (window.trial.opens === 1 && address === 0xc000) ||
+          (window.trial.opens === 2 && address === 0x320000)
+        );
+        if (baudPause || (scenario === 'nvs-pause' && address === 0x312000) ||
           (scenario.endsWith('-pause') && window.trial.opens === 2 && address === 0x320000) ||
           (scenario === 'lfs-v21' && window.trial.opens === 3 && address === 0x320000) ||
           (scenario === 'lfs-cancel-refresh' && window.trial.opens === 3 && address === 0x328000)) {
@@ -360,15 +366,18 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
     }
   }
 
+  const uart = scenario === 'uart' || scenario.endsWith('-uart');
   const port = {
     readable: null as ReadableStream<Uint8Array> | null,
     writable: null as WritableStream<Uint8Array> | null,
-    getInfo: () => scenario === 'uart' || scenario.endsWith('-uart')
+    getInfo: () => uart
       ? { usbVendorId: 0x1a86, usbProductId: 0x55d3 }
       : { usbVendorId: 0x303a, usbProductId: 0x1001 },
     setSignals() {},
     open({ baudRate }: { baudRate: number }) {
-      if (baudRate !== 115200 || port.readable) throw Error('Unexpected open');
+      window.trial.baudRates.push(baudRate);
+      const supported = uart ? [115200, 460800, 921600, 1500000] : [115200];
+      if (!supported.includes(baudRate) || port.readable) throw Error('Unexpected open at ' + baudRate);
       window.trial.opens++;
       started = false;
       port.readable = new ReadableStream({ start(controller) { rx = controller; } });
@@ -388,12 +397,12 @@ function installSerial({ scenario, volumes }: { scenario: Scenario; volumes?: st
   });
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
-    commands: [], reads: [], requests: 0, opens: 0, closes: 0,
+    commands: [], reads: [], requests: 0, baudRates: [], opens: 0, closes: 0,
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
   };
 }
 
-async function connect(page: Page, scenario: Scenario) {
+async function connect(page: Page, scenario: Scenario, baudRate?: number) {
   const forbidden: string[] = [];
   page.on('request', request => {
     if (/firmware-writer|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
@@ -413,8 +422,22 @@ async function connect(page: Page, scenario: Scenario) {
   const volumes = paths?.map(path => readFileSync(new URL(path, import.meta.url), 'base64'));
   await page.addInitScript(installSerial, { scenario, volumes });
   await page.goto('/');
+  if (baudRate !== undefined) {
+    await expect(page.getByTestId('baud-select')).toContainText('921600');
+    await selectBaud(page, baudRate);
+  }
   await page.getByTestId('connect-btn').click();
   return forbidden;
+}
+
+async function selectBaud(page: Page, rate: number) {
+  const selector = page.getByTestId('baud-select');
+  await expect(selector.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
+  await selector.click();
+  const rates = page.getByRole('listbox', { name: 'Baud rate' });
+  await expect(rates.getByRole('option')).toHaveText(['115200', '460800', '921600', '1500000']);
+  await rates.getByRole('option', { name: String(rate), exact: true }).click();
+  await expect(selector).toContainText(String(rate));
 }
 
 async function openApps(page: Page) {
@@ -424,9 +447,13 @@ async function openApps(page: Page) {
 
 for (const transport of ['usb', 'uart'] as const) {
   test('shows read-only ' + transport + ' inspection after releasing the port', async ({ page }) => {
-    const forbidden = await connect(page, transport);
+    const forbidden = await connect(page, transport, transport === 'usb' ? 1500000 : undefined);
     const summary = page.getByTestId('device-summary');
     await expect(summary).toContainText('ESP32-S3');
+    const baud = page.getByTestId('baud-select');
+    await expect(baud).toContainText(transport === 'usb' ? '115200' : '921600');
+    if (transport === 'usb') await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
+    else await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
     await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
     await expect(summary).toContainText('Secure Boot');
     await expect(summary).toContainText(/0x164068/i);
@@ -439,8 +466,9 @@ for (const transport of ['usb', 'uart'] as const) {
     await page.getByText('Session Log', { exact: true }).click();
     await expect(page.locator('.log-output')).toContainText('Port released.');
     await expect(page.locator('.log-output')).not.toContainText('Ready to flash');
-    const { opens, closes, commands } = await page.evaluate(() => window.trial);
+    const { opens, closes, commands, baudRates } = await page.evaluate(() => window.trial);
     expect([opens, closes]).toEqual([1, 1]);
+    expect(baudRates).toEqual([transport === 'usb' ? 115200 : 921600]);
     expect(commands.slice(0, 5)).toEqual([8, 0x14, 10, 10, 13]);
     expect(commands.slice(-4)).toEqual([6, 0xe2, 0xe9, 0xe3]);
     expect(commands).toContain(7);
@@ -451,6 +479,8 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
     await expect(page.getByTestId('device-summary')).toHaveCount(0);
     expect(await page.evaluate(() => window.trial.closes)).toBe(1);
+    await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
+    await expect(baud).toContainText(transport === 'usb' ? '1500000' : '921600');
   });
 
   test('reads Apps and OTA once on demand over ' + transport, async ({ page }) => {
@@ -474,8 +504,9 @@ for (const transport of ['usb', 'uart'] as const) {
     await page.getByText('Apps', { exact: true }).click();
     await expect(selected).toBeVisible();
 
-    const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
+    const { requests, opens, closes, commands, reads, baudRates } = await page.evaluate(() => window.trial);
     expect([requests, opens, closes]).toEqual([1, 2, 2]);
+    expect(baudRates).toEqual(transport === 'usb' ? [115200, 115200] : [921600, 921600]);
     expect(commands.filter(op => op === 6)).toHaveLength(2); // One upload per session.
     expect(commands.filter(op => op === 0xe9)).toHaveLength(1); // Reuse the discovered table offset.
     expect(reads).toEqual([
@@ -543,8 +574,9 @@ for (const transport of ['usb', 'uart'] as const) {
     await read.click();
     await expect(title).toContainText('Factory fixture');
 
-    const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
+    const { requests, opens, closes, commands, reads, baudRates } = await page.evaluate(() => window.trial);
     expect([requests, opens, closes]).toEqual([1, 4, 4]);
+    expect(baudRates).toEqual(Array(4).fill(transport === 'usb' ? 115200 : 921600));
     expect(commands.filter(op => op === 0xe9)).toHaveLength(1);
     expect(commands.filter(op => op === 6)).toHaveLength(4);
     expect(reads).toEqual([
@@ -703,6 +735,39 @@ async function checkDetails(panel: Locator, fs: 'LittleFS' | 'FATFS', values: st
   await expect(usage).toContainText(free);
   await expect(usage.locator('.v-progress-linear')).toBeVisible();
 }
+
+test('uses the selected UART rate per session and keeps cached files across idle changes', async ({ page }) => {
+  const forbidden = await connect(page, 'lfs-baud-uart', 460800);
+  const baudField = page.getByTestId('baud-select').locator('.v-field');
+  async function resumeWhileLocked() {
+    await page.waitForFunction(() => Boolean(window.trial.resume));
+    await expect(baudField).toHaveClass(/v-field--disabled/);
+    await page.evaluate(() => {
+      window.trial.resume!();
+      delete window.trial.resume;
+    });
+  }
+  await resumeWhileLocked();
+  const { read, table } = await openFilesystem(page, 'LittleFS');
+  await selectBaud(page, 1500000);
+  expect(await page.evaluate(() => window.trial.baudRates)).toEqual([460800]);
+  await read.click();
+  await resumeWhileLocked();
+  await expect(table).toContainText('hello.txt');
+  await checkFilesystemReads(page, 16);
+  await selectBaud(page, 115200);
+  await previewHello(page, table);
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Hello, ESPStub!\n'));
+  expect(await page.evaluate(() => window.trial.baudRates)).toEqual([460800, 1500000]);
+
+  await openApps(page);
+  await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+  const { requests, opens, closes, baudRates, commands } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 3, 3]);
+  expect(baudRates).toEqual([460800, 1500000, 115200]);
+  expect(commands).not.toContain(0x0f); // Web Serial opens directly at the chosen rate.
+  expect(forbidden).toEqual([]);
+});
 
 test('reports LittleFS v2.1 geometry and clears it during a refresh', async ({ page }) => {
   await connect(page, 'lfs-v21');

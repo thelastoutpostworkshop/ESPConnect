@@ -18,7 +18,7 @@ npm run dev
 
 ### ESP32-S3 read-only trial
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `1a5d443` or a compatible revision with filesystem signature detection and `filesystems.snapshot`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `0465c4b` or a compatible revision with `filesystems.snapshot`, `uartSyncBaudRate` and `uartBaudRates`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -26,7 +26,9 @@ npm run test:espstub
 npm run dev:espstub
 ```
 
-Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. The trial supports ESP32-S3 native USB Serial/JTAG and CH343 UART at 115200. Inspection resets the board, uploads the RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders.
+Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. The trial supports ESP32-S3 native USB Serial/JTAG and CH343 UART. Inspection resets the board, uploads the RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders.
+
+CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next operation that opens the port uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. Native USB locks the selector at 115200 while connected. **Disconnect** restores your UART choice.
 
 In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. The detected format comes from the volume itself. The trial displays the LittleFS disk version or FAT width when known. **Unknown** means the probe found no reliable match, including erased data. A dash marks a skipped row, such as an application or encrypted partition. Detection leaves directory validation to **Read**.
 
