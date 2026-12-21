@@ -1,14 +1,14 @@
 <template>
   <div class="apps-tab">
     <v-alert
-      v-if="activeSummary"
+      v-if="summary"
       type="info"
       variant="tonal"
       density="comfortable"
       border="start"
       class="mb-4"
     >
-      {{ activeSummary }}
+      {{ summary }}
     </v-alert>
 
     <v-alert
@@ -46,11 +46,12 @@
               <span class="text-caption text-medium-emphasis ms-3">{{ app.slotLabel }}</span>
             </div>
             <div class="apps-tab__chips">
-              <v-chip v-if="app.isActive" color="success" size="small" variant="elevated">
-                {{ t('apps.chips.active') }}
+              <v-chip v-if="app.isActive || (ota?.status === 'selected' && ota.offset === app.offset)"
+                color="success" size="small" variant="elevated">
+                {{ ota ? t('apps.inspection.selected') : t('apps.chips.active') }}
               </v-chip>
               <v-chip v-if="!app.valid" color="warning" size="small" variant="outlined">
-                {{ t('apps.chips.invalid') }}
+                {{ app.erasedPrefix ? t('apps.inspection.empty') : t('apps.chips.invalid') }}
               </v-chip>
             </div>
           </v-card-title>
@@ -90,12 +91,15 @@
                 </div>
               </div>
               <div v-if="!app.descriptorFound" class="text-caption text-medium-emphasis mt-2">
-                {{ t('apps.descriptorMissing') }}
+                {{ ota ? t('apps.inspection.noDescriptor') : t('apps.descriptorMissing') }}
+              </div>
+              <div v-else-if="ota && app.projectName === 'arduino-lib-builder'" class="text-caption text-medium-emphasis mt-2">
+                {{ t('apps.inspection.arduinoBuild') }}
               </div>
             </template>
             <template v-else>
               <v-alert type="warning" variant="tonal" density="comfortable" border="start">
-                {{ app.error || t('apps.invalidImage') }}
+                {{ app.erasedPrefix ? t('apps.inspection.erasedHeader') : app.error || t('apps.invalidImage') }}
               </v-alert>
             </template>
           </v-card-text>
@@ -106,14 +110,16 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { AppPartitionMetadata } from '../types/app-partitions';
+import type { AppPartitionMetadata, RecordedOta } from '../types/app-partitions';
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     apps?: AppPartitionMetadata[];
     activeSlotId?: string | null;
     activeSummary?: string;
+    ota?: RecordedOta | null;
     loading?: boolean;
     error?: string | null;
   }>(),
@@ -127,6 +133,20 @@ withDefaults(
 );
 
 const { t } = useI18n();
+const summary = computed(() => {
+  const ota = props.ota;
+  if (!ota) return props.activeSummary;
+  switch (ota.status) {
+    case 'selected':
+      return t('apps.inspection.selection', { slot: ota.slotLabel, sequence: ota.sequence });
+    case 'no-selection':
+      return t('apps.inspection.noSelection');
+    case 'unavailable':
+      return t('apps.inspection.unavailable');
+    case 'absent':
+      return '';
+  }
+});
 </script>
 
 <style scoped>

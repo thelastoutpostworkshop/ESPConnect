@@ -232,6 +232,17 @@ const fr = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'Sélection OTA',
+      selection: 'Sélection OTA : {slot} (séquence {sequence})',
+      noSelection: 'Aucune sélection OTA valide trouvée',
+      unavailable: 'Sélection OTA indisponible.',
+      empty: 'En-tête vide',
+      arduinoBuild: 'Ces informations concernent la compilation Arduino. Le nom du sketch est indisponible.',
+      erasedHeader: 'L’en-tête de l’application est effacé.',
+      noDescriptor: 'Aucun descripteur d’application lisible dans l’en-tête de l’image.',
+      readFailed: 'Impossible de vérifier l’appareil ou de lire ses applications. Reconnectez-vous pour réessayer.',
+    },
     alerts: {
       readingMetadata: 'Lecture des meta-données du fichier…',
       noApplications: 'Aucun application de partitionnement trouvée.',

@@ -232,6 +232,17 @@ const tr = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'OTA ile seçildi',
+      selection: 'OTA seçimi: {slot} (sıra {sequence})',
+      noSelection: 'Geçerli bir OTA seçimi bulunamadı',
+      unavailable: 'OTA seçimi kullanılamıyor.',
+      empty: 'Boş başlık',
+      arduinoBuild: 'Bu bilgiler Arduino derlemesine aittir. Taslak adı mevcut değil.',
+      erasedHeader: 'Uygulama başlığı silinmiş.',
+      noDescriptor: 'İmaj başlığında okunabilir bir uygulama tanımlayıcısı yok.',
+      readFailed: 'Cihaz doğrulanamadı veya uygulamaları okunamadı. Tekrar denemek için yeniden bağlanın.',
+    },
     alerts: {
       readingMetadata: 'Uygulama meta verileri okunuyor…',
       noApplications: 'Uygulama bölümü algılanmadı.',

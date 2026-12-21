@@ -232,6 +232,17 @@ const de = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'Per OTA ausgewählt',
+      selection: 'OTA-Auswahl: {slot} (Sequenz {sequence})',
+      noSelection: 'Keine gültige OTA-Auswahl gefunden',
+      unavailable: 'OTA-Auswahl nicht verfügbar.',
+      empty: 'Leerer Header',
+      arduinoBuild: 'Diese Angaben beschreiben den Arduino-Build. Der Name des Sketches ist nicht verfügbar.',
+      erasedHeader: 'Der Anwendungskopf ist gelöscht.',
+      noDescriptor: 'Kein lesbarer Anwendungsdeskriptor im Image-Header.',
+      readFailed: 'Gerät konnte nicht überprüft oder Anwendungen konnten nicht gelesen werden. Verbinde das Gerät erneut.',
+    },
     alerts: {
       readingMetadata: 'Anwendungsmetadaten werden gelesen…',
       noApplications: 'Keine Anwendungspartitionen erkannt.',

@@ -1,7 +1,16 @@
+import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
 import { createEsptoolClient, requestSerialPort, type ConnectHandshakeResult } from './esptoolClient';
 
+// A reader keeps the chosen port and verified identity between short sessions.
+// Closing it cancels the current operation and waits for the port to be released.
+export interface InspectionReader {
+  readApplications(): Promise<ApplicationInspection>;
+  close(): Promise<void>;
+}
+
 export interface InspectionResult {
+  reader: InspectionReader | null;
   esp: ConnectHandshakeResult;
   metadata: ChipMetadata;
   flashId: number;

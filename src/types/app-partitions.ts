@@ -8,6 +8,7 @@ export type AppPartitionMetadata = {
   size: number;
   sizeText: string;
   valid: boolean;
+  erasedPrefix?: boolean;
   isActive: boolean;
   entryAddress: number | null;
   entryAddressHex: string | null;
@@ -21,3 +22,13 @@ export type AppPartitionMetadata = {
   descriptorFound: boolean;
   error: string | null;
 };
+
+// The OTA record identifies a boot selection. It cannot tell us what actually ran.
+export type RecordedOta =
+  | { status: 'selected'; slotLabel: string; offset: number; sequence: number }
+  | { status: 'absent' | 'no-selection' | 'unavailable' };
+
+export interface ApplicationInspection {
+  apps: AppPartitionMetadata[];
+  ota: RecordedOta;
+}

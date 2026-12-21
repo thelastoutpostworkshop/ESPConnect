@@ -233,6 +233,17 @@ const es = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'Selección OTA',
+      selection: 'Selección OTA: {slot} (secuencia {sequence})',
+      noSelection: 'No se encontró una selección OTA válida',
+      unavailable: 'Selección OTA no disponible.',
+      empty: 'Cabecera vacía',
+      arduinoBuild: 'Estos datos corresponden a la compilación de Arduino. El nombre del sketch no está disponible.',
+      erasedHeader: 'Se ha borrado la cabecera de la aplicación.',
+      noDescriptor: 'La cabecera de la imagen no contiene un descriptor de aplicación legible.',
+      readFailed: 'No se pudo verificar el dispositivo o leer sus aplicaciones. Vuelve a conectarte para intentarlo de nuevo.',
+    },
     alerts: {
       readingMetadata: 'Leyendo los metadatos de la aplicación…',
       noApplications: 'No se detectaron particiones de aplicación.',

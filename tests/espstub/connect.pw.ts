@@ -1,10 +1,21 @@
 import { expect, test, type Page } from '@playwright/test';
 
-type Scenario = 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug';
+type Scenario =
+  | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
+  | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
+  | 'skipped-prefix' | 'pause-apps';
 
 declare global {
   interface Window {
-    trial: { commands: number[]; opens: number; closes: number; unplug: () => void };
+    trial: {
+      commands: number[];
+      reads: [number, number][];
+      requests: number;
+      opens: number;
+      closes: number;
+      unplug: () => void;
+      resume?: () => void;
+    };
   }
 }
 
@@ -29,6 +40,66 @@ function installSerial(scenario: Scenario) {
     rx.enqueue(Uint8Array.of(...bytes, 0xc0));
   }
 
+  const encoder = new TextEncoder();
+  function partitionTable() {
+    const table = new Uint8Array(3072).fill(0xff);
+    function entry(at: number, type: number, subtype: number, offset: number, size: number, label: string) {
+      table.fill(0, at, at + 32);
+      table.set(words(0x50aa | (type << 16) | (subtype << 24), offset, size), at);
+      table.set(encoder.encode(label), at + 12);
+    }
+    const changed = scenario === 'changed-table' && window.trial.opens > 1;
+    entry(0, 1, 0, 0xd000, 0x2000, 'otadata');
+    entry(32, 0, 0, 0x10000, 0x100000, 'trial_factory');
+    entry(64, 0, 0x10, 0x110000, 0x100000, 'trial_a');
+    entry(96, 0, 0x11, 0x210000, 0x100000, changed ? 'replaced' : 'trial_b');
+    if (scenario === 'invalid') table[32] = 0;
+    if (scenario === 'skipped-prefix') table[32 + 28] = 1; // Encrypted factory partition.
+    return table;
+  }
+
+  function readFlash(frame: Uint8Array) {
+    // Decode the two READ_FLASH arguments, including the escaped 0xc0 in the table offset.
+    const payload: number[] = [];
+    for (let i = 9; i < frame.length - 1; i++) {
+      if (frame[i] !== 0xdb) payload.push(frame[i]);
+      else if (frame[++i] === 0xdc) payload.push(0xc0);
+      else if (frame[i] === 0xdd) payload.push(0xdb);
+      else throw Error('Bad SLIP escape');
+    }
+    if (payload.length !== 8) throw Error('Bad READ_FLASH request');
+    const view = new DataView(Uint8Array.from(payload).buffer);
+    const offset = view.getUint32(0, true);
+    const length = view.getUint32(4, true);
+    window.trial.reads.push([offset, length]);
+    if (offset === 0xc000 && length === 3072) return partitionTable();
+    if (length === 176) {
+      if (offset === 0x10000) return new Uint8Array(length).fill(0xff);
+      if (offset === 0x110000 || offset === 0x210000) {
+        const prefix = new Uint8Array(length);
+        // S3 image header, first segment header, then esp_app_desc_t through idf_ver.
+        prefix.set(words(0x03e9, 0x40381234, 0, 9, 0, 0, 0x3c000020, 256, 0xabcd5432));
+        if (scenario === 'skipped-prefix' && offset === 0x110000) prefix.fill(0, 32, 36);
+        prefix.set(encoder.encode('1.4.7'), 32 + 16);
+        prefix.set(encoder.encode(offset === 0x110000 ? 'Beacon' : 'Weather station'), 32 + 48);
+        prefix.set(encoder.encode('09:31:12'), 32 + 80);
+        prefix.set(encoder.encode('Jan 15 2026'), 32 + 96);
+        prefix.set(encoder.encode('v5.4.0'), 32 + 112);
+        return prefix;
+      }
+    }
+    if (length === 32 && (offset === 0xd000 || offset === 0xe000)) {
+      const record = new Uint8Array(length).fill(0xff);
+      if (offset === 0xe000 && scenario === 'apps-unplug') window.trial.unplug();
+      if (offset === 0xe000 && scenario === 'no-selection') return record;
+      // CRC 0x55f63774 belongs to sequence 2. The newer sequence 3 must be rejected.
+      record.set(words(offset === 0xd000 ? 3 : 2));
+      record.set(words(2, 0x55f63774), 24);
+      return record;
+    }
+    throw Error('Unexpected flash range ' + offset + '/' + length);
+  }
+
   function write(frame: Uint8Array) {
     // The first bytes (delimiter, direction, opcode) never need SLIP unescaping here.
     const op = frame[2];
@@ -41,25 +112,30 @@ function installSerial(scenario: Scenario) {
     switch (op) {
       case 8: case 13: case 5: case 7: return reply(); // SYNC, SPI_ATTACH, MEM_BEGIN, MEM_DATA
       case 0x14: return reply(words(0, 0, 0, scenario === 'wrong-chip' ? 5 : 9, 0));
-      case 10: return reply(undefined, frame[9] === 0x44 ? 0xccddeeff : 0xaabb);
+      case 10: {
+        const changed = scenario === 'changed-board' && window.trial.opens > 1;
+        return reply(undefined, frame[9] === 0x44 ? 0xccddeeff : changed ? 0xaabc : 0xaabb);
+      }
       case 6:
         reply();
         send(new TextEncoder().encode('OHAI'));
         started = true;
         return;
-      case 0xe2: return reply(words(0x164068, 9, 1, 0x8000, 0, 0, 0, 0));
+      case 0xe2: {
+        const changed = scenario === 'changed-flash' && window.trial.opens > 1;
+        return reply(words(changed ? 0x164069 : 0x164068, 9, 1, 0x8000, 0, 0, 0, 0));
+      }
       case 0xe9:
         if (scenario === 'lost') return rx.close();
         if (scenario === 'unplug') window.trial.unplug(); // A late reply must never restore the selection.
         return scenario === 'blank' ? reply() : reply(words(0xc000));
       case 0xe3: {
-        // Require the discovered offset, escaped on the wire as 00 DB DC 00 00.
-        if (frame[9] !== 0 || frame[10] !== 0xdb || frame[11] !== 0xdc) throw Error('Wrong table offset');
-        const table = new Uint8Array(3072).fill(0xff);
-        table.fill(0, 0, scenario === 'invalid' ? 64 : 32);
-        table.set(words(0x50aa, 0x10000, 0x100000));
-        table.set(new TextEncoder().encode('trial_factory'), 12);
-        return reply(table);
+        const data = readFlash(frame);
+        if (scenario === 'pause-apps' && window.trial.opens === 2 && data.length === 176) {
+          window.trial.resume = () => reply(data);
+          return;
+        }
+        return reply(data);
       }
       default: throw Error('Unexpected command ' + op);
     }
@@ -85,29 +161,40 @@ function installSerial(scenario: Scenario) {
       port.readable = port.writable = null;
     },
   };
-  const serial = Object.assign(new EventTarget(), { requestPort: async () => port });
+  const serial = Object.assign(new EventTarget(), {
+    async requestPort() {
+      window.trial.requests++;
+      return port;
+    },
+  });
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
-    commands: [], opens: 0, closes: 0,
+    commands: [], reads: [], requests: 0, opens: 0, closes: 0,
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
   };
 }
 
 async function connect(page: Page, scenario: Scenario) {
+  const forbidden: string[] = [];
+  page.on('request', request => {
+    if (/firmware-writer|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
+      forbidden.push(request.url());
+    }
+  });
   await page.addInitScript(installSerial, scenario);
   await page.goto('/');
   await page.getByTestId('connect-btn').click();
+  return forbidden;
+}
+
+async function openApps(page: Page) {
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+  await page.getByText('Apps', { exact: true }).click();
 }
 
 for (const transport of ['usb', 'uart'] as const) {
   test('shows read-only ' + transport + ' inspection after releasing the port', async ({ page }) => {
-    const forbidden: string[] = [];
-    page.on('request', request => {
-      if (/firmware-writer|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
-        forbidden.push(request.url());
-      }
-    });
-    await connect(page, transport);
+    const forbidden = await connect(page, transport);
     const summary = page.getByTestId('device-summary');
     await expect(summary).toContainText('ESP32-S3');
     await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
@@ -135,6 +222,101 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(page.getByTestId('device-summary')).toHaveCount(0);
     expect(await page.evaluate(() => window.trial.closes)).toBe(1);
   });
+
+  test('reads Apps and OTA once on demand over ' + transport, async ({ page }) => {
+    const forbidden = await connect(page, transport);
+    await openApps(page);
+    const cards = page.locator('.apps-tab__card');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.filter({ hasText: 'trial_factory' })).toContainText('Empty');
+    await expect(cards.filter({ hasText: 'trial_a' })).toContainText('Beacon');
+    const selected = cards.filter({ hasText: 'trial_b' });
+    await expect(selected).toContainText('ota_1');
+    await expect(selected).toContainText('OTA selected');
+    await expect(cards.filter({ hasText: 'OTA selected' })).toHaveCount(1);
+    await expect(page.locator('.apps-tab')).toContainText('OTA selection: ota_1 (sequence 2)');
+    for (const text of ['Weather station', '1.4.7', 'Jan 15 2026 09:31:12', 'v5.4.0', '0x40381234']) {
+      await expect(selected).toContainText(text);
+    }
+    await expect(selected.getByText('3', { exact: true })).toBeVisible();
+    await page.getByText('Partitions', { exact: true }).click();
+    await expect(page.getByRole('row', { name: /trial_b/ })).toContainText('0x210000');
+    await page.getByText('Apps', { exact: true }).click();
+    await expect(selected).toBeVisible();
+
+    const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 2, 2]);
+    expect(commands.filter(op => op === 6)).toHaveLength(2); // One upload per session.
+    expect(commands.filter(op => op === 0xe9)).toHaveLength(1); // Reuse the discovered table offset.
+    expect(reads).toEqual([
+      [0xc000, 3072], [0xc000, 3072],
+      [0x10000, 176], [0x110000, 176], [0x210000, 176],
+      [0xd000, 32], [0xe000, 32],
+    ]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('does not infer an OTA slot from a bad checksum and an erased record', async ({ page }) => {
+  await connect(page, 'no-selection');
+  await openApps(page);
+  await expect(page.locator('.apps-tab')).toContainText('No valid OTA selection found');
+  await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+  await expect(page.locator('.apps-tab__chips').getByText('OTA selected')).toHaveCount(0);
+});
+
+test('skips encrypted apps and keeps header fields aligned without a standard descriptor', async ({ page }) => {
+  await connect(page, 'skipped-prefix');
+  await openApps(page);
+  const cards = page.locator('.apps-tab__card');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0)).toContainText('Encrypted/Invalid');
+  await expect(cards.nth(1)).toContainText('No readable application descriptor');
+  await expect(cards.nth(1)).toContainText('0x40381234');
+  await expect(cards.nth(1)).not.toContainText('Beacon');
+  await expect(cards.nth(2)).toContainText('Weather station');
+  await expect(cards.nth(2)).toContainText('OTA selected');
+  expect(await page.evaluate(() => window.trial.reads)).not.toContainEqual([0x10000, 176]);
+});
+
+test('disconnect drains a pending Apps read and a fresh connection can inspect again', async ({ page }) => {
+  await connect(page, 'pause-apps');
+  await openApps(page);
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  await page.getByTestId('disconnect-btn').click();
+  await page.evaluate(() => window.trial.resume!());
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await expect(page.locator('.apps-tab__card')).toHaveCount(0);
+  expect(await page.evaluate(() => window.trial.reads.at(-1))).toEqual([0x10000, 176]);
+  await page.getByTestId('connect-btn').click();
+  await openApps(page);
+  await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+  const { requests, opens, closes } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([2, 4, 4]);
+});
+
+for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'apps-unplug'] as const) {
+  test('discards the Apps result on ' + scenario, async ({ page }) => {
+    const forbidden = await connect(page, scenario);
+    await openApps(page);
+    await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(2);
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    await expect(page.getByTestId('device-summary')).toHaveCount(0);
+    await expect(page.locator('.apps-tab__card')).toHaveCount(0);
+    const { requests, opens, commands, reads } = await page.evaluate(() => window.trial);
+    expect([requests, opens]).toEqual([1, 2]);
+    if (scenario === 'changed-board') {
+      expect(commands.slice(-4)).toEqual([8, 0x14, 10, 10]); // Stop before another upload.
+      expect(reads).toEqual([[0xc000, 3072]]);
+    }
+    if (scenario === 'changed-flash') {
+      expect(commands.at(-1)).toBe(0xe2);
+      expect(reads).toEqual([[0xc000, 3072]]);
+    }
+    if (scenario === 'changed-table') expect(reads).toEqual([[0xc000, 3072], [0xc000, 3072]]);
+    if (scenario === 'apps-unplug') expect(reads.at(-1)).toEqual([0xe000, 32]);
+    expect(forbidden).toEqual([]);
+  });
 }
 
 for (const scenario of ['blank', 'invalid'] as const) {
@@ -149,6 +331,9 @@ for (const scenario of ['blank', 'invalid'] as const) {
       await expect(page.locator('.partitions-empty')).toContainText('failed validation');
     }
     await expect(page.locator('.partition-table-row')).toHaveCount(0);
+    await page.getByText('Apps', { exact: true }).click();
+    await expect(page.locator('.apps-tab')).toContainText('Application partitions cannot be shown');
+    expect(await page.evaluate(() => window.trial.opens)).toBe(1);
   });
 }
 

@@ -189,7 +189,8 @@
 
             <v-window-item value="apps">
               <AppsTab v-if="connected" :apps="appPartitions" :active-slot-id="activeAppSlotId"
-                :active-summary="appActiveSummary" :loading="appMetadataLoading" :error="appMetadataDisplayError" />
+                :active-summary="readOnlyTrial ? '' : appActiveSummary" :ota="recordedOta"
+                :loading="appMetadataLoading" :error="appMetadataDisplayError" />
               <DisconnectedState v-else icon="mdi-application-cog-outline" :min-height="420"
                 :title="t('disconnected.defaultTitle')" :subtitle="t('disconnected.apps')" />
             </v-window-item>
@@ -718,8 +719,10 @@ import { useDialogs } from './composables/useDialogs';
 import { getLanguage, setLanguage, supportedLocales, SupportedLocale } from './plugins/i18n';
 import { readPartitionTable, probePartitionTableOffset } from './utils/partitions';
 import { detectActiveOtaSlot } from './utils/ota';
+import { createAppPartition, applyAppHeader } from './utils/applications';
+import { formatBytes } from './utils/formatBytes';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
-import { deviceBackend } from './services/deviceBackend';
+import { deviceBackend, type InspectionReader } from './services/deviceBackend';
 import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
@@ -757,7 +760,7 @@ import { FACT_GROUP_CONFIG, FACT_ICONS, getFactLabelKey } from './constants/devi
 import { findChipDocs } from './constants/chipDocsLinks';
 import { PWM_TABLE } from './utils/pwm-capabilities-table';
 import { parseNvsPartition, type NvsParseResult } from './lib/nvs/nvsParser';
-import type { AppPartitionMetadata } from './types/app-partitions';
+import type { AppPartitionMetadata, RecordedOta } from './types/app-partitions';
 import type { DeviceDetails, DeviceFact, DeviceFactGroup } from './types/device-details';
 import type { FilePreviewInfo } from './types/filesystem';
 import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsEntryType, LittlefsUploadPayload } from './types/littlefs';
@@ -2722,20 +2725,6 @@ function refreshDocumentationFacts(locale: string) {
   };
 }
 
-// Human-friendly byte formatter with units.
-function formatBytes(bytes: number | null | undefined): string | null {
-  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return null;
-  const units = ['bytes', 'KB', 'MB', 'GB'];
-  let idx = 0;
-  let value = bytes;
-  while (value >= 1024 && idx < units.length - 1) {
-    value /= 1024;
-    idx += 1;
-  }
-  const formatted = value % 1 === 0 ? value.toFixed(0) : value.toFixed(1);
-  return `${formatted} ${units[idx]}`;
-}
-
 // Normalize different error shapes to a readable message.
 function formatErrorMessage(error: unknown): string {
   if (error == null) {
@@ -4048,6 +4037,8 @@ const isE2E =
 const serialSupported = isE2E || 'serial' in navigator;
 const readOnlyTrial = deviceBackend.kind === 'espstub';
 let pendingS3: AbortController | null = null;
+const inspectionReader = shallowRef<InspectionReader | null>(null);
+const recordedOta = shallowRef<RecordedOta | null>(null);
 const { t } = useI18n();
 const serialPortPicker = reactive({
   visible: false,
@@ -4318,7 +4309,7 @@ const partitionFlashSizeLabel = computed(() => chipDetails.value?.flashSize ?? n
 const partitionTable = ref<PartitionTableEntry[]>([]);
 const partitionTableReadError = ref<string | { reason: 'invalid' } | null>(null);
 const appMetadataDisplayError = computed(() => {
-  if (partitionTableReadError.value) {
+  if (partitionTableReadError.value || (readOnlyTrial && !partitionTable.value.length)) {
     return t('apps.alerts.partitionTableUnavailable');
   }
   return appMetadataError.value;
@@ -4332,7 +4323,7 @@ const navigationItems = computed(() => [
     title: t('navigation.apps'),
     value: 'apps',
     icon: 'mdi-application',
-    disabled: !connected.value || maintenanceNavigationLocked.value,
+    disabled: !connected.value || (!readOnlyTrial && maintenanceNavigationLocked.value),
   },
   {
     title: t('navigation.nvs'),
@@ -4609,10 +4600,10 @@ watch(selectedBaud, async (value, oldValue) => {
 });
 
 watch(activeTab, value => {
-  if (readOnlyTrial) return;
   if (value === 'apps') {
     void loadAppMetadata();
   }
+  if (readOnlyTrial) return;
   if (value === 'spiffs') {
     void ensureSpiffsReady();
   }
@@ -4858,13 +4849,8 @@ async function analyzeAppPartitions(loaderInstance: ESPLoader, partitions: Parti
   const results: AppPartitionMetadata[] = [];
 
   for (const entry of appEntries) {
-    const slotLabel =
-      entry.subtype === 0x00
-        ? "factory"
-        : entry.subtype >= 0x10 && entry.subtype <= 0x1f
-          ? `ota_${entry.subtype - 0x10}`
-          : `subtype_0x${entry.subtype.toString(16)}`;
-
+    const appInfo = createAppPartition(entry);
+    const { slotLabel } = appInfo;
     const readSize = Math.min(APP_SCAN_LENGTH, entry.size || APP_SCAN_LENGTH);
     let buffer: Uint8Array | null = null;
     let imageError: string | null = null;
@@ -4879,34 +4865,6 @@ async function analyzeAppPartitions(loaderInstance: ESPLoader, partitions: Parti
     } else {
       imageError = "Partition too small to contain app image header.";
     }
-
-    const offsetHex = `0x${entry.offset.toString(16).toUpperCase()}`;
-    const sizeText = formatBytes(entry.size) ?? `${entry.size} bytes`;
-    const displayName = entry.label?.trim() || slotLabel.toUpperCase();
-
-    const appInfo: AppPartitionMetadata = {
-      key: `${slotLabel}-${entry.offset}`,
-      label: displayName,
-      slotLabel,
-      subtype: entry.subtype,
-      offset: entry.offset,
-      offsetHex,
-      size: entry.size,
-      sizeText,
-      isActive: false,
-      valid: false,
-      segmentCount: null,
-      entryAddress: null,
-      entryAddressHex: null,
-      projectName: null,
-      version: null,
-      built: null,
-      buildDate: null,
-      buildTime: null,
-      idfVersion: null,
-      descriptorFound: false,
-      error: null,
-    };
 
     if (imageError) {
       appInfo.error = imageError;
@@ -4929,27 +4887,7 @@ async function analyzeAppPartitions(loaderInstance: ESPLoader, partitions: Parti
       continue;
     }
 
-    appInfo.valid = true;
-    appInfo.segmentCount = buffer[1];
-    appInfo.entryAddress = readUint32LE(buffer, 4);
-    appInfo.entryAddressHex =
-      appInfo.entryAddress != null ? `0x${appInfo.entryAddress.toString(16).toUpperCase()}` : null;
-
-    const descriptor = extractAppDescriptor(buffer);
-    if (descriptor) {
-      appInfo.descriptorFound = true;
-      appInfo.projectName = descriptor.projectName || null;
-      appInfo.version = descriptor.version || null;
-      appInfo.buildTime = descriptor.time || null;
-      appInfo.buildDate = descriptor.date || null;
-      appInfo.idfVersion = descriptor.idfVersion || null;
-
-      const builtParts: string[] = [];
-      if (descriptor.date) builtParts.push(descriptor.date);
-      if (descriptor.time) builtParts.push(descriptor.time);
-      appInfo.built = builtParts.join(" ").trim() || null;
-    }
-
+    applyAppHeader(appInfo, buffer, extractAppDescriptor(buffer));
     results.push(appInfo);
   }
 
@@ -5002,12 +4940,32 @@ async function analyzeAppPartitions(loaderInstance: ESPLoader, partitions: Parti
 
 // Reset cached application metadata.
 function resetAppMetadata() {
+  recordedOta.value = null;
   appPartitions.value = [];
   appMetadataLoading.value = false;
   appMetadataError.value = null;
   activeAppSlotId.value = null;
   appActiveSummary.value = 'Active slot unknown.';
   appMetadataLoaded.value = false;
+}
+
+async function loadInspectedApps(reader: InspectionReader) {
+  appMetadataLoading.value = true;
+  try {
+    const result = await reader.readApplications();
+    if (reader !== inspectionReader.value) return;
+    appPartitions.value = result.apps;
+    recordedOta.value = result.ota;
+    appMetadataLoaded.value = true;
+  } catch (error) {
+    if (reader !== inspectionReader.value) return;
+    appendLog(`Application inspection failed: ${formatErrorMessage(error)}`, '[ESPConnect-Warn]');
+    // The board or its layout may have changed while the port was released.
+    await disconnect();
+    showToast(t('apps.inspection.readFailed'), { color: 'error' });
+  } finally {
+    if (reader === inspectionReader.value) appMetadataLoading.value = false;
+  }
 }
 
 // Load application metadata from flash partitions.
@@ -5017,6 +4975,13 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
     return;
   }
   if (!force && appMetadataLoaded.value) {
+    return;
+  }
+  if (readOnlyTrial) {
+    const reader = inspectionReader.value;
+    if (connected.value && reader && partitionTable.value.some(entry => entry.type === 0)) {
+      await loadInspectedApps(reader);
+    }
     return;
   }
   const loaderInstance = loader.value;
@@ -6058,7 +6023,14 @@ async function enterUserFirmware() {
 // Disconnect transport cleanly and reset local state.
 async function disconnectTransport() {
   pendingS3?.abort();
+  const reader = inspectionReader.value;
+  inspectionReader.value = null;
   try {
+    if (reader) {
+      // Ignore a second USB disconnect while the in-flight read releases its streams.
+      currentPort.value = null;
+      await reader.close();
+    }
     if (monitorActive.value) {
       await stopMonitor({ returnToMaintenance: false });
     } else {
@@ -6478,6 +6450,7 @@ async function connect() {
       await readLegacyPartitions(client, esp.chipName);
     } else {
       const { table } = device;
+      inspectionReader.value = device.reader;
       flashSizeBytes.value = device.flashBytes ?? null;
       partitionTableOffset.value = table.status === 'ok' ? table.tableOffset : 0x8000;
       partitionTable.value = table.status === 'ok' ? table.entries : [];
@@ -7704,6 +7677,7 @@ function cancelSerialPortSelection() {
 // Disconnect transport when the page is about to unload.
 function handleBeforeUnload() {
   pendingS3?.abort();
+  void inspectionReader.value?.close();
   if (connected.value && transport.value) {
     transport.value.disconnect();
   }

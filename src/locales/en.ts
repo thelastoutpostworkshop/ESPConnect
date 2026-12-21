@@ -232,6 +232,17 @@ const en = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'OTA selected',
+      selection: 'OTA selection: {slot} (sequence {sequence})',
+      noSelection: 'No valid OTA selection found',
+      unavailable: 'OTA selection unavailable.',
+      empty: 'Empty header',
+      arduinoBuild: 'These details describe the Arduino build. The sketch name is unavailable.',
+      erasedHeader: 'The application header is erased.',
+      noDescriptor: 'No readable application descriptor in the image header.',
+      readFailed: 'Could not verify the device or read its applications. Reconnect to try again.',
+    },
     alerts: {
       readingMetadata: 'Reading application metadata…',
       noApplications: 'No application partitions detected.',

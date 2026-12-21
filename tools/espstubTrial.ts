@@ -1,15 +1,85 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
-import { inspectDevice } from '../../ESPStub/client/src/assembly';
+import { inspect, inspectDevice, type DeviceInspection, type Log, type Scan } from '../../ESPStub/client/src/assembly';
+import { applyAppHeader, createAppPartition } from '../src/utils/applications';
+import type { ApplicationInspection } from '../src/types/app-partitions';
 import { describeEsp32S3 } from '../src/services/chipMetadata/esp32s3';
 import { buildSecurityFacts } from '../src/services/securityInfo';
-import type { DeviceBackend, InspectS3 } from '../src/services/deviceBackend';
+import type { DeviceBackend, InspectionReader, InspectS3 } from '../src/services/deviceBackend';
+
+function appDetails({ applications, applicationReads, ota }: Scan): ApplicationInspection {
+  if (!applications || !applicationReads || !ota) throw new Error('Incomplete application inspection');
+  // Encrypted or malformed entries have no prefix. Never pair these arrays by index.
+  const prefixes = new Map(applicationReads.map(({ offset, bytes }) => [offset, bytes]));
+  const apps = applications.map(app => {
+    const card = createAppPartition(app);
+    if (app.status === 'identified' || app.status === 'no-descriptor' || app.status === 'invalid-descriptor') {
+      const header = prefixes.get(app.offset);
+      if (!header || header.length < 8) throw new Error('Missing application header');
+      applyAppHeader(card, header, app.status === 'identified' ? app : null);
+    } else if (app.status === 'erased-prefix') {
+      card.erasedPrefix = true;
+    }
+    return card;
+  });
+
+  if (ota.status === 'selected') {
+    const selected = apps.find(app => app.offset === ota.offset && app.subtype === 0x10 + ota.slot);
+    if (!selected) throw new Error('OTA selection does not match the application layout');
+    return {
+      apps,
+      ota: { status: 'selected', slotLabel: selected.slotLabel, offset: ota.offset, sequence: ota.sequence },
+    };
+  }
+  const status = ota.status === 'no-slots' ? 'absent' : ota.status;
+  return { apps, ota: { status: status === 'absent' || status === 'no-selection' ? status : 'unavailable' } };
+}
+
+function createReader(port: SerialPort, device: DeviceInspection, log: Log): InspectionReader | null {
+  const { table, mac, jedec } = device;
+  if (table.status !== 'ok') return null;
+
+  // Hold the permission and identity only. Each operation opens and releases the port itself.
+  const controller = new AbortController();
+  const { signal } = controller;
+  const identity = {
+    expectedMac: mac,
+    expectedJedec: jedec,
+    tableOffset: table.tableOffset,
+    expectedTable: table.bytes.slice(),
+  };
+  let pending: Promise<Scan> | null = null;
+
+  return {
+    async readApplications() {
+      signal.throwIfAborted();
+      if (pending) throw new Error('An inspection is already in progress');
+      log('info', 'Reading application headers and OTA selection.');
+      pending = inspect(port, log, { ...identity, signal, firmware: true });
+      try {
+        const scan = await pending;
+        signal.throwIfAborted();
+        const result = appDetails(scan);
+        log('info', `Read ${result.apps.length} application partitions. OTA: ${scan.ota?.status}. Port released.`);
+        return result;
+      } finally {
+        pending = null;
+      }
+    },
+    async close() {
+      controller.abort();
+      // The read caller handles errors. Wait for ESPStub's reset and close before allowing reconnect.
+      await pending?.catch(() => {});
+    },
+  };
+}
 
 export const inspectS3: InspectS3 = async (port, signal, log) => {
   log('Inspecting ESP32-S3 with ESPStub in read-only mode.');
-  const snapshot = await inspectDevice(port, (direction, message) => {
+  const onLog: Log = (direction, message) => {
     if (direction === 'info') log(message);
-  }, { signal });
+  };
+  const snapshot = await inspectDevice(port, onLog, { signal });
   signal.throwIfAborted();
   const { metadata, mac, security, jedec, table } = snapshot;
   const { chipName, flashBytes } = metadata;
@@ -32,6 +102,7 @@ export const inspectS3: InspectS3 = async (port, signal, log) => {
       securityFacts: buildSecurityFacts(security, chipName),
     },
     metadata: describeEsp32S3({ ...metadata, macAddress: mac }),
+    reader: createReader(port, snapshot, onLog),
     flashId: jedec,
     flashBytes,
     table,

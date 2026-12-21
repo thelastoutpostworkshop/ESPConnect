@@ -232,6 +232,17 @@ const vi = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'Đã chọn qua OTA',
+      selection: 'Lựa chọn OTA: {slot} (số thứ tự {sequence})',
+      noSelection: 'Không tìm thấy lựa chọn OTA hợp lệ',
+      unavailable: 'Không có thông tin về lựa chọn OTA.',
+      empty: 'Tiêu đề trống',
+      arduinoBuild: 'Đây là thông tin bản dựng Arduino. Không có tên sketch.',
+      erasedHeader: 'Tiêu đề ứng dụng đã bị xóa.',
+      noDescriptor: 'Không có bộ mô tả ứng dụng đọc được trong tiêu đề ảnh.',
+      readFailed: 'Không thể xác minh thiết bị hoặc đọc các ứng dụng. Hãy kết nối lại để thử lại.',
+    },
     alerts: {
       readingMetadata: 'Đang đọc siêu dữ liệu ứng dụng…',
       noApplications: 'Không phát hiện thấy phân vùng ứng dụng nào.',

@@ -232,6 +232,17 @@ const cs = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'Vybráno přes OTA',
+      selection: 'Výběr OTA: {slot} (sekvence {sequence})',
+      noSelection: 'Nenalezen platný výběr OTA',
+      unavailable: 'Výběr OTA není k dispozici.',
+      empty: 'Prázdná hlavička',
+      arduinoBuild: 'Tyto údaje popisují sestavení Arduina. Název sketche není k dispozici.',
+      erasedHeader: 'Hlavička aplikace je vymazaná.',
+      noDescriptor: 'V hlavičce obrazu není čitelný deskriptor aplikace.',
+      readFailed: 'Zařízení se nepodařilo ověřit nebo přečíst jeho aplikace. Připojte se znovu.',
+    },
     alerts: {
       readingMetadata: 'Čtení metadat aplikace…',
       noApplications: 'Nebyly detekovány žádné aplikační oddíly.',

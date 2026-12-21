@@ -194,7 +194,17 @@ export function createEsptoolClient(options: EsptoolOptions): EsptoolClient {
       if (offset === PARTITION_TABLE_OFFSET) {
         return mockPartitionTable.subarray(0, length);
       }
-      return new Uint8Array(length);
+      const bytes = new Uint8Array(length);
+      if (offset === 0x10000 && length >= 0x1100) {
+        // Exercise the legacy search for a descriptor beyond the standard prefix.
+        const view = new DataView(bytes.buffer);
+        bytes.set([0xe9, 3]);
+        view.setUint32(4, 0x40381234, true);
+        view.setUint32(0x1000, 0xabcd5432, true);
+        bytes.set(textEncoder.encode('1.4.7'), 0x1000 + 16);
+        bytes.set(textEncoder.encode('Weather station'), 0x1000 + 48);
+      }
+      return bytes;
     },
     readRegister: async (address) => (address ^ 0xa5a5a5a5) >>> 0,
     writeRegister: async () => {

@@ -231,6 +231,17 @@ const zh = {
     },
   },
   apps: {
+    inspection: {
+      selected: 'OTA 已选中',
+      selection: 'OTA 选择：{slot}（序列号 {sequence}）',
+      noSelection: '未找到有效的 OTA 选择',
+      unavailable: '无法获取 OTA 选择信息。',
+      empty: '空白头部',
+      arduinoBuild: '这些信息来自 Arduino 构建，无法获取草图名称。',
+      erasedHeader: '应用程序头已被擦除。',
+      noDescriptor: '镜像头中没有可读取的应用程序描述符。',
+      readFailed: '无法验证设备或读取其应用程序。请重新连接后再试。',
+    },
     alerts: {
       readingMetadata: '正在读取应用程序元数据…',
       noApplications: '未检测到应用分区。',

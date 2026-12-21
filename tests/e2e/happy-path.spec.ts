@@ -192,6 +192,17 @@ test('Partitions table shows rows', async ({ page }) => {
   await expect.poll(async () => page.locator('.partition-table-row').count()).toBeGreaterThan(2);
 });
 
+test('legacy Apps keeps factory status and the extended descriptor scan', async ({ page }) => {
+  await connectHappyPath(page);
+  await page.getByText('Apps', { exact: true }).click();
+  const card = page.locator('.apps-tab__card');
+  await expect(card).toContainText('factory');
+  await expect(card.getByText('Active', { exact: true })).toBeVisible();
+  await expect(card).toContainText('Weather station');
+  await expect(card).toContainText('1.4.7');
+  await expect(card).toContainText('0x40381234');
+});
+
 test('Session log updates', async ({ page }) => {
   await connectHappyPath(page);
 
