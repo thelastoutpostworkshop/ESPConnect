@@ -5,6 +5,9 @@ import {
   isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
   type DeviceInspection, type Log, type Scan, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
+import {
+  readRegister, writeRegister, s3Registers, RegisterTestRefusedError, RegisterRestoreError,
+} from '../../ESPStub/client/src/diagnostics';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
@@ -86,7 +89,7 @@ function createReader(
     if (pending) throw new Error('An inspection is already in progress');
     if (fromTable && !layout) throw new Error('Partition table unavailable');
     const uartSyncBaudRate = selectedRate();
-    if (device.transport === 'uart') log('info', `Opening UART at ${uartSyncBaudRate} bps.`);
+    log('info', device.transport === 'uart' ? `Opening UART at ${uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
     const operation = run({ ...identity, ...(fromTable && layout), signal: active, uartSyncBaudRate });
     pending = operation;
     try {
@@ -106,6 +109,25 @@ function createReader(
   }
 
   return {
+    // These sessions use the ROM directly. No flash layout or RAM upload is needed.
+    diagnostics: {
+      registers: s3Registers,
+      read(address) {
+        return session(false, undefined, ({ signal, uartSyncBaudRate }) =>
+          readRegister(port, address, { expectedMac: mac, signal, uartSyncBaudRate }));
+      },
+      async test(address, value, mask) {
+        try {
+          const result = await session(false, undefined, ({ signal, uartSyncBaudRate }) =>
+            writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate }));
+          return { status: 'ok', ...result };
+        } catch (error) {
+          if (error instanceof RegisterTestRefusedError) return { status: 'refused' };
+          if (error instanceof RegisterRestoreError) return { status: 'restoreFailed' };
+          throw error;
+        }
+      },
+    },
     async readFlash(request) {
       const { onProgress, signal: cancel } = request;
       log('info', request.mode === 'entire' ? 'Reading the entire flash twice for verification.' : 'Reading flash regions.');

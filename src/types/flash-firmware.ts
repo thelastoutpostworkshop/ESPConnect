@@ -31,6 +31,7 @@ export type FlashPartitionOption = {
 export type RegisterOption = {
   label: string;
   address: string;
+  writeMask?: string;
   description: string;
   link: string | null;
 };

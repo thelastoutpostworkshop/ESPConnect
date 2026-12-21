@@ -33,7 +33,7 @@
             <v-icon start>mdi-download-multiple</v-icon>
             {{ t('flashFirmware.backup.downloadSelectedPartition') }}
           </v-btn>
-          <v-btn color="error" variant="tonal" :disabled="writeAndRegisterDisabled || selectedPartition === null"
+          <v-btn color="error" variant="tonal" :disabled="flashWriteDisabled || selectedPartition === null"
             @click="emit('erase-flash', { mode: 'partition', partition: selectedPartition })">
             <v-icon start>mdi-delete-empty</v-icon>
             {{ t('flashFirmware.backup.eraseSelectedPartition') }}
@@ -77,12 +77,12 @@
           <v-icon start>mdi-download</v-icon>
           {{ t('flashFirmware.backup.downloadEntireFlash') }}
         </v-btn>
-        <v-btn color="error" variant="tonal" :disabled="writeAndRegisterDisabled"
+        <v-btn color="error" variant="tonal" :disabled="flashWriteDisabled"
           @click="emit('erase-flash', { mode: 'region', offset: flashReadOffset, length: flashReadLength })">
           <v-icon start>mdi-select-remove</v-icon>
           {{ t('flashFirmware.backup.eraseRegion') }}
         </v-btn>
-        <v-btn color="error" variant="outlined" :disabled="writeAndRegisterDisabled"
+        <v-btn color="error" variant="outlined" :disabled="flashWriteDisabled"
           @click="emit('erase-flash', { mode: 'full' })">
           <v-icon start>mdi-delete-sweep</v-icon>
           {{ t('flashFirmware.backup.eraseEntireFlash') }}
@@ -102,17 +102,17 @@
       <v-row class="mb-2" density="comfortable">
         <v-col cols="12" md="8">
           <v-file-input :label="t('flashFirmware.firmware.binaryLabel')" prepend-icon="mdi-file-upload" accept=".bin"
-            density="comfortable" :disabled="writeAndRegisterDisabled"
+            density="comfortable" :disabled="flashWriteDisabled"
             @update:model-value="value => emit('firmware-input', value)" />
         </v-col>
         <v-col cols="12" md="4">
         <v-text-field :model-value="flashOffset" :label="t('flashFirmware.firmware.flashOffset')" placeholder="0x0" density="comfortable"
-            :disabled="writeAndRegisterDisabled" @update:model-value="value => emit('update:flashOffset', value)"
+            :disabled="flashWriteDisabled" @update:model-value="value => emit('update:flashOffset', value)"
             data-testid="flash-offset-input" />
         </v-col>
         <v-col cols="12" md="4">
           <v-select :model-value="selectedPreset" :items="offsetPresets" :label="t('flashFirmware.firmware.recommendedOffsets')" item-title="label"
-            item-value="value" clearable density="comfortable" :disabled="writeAndRegisterDisabled"
+            item-value="value" clearable density="comfortable" :disabled="flashWriteDisabled"
             data-testid="flash-preset-select"
             @update:model-value="value => handlePresetChange(value)">
             <template #item="{ props, item }">
@@ -135,13 +135,13 @@
       </v-row>
 
       <v-checkbox :model-value="eraseFlash" :label="t('flashFirmware.firmware.eraseBeforeFlash')" density="comfortable" hide-details
-        :disabled="writeAndRegisterDisabled" @update:model-value="value => emit('update:eraseFlash', value === true)" />
+        :disabled="flashWriteDisabled" @update:model-value="value => emit('update:eraseFlash', value === true)" />
 
       <p v-if="!inspectionOnly" class="flash-tools__hint text-medium-emphasis">
         {{ t('flashFirmware.firmware.hint') }}
       </p>
 
-      <v-btn color="primary" size="large" block class="mt-2" :disabled="!canFlash || writeAndRegisterDisabled"
+      <v-btn color="primary" size="large" block class="mt-2" :disabled="!canFlash || flashWriteDisabled"
         @click="emit('flash')">
         <v-icon start>mdi-lightning-bolt</v-icon>
         {{ t('flashFirmware.firmware.flashButton') }}
@@ -156,15 +156,15 @@
       <span class="font-weight-black">{{ t('flashFirmware.registerAccess.title') }}</span>
     </template>
     <v-card-text class="tools-card__body">
+      <p v-if="inspectionOnly" class="flash-tools__hint text-medium-emphasis">
+        {{ t('flashFirmware.registerAccess.hint') }}
+      </p>
       <v-autocomplete v-if="registerOptions.length" class="register-quick-select" :items="registerOptions"
         item-title="label" item-value="address" density="comfortable" variant="outlined" hide-details
-        :label="t('flashFirmware.registerAccess.quickSelectLabel')" :model-value="selectedRegisterAddress" :return-object="false" clearable
-        :disabled="inspectionOnly" @update:model-value="handleRegisterSelect">
+        :label="t('flashFirmware.registerAccess.quickSelectLabel')" :model-value="selectedRegisterInfo?.address ?? null" :return-object="false" clearable
+        :disabled="registerBusy" @update:model-value="value => emit('select-register', value)">
         <template #item="{ props, item }">
-          <v-list-item v-bind="props">
-            <v-list-item-title>{{ resolveSelectItemLabel(item) }}</v-list-item-title>
-            <v-list-item-subtitle>{{ resolveSelectItemAddress(item) }}</v-list-item-subtitle>
-          </v-list-item>
+          <v-list-item v-bind="props" :subtitle="resolveSelectItemAddress(item)" />
         </template>
         <template #selection="{ item }">
           <span>{{ resolveSelectItemLabel(item) }}</span>
@@ -174,40 +174,52 @@
         class="register-info">
         <div class="register-info__title">{{ selectedRegisterInfo.label }}</div>
         <div class="register-info__address">{{ selectedRegisterInfo.address }}</div>
-        <div class="register-info__description">{{ selectedRegisterInfo.description }}</div>
+        <div v-if="inspectionOnly" class="register-info__description">
+          {{ allowedMask ? t('flashFirmware.registerAccess.allowedMask', { mask: allowedMask }) : t('flashFirmware.registerAccess.readOnly') }}
+        </div>
+        <div v-else class="register-info__description">{{ selectedRegisterInfo.description }}</div>
         <div class="register-info__link" v-if="selectedRegisterInfo.link">
           <a :href="selectedRegisterInfo.link" target="_blank" rel="noopener">{{ t('flashFirmware.registerAccess.referenceLink') }}</a>
         </div>
       </v-alert>
       <v-alert v-else-if="registerReference" type="info" variant="tonal" border="start" density="comfortable"
         class="register-info">
-        <div class="register-info__title">{{ registerReference.title }}</div>
+        <div v-if="inspectionOnly">{{ t('flashFirmware.registerAccess.unsupported') }}</div>
+        <div v-else class="register-info__title">{{ registerReference.title }}</div>
         <div class="register-info__link">
           <a :href="registerReference.url" target="_blank" rel="noopener">{{ t('flashFirmware.registerAccess.technicalReferenceLink') }}</a>
         </div>
       </v-alert>
       <v-row density="comfortable">
-        <v-col cols="12" md="6">
-          <v-text-field :model-value="registerAddress" :label="t('flashFirmware.registerAccess.registerAddress')" placeholder="0x60000000"
-            density="comfortable" :disabled="writeAndRegisterDisabled" data-testid="register-address-input"
+        <v-col cols="12" :md="inspectionOnly ? 4 : 6">
+          <v-text-field :model-value="registerAddress" :label="t('flashFirmware.registerAccess.registerAddress')" :placeholder="inspectionOnly ? '0x60004004' : '0x60000000'"
+            density="comfortable" :disabled="registerBusy" data-testid="register-address-input"
             @update:model-value="value => emit('update:registerAddress', value)" />
         </v-col>
-        <v-col cols="12" md="6">
+        <v-col cols="12" :md="inspectionOnly ? 4 : 6">
           <v-text-field :model-value="registerValue" :label="t('flashFirmware.registerAccess.valueLabel')" placeholder="0x0" density="comfortable"
-            :disabled="writeAndRegisterDisabled" data-testid="register-value-input"
+            :disabled="registerValueDisabled" data-testid="register-value-input"
             @update:model-value="value => emit('update:registerValue', value)" />
         </v-col>
+        <v-col v-if="inspectionOnly" cols="12" md="4">
+          <v-text-field :model-value="registerMask" :label="t('flashFirmware.registerAccess.maskLabel')" placeholder="0x0"
+            density="comfortable" :disabled="registerValueDisabled" data-testid="register-mask-input"
+            @update:model-value="value => emit('update:registerMask', value)" />
+        </v-col>
       </v-row>
+      <p v-if="inspectionOnly && allowedMask && !validRegisterTest" class="flash-tools__hint text-medium-emphasis">
+        {{ t('flashFirmware.registerAccess.invalidTest', { mask: allowedMask }) }}
+      </p>
       <div class="tools-card__actions">
-        <v-btn color="primary" variant="tonal" :disabled="writeAndRegisterDisabled" @click="emit('read-register')"
+        <v-btn color="primary" variant="tonal" :disabled="registerBusy || (inspectionOnly && !selectedRegisterInfo)" @click="emit('read-register')"
           data-testid="register-read-btn">
           <v-icon start>mdi-eye</v-icon>
           {{ t('flashFirmware.registerAccess.readButton') }}
         </v-btn>
-        <v-btn color="primary" variant="text" :disabled="writeAndRegisterDisabled" @click="emit('write-register')"
+        <v-btn color="primary" variant="text" :disabled="registerBusy || (inspectionOnly && !validRegisterTest)" @click="emit('write-register')"
           data-testid="register-write-btn">
           <v-icon start>mdi-pencil</v-icon>
-          {{ t('flashFirmware.registerAccess.writeButton') }}
+          {{ t(inspectionOnly ? 'flashFirmware.registerAccess.testButton' : 'flashFirmware.registerAccess.writeButton') }}
         </v-btn>
       </div>
       <v-alert v-if="registerStatus" :type="registerStatusType" variant="tonal" density="comfortable" border="start"
@@ -271,6 +283,7 @@
       </v-alert>
       <v-alert v-else-if="md5Result" type="success" variant="tonal" density="comfortable" border="start" class="mt-3">
         {{ t('flashFirmware.integrity.md5Label') }} <code>{{ md5Result }}</code>
+        <span v-if="md5Connection"> · {{ md5Connection }}</span>
       </v-alert>
     </v-card-text>
   </v-card>
@@ -321,7 +334,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type {
   AlertType,
@@ -352,6 +365,9 @@ const props = withDefaults(
     downloadStopping?: boolean;
     registerAddress?: string;
     registerValue?: string;
+    registerMask?: string;
+    selectedRegisterInfo?: RegisterOption | null;
+    validRegisterTest?: boolean;
     registerOptions?: RegisterOption[];
     registerReference?: RegisterReference | null;
     registerReadResult?: string | null;
@@ -360,6 +376,7 @@ const props = withDefaults(
     md5Offset?: string;
     md5Length?: string;
     md5Result?: string | null;
+    md5Connection?: string;
     md5Status?: string | null;
     md5StatusType?: AlertType;
     flashReadOffset?: string;
@@ -411,6 +428,7 @@ const emit = defineEmits<{
   (e: 'apply-preset', value: string | number | null): void;
   (e: 'update:registerAddress', value: string): void;
   (e: 'update:registerValue', value: string): void;
+  (e: 'update:registerMask', value: string): void;
   (e: 'read-register'): void;
   (e: 'write-register'): void;
   (e: 'update:md5Offset', value: string): void;
@@ -432,15 +450,16 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const writeAndRegisterDisabled = computed(() => props.inspectionOnly || props.busy || props.maintenanceBusy);
+const registerBusy = computed(() => props.busy || props.maintenanceBusy);
+const allowedMask = computed(() => props.selectedRegisterInfo?.writeMask);
+const registerValueDisabled = computed(() => registerBusy.value || (props.inspectionOnly && !allowedMask.value));
+const flashWriteDisabled = computed(() => props.inspectionOnly || props.busy || props.maintenanceBusy);
 
 function handlePresetChange(value: string | number | null) {
   emit('update:selectedPreset', value);
   emit('apply-preset', value);
 }
 
-const selectedRegisterAddress = ref<string | null>(null);
-const selectedRegisterInfo = ref<RegisterOption | null>(null);
 const integrityPartition = computed<PartitionOptionValue | null>(() => props.integrityPartition ?? null);
 
 function handleIntegrityPartitionSelect(value: PartitionOptionValue | null) {
@@ -486,49 +505,6 @@ function resolvePartitionColor(option: unknown): string {
     }
   }
   return PARTITION_COLOR_FALLBACK;
-}
-
-function normalizeRegisterAddress(value: unknown): string | null {
-  if (value == null) return null;
-  const text = typeof value === 'string' ? value : String(value);
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const numeric = trimmed.startsWith('0x') ? Number.parseInt(trimmed, 16) : Number.parseInt(trimmed, 10);
-  if (!Number.isFinite(numeric)) return null;
-  return '0x' + numeric.toString(16).toUpperCase();
-}
-
-function syncSelectedRegister() {
-  const normalized = normalizeRegisterAddress(props.registerAddress);
-  const match =
-    normalized &&
-    props.registerOptions.find(option => normalizeRegisterAddress(option.address) === normalized);
-  selectedRegisterAddress.value = match ? match.address : null;
-  selectedRegisterInfo.value = match || null;
-}
-
-watch(
-  () => [props.registerAddress, props.registerOptions] as const,
-  () => {
-    syncSelectedRegister();
-  },
-  { immediate: true },
-);
-
-function handleRegisterSelect(value: string | null) {
-  if (!value) {
-    selectedRegisterAddress.value = null;
-    selectedRegisterInfo.value = null;
-    emit('select-register', null);
-    return;
-  }
-  const normalized = normalizeRegisterAddress(value);
-  const match =
-    normalized &&
-    props.registerOptions.find(option => normalizeRegisterAddress(option.address) === normalized);
-  selectedRegisterAddress.value = match ? match.address : value;
-  selectedRegisterInfo.value = match || null;
-  emit('select-register', value);
 }
 </script>
 

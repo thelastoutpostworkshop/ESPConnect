@@ -41,9 +41,20 @@ export type FlashDownloadRequest = {
   | { mode: 'regions'; ranges: readonly FlashRange[]; fromTable: boolean }
 );
 
+export interface RegisterDiagnostics {
+  readonly registers: readonly { readonly name: string; readonly address: number; readonly writeMask: number }[];
+  read(address: number): Promise<number>;
+  test(address: number, value: number, mask: number): Promise<
+    | { status: 'ok'; before: number; after: number; restored: number }
+    | { status: 'refused' }
+    | { status: 'restoreFailed' }
+  >;
+}
+
 // A reader keeps the chosen port and verified identity between short sessions.
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
+  readonly diagnostics: RegisterDiagnostics;
   readFlash(request: FlashDownloadRequest): Promise<Uint8Array[]>;
   flashMd5(range: FlashRange, fromTable: boolean, signal: AbortSignal): Promise<string>;
   readApplications(): Promise<ApplicationInspection>;

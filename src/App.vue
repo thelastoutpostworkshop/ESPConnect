@@ -217,11 +217,12 @@
                 :flash-progress="flashProgress" :flash-progress-dialog="flashProgressDialog"
                 :maintenance-busy="maintenanceBusy || inspectionBusy" :inspection-only="readOnlyTrial"
                 :computing-md5="computingMd5" :download-stopping="readOnlyTrial && downloadCancelRequested"
-                :register-address="registerAddress" :register-value="registerValue"
+                :register-address="registerAddress" :register-value="registerValue" v-model:register-mask="registerMask"
+                :selected-register-info="selectedRegisterInfo" :valid-register-test="!!registerTest"
                 :register-read-result="registerReadResult" :register-status="registerStatus"
                 :register-status-type="registerStatusType" :register-options="registerOptions"
                 :register-reference="registerReference" :md5-offset="md5Offset" :md5-length="md5Length"
-                :md5-result="md5Result" :md5-status="md5Status" :md5-status-type="md5StatusType"
+                :md5-result="md5Result" :md5-connection="md5Connection" :md5-status="md5Status" :md5-status-type="md5StatusType"
                 :flash-read-offset="flashReadOffset" :flash-read-length="flashReadLength"
                 :flash-read-status="flashReadStatus" :flash-read-status-type="flashReadStatusType"
                 :partition-options="partitionDownloadOptions" :selected-partition="selectedPartitionDownload"
@@ -741,6 +742,7 @@ import { readPartitionTable, probePartitionTableOffset } from './utils/partition
 import { detectActiveOtaSlot } from './utils/ota';
 import { createAppPartition, applyAppHeader } from './utils/applications';
 import { formatBytes } from './utils/formatBytes';
+import { connectionLabel } from './utils/connectionLabel';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
 import { deviceBackend, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
 import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
@@ -4210,25 +4212,35 @@ const nvsState = reactive<{
   error: null,
   result: null,
 });
-const registerAddress = ref('0x0');
+const registerAddress = ref(readOnlyTrial ? '' : '0x0');
+const registerMask = ref('');
 const registerValue = ref('');
 const registerReadResult = ref<string | null>(null);
 const registerStatus = ref<string | null>(null);
 const registerStatusType = ref<AlertType>('info');
 const registerOptions = ref<RegisterOption[]>([]);
 const registerReference = ref<RegisterReference | null>(null);
-const registerOptionLookup = computed(() => {
-  const map = new Map();
-  for (const option of registerOptions.value) {
-    const normalized = normalizeRegisterAddressValue(option.address);
-    if (normalized && !map.has(normalized)) {
-      map.set(normalized, {
-        ...option,
-        address: normalized,
-      });
-    }
-  }
-  return map;
+const registerOptionLookup = computed(() => new Map(registerOptions.value.map(entry => [entry.address, entry])));
+const selectedRegisterInfo = computed(() => {
+  const address = readOnlyTrial ? parseRegisterWord(registerAddress.value) : registerAddress.value;
+  return registerOptionLookup.value.get(normalizeRegisterAddressValue(address) ?? '') ?? null;
+});
+const registerTest = computed(() => {
+  const allowed = Number(selectedRegisterInfo.value?.writeMask);
+  const value = parseRegisterWord(registerValue.value);
+  const mask = parseRegisterWord(registerMask.value);
+  if (!allowed || value === null || !mask || (mask & ~allowed) !== 0) return null;
+  return { value, mask };
+});
+
+watch(registerAddress, () => {
+  if (!readOnlyTrial) return;
+  registerValue.value = '';
+  registerMask.value = '';
+  registerStatus.value = null;
+});
+watch([registerValue, registerMask], () => {
+  if (readOnlyTrial) registerStatus.value = null;
 });
 const md5Offset = ref('0x0');
 const md5Length = ref('');
@@ -4548,7 +4560,7 @@ const resourceLinks = computed(() => [
 ]);
 const flashSizeBytes = ref<number | null>(null);
 const {
-  md5Result, md5Status, md5StatusType, flashReadStatus, flashReadStatusType,
+  md5Result, md5Connection, md5Status, md5StatusType, flashReadStatus, flashReadStatusType,
   downloadProgress, downloadCancelRequested, computingMd5, inspectFlash, stopInspection,
 } = useFlashInspection(
   inspectionReader, inspectionBusy, maintenanceBusy, flashSizeBytes, inspectionBaud, saveBinaryFile,
@@ -4837,6 +4849,17 @@ watch(
     }
   }
 );
+
+function parseRegisterWord(input: string): number | null {
+  const text = input?.trim() ?? '';
+  if (!/^(?:0x[0-9a-f]+|[0-9]+)$/i.test(text)) return null;
+  const word = Number(text);
+  return word <= 0xffffffff ? word : null;
+}
+
+function registerHex(word: number) {
+  return '0x' + word.toString(16).toUpperCase().padStart(8, '0');
+}
 
 // Normalize a register address input to hex string form.
 function normalizeRegisterAddressValue(value: string | number | null | undefined): string | null {
@@ -5175,7 +5198,7 @@ async function loadAppMetadata(options: LoadAppMetadataOptions = {}) {
 }
 
 // Apply register lookup data for the selected chip.
-function applyRegisterGuide(chipKey: string | null | undefined) {
+function applyRegisterGuide(chipKey: string | null | undefined, diagnostics?: InspectionReader['diagnostics']) {
   const guide = chipKey ? (registerGuides as Record<string, any>)[chipKey] : undefined;
   if (!guide) {
     registerOptions.value = [];
@@ -5183,6 +5206,19 @@ function applyRegisterGuide(chipKey: string | null | undefined) {
     return;
   }
   registerReference.value = guide.reference || null;
+  if (readOnlyTrial) {
+    // The diagnostics catalog is authoritative. The guide supplies shortcuts and reference links only.
+    const presets = new Map<string, string>(guide.registers.map((item: { address: string; url: string }) =>
+      [item.address, item.url]));
+    registerOptions.value = (diagnostics?.registers ?? []).map(({ name, address, writeMask }) => ({
+      label: name,
+      address: registerHex(address),
+      writeMask: writeMask ? registerHex(writeMask) : undefined,
+      description: '',
+      link: presets.get(registerHex(address)) ?? guide.reference?.url ?? null,
+    })).sort((a, b) => Number(presets.has(b.address)) - Number(presets.has(a.address)));
+    return;
+  }
   registerOptions.value = (guide.registers || []).map((entry: any) => {
     const normalized = normalizeRegisterAddressValue(entry.address);
     return {
@@ -6200,6 +6236,7 @@ async function disconnectTransport() {
   const reader = inspectionReader.value;
   inspectionReader.value = null;
   if (readOnlyTrial) {
+    if (confirmationDialog.visible) resolveConfirmation(false);
     clearInspectedSpiffs();
     clearInspectedLittlefs();
     clearInspectedFatfs();
@@ -6520,7 +6557,7 @@ async function connect() {
       typeof crystalFreq === 'number' ? `${Number(crystalFreq).toFixed(0)} MHz` : null;
     const macLabel = esp.macAddress ?? "unknown";
 
-    applyRegisterGuide(esp.chipName);
+    applyRegisterGuide(esp.chipName, client ? undefined : device.reader?.diagnostics);
     const facts: DeviceFact[] = [];
     const pushFact = (label: string, value: string | null | undefined) => {
       if (!value) return;
@@ -6812,6 +6849,12 @@ async function refreshPartitionTable(loaderInstance = loader.value) {
   }
 }
 
+// The standard loader may negotiate a lower rate than the initial selection.
+function loaderConnectionLabel() {
+  const baud = transport.value?.baudrate || currentBaud.value || selectedBaud.value;
+  return connectionLabel(Number.isFinite(baud) ? baud : DEFAULT_ROM_BAUD);
+}
+
 // Flash the selected firmware image to the device.
 async function flashFirmware() {
   const loaderInstance = loader.value;
@@ -6831,13 +6874,7 @@ async function flashFirmware() {
   }
 
   const firmwareLabel = firmwareName.value || 'selected firmware';
-  const activeBaudRaw =
-    transport.value?.baudrate ||
-    currentBaud.value ||
-    selectedBaud.value ||
-    DEFAULT_ROM_BAUD;
-  const flashBaud = Number.isFinite(activeBaudRaw) ? activeBaudRaw : DEFAULT_ROM_BAUD;
-  const flashBaudLabel = flashBaud.toLocaleString() + ' bps';
+  const flashBaudLabel = loaderConnectionLabel();
   const confirmFlash = await showConfirmation({
     title: 'Confirm Flash',
     message:
@@ -6897,7 +6934,7 @@ async function flashFirmware() {
       );
     });
     flashProgressDialog.value = 100;
-    flashProgressDialog.label = 'Finalizing Flash...'
+    flashProgressDialog.label = 'Finalizing Flash... · ' + flashBaudLabel;
     await esptoolClient.value?.syncWithStub();
     const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
     flashProgressDialog.label = `Flash complete in ${elapsed}s @ ${flashBaudLabel}. Finalizing...`;
@@ -6931,7 +6968,8 @@ function resetMaintenanceState() {
   registerStatusType.value = 'info';
   registerReadResult.value = null;
   registerValue.value = '';
-  registerAddress.value = '0x0';
+  registerAddress.value = readOnlyTrial ? '' : '0x0';
+  registerMask.value = '';
   registerOptions.value = [];
   registerReference.value = null;
   md5Result.value = null;
@@ -6957,8 +6995,11 @@ function resetMaintenanceState() {
 }
 
 // Handle quick-selecting a register from the guide.
-function handleSelectRegister(address: string) {
+function handleSelectRegister(address: string | null) {
   if (!address) {
+    registerAddress.value = '';
+    registerReadResult.value = null;
+    registerStatus.value = null;
     return;
   }
   const normalized = normalizeRegisterAddressValue(address);
@@ -6967,7 +7008,7 @@ function handleSelectRegister(address: string) {
   }
   const guide = registerOptionLookup.value.get(normalized);
   registerAddress.value = guide?.address ?? normalized;
-  if (guide) {
+  if (guide && !readOnlyTrial) {
     registerReadResult.value = null;
     registerStatusType.value = 'info';
     registerStatus.value = guide.description
@@ -6977,8 +7018,70 @@ function handleSelectRegister(address: string) {
   }
 }
 
+async function runRegisterDiagnostic(operation: 'read' | 'test') {
+  const reader = inspectionReader.value;
+  const selected = selectedRegisterInfo.value;
+  if (!reader || !selected || busy.value || inspectionBusy.value) return;
+  const address = Number(selected.address);
+  const test = operation === 'test' ? registerTest.value : null;
+  if (operation === 'test' && !test) return;
+
+  if (test) {
+    const confirmed = await showConfirmation({
+      title: t('flashFirmware.registerAccess.confirmTitle'),
+      message: t('flashFirmware.registerAccess.confirmMessage', {
+        name: selected.label, address: selected.address, value: registerHex(test.value), mask: registerHex(test.mask),
+      }),
+      confirmText: t('flashFirmware.registerAccess.testButton'),
+      cancelText: t('dialogs.cancel'),
+    });
+    if (!confirmed || reader !== inspectionReader.value || busy.value || inspectionBusy.value ||
+        selected !== selectedRegisterInfo.value || test !== registerTest.value) return;
+  }
+
+  const link = connectionLabel(inspectionBaud.value);
+  maintenanceBusy.value = true;
+  registerStatusType.value = 'info';
+  registerStatus.value = t(test ? 'flashFirmware.registerAccess.testing' : 'flashFirmware.registerAccess.reading') + ' · ' + link;
+  try {
+    let message: string;
+    if (test) {
+      const result = await reader.diagnostics.test(address, test.value, test.mask);
+      if (result.status === 'restoreFailed') {
+        // Even a physical disconnect during restoration needs a visible warning.
+        if (reader === inspectionReader.value) await disconnect();
+        showToast(t('flashFirmware.registerAccess.restoreFailed'), { color: 'error', timeout: 10000 });
+        return;
+      }
+      if (reader !== inspectionReader.value) return;
+      if (result.status === 'refused') {
+        registerStatusType.value = 'warning';
+        registerStatus.value = t('flashFirmware.registerAccess.refused') + ' · ' + link;
+        return;
+      }
+      message = t('flashFirmware.registerAccess.testResult', {
+        before: registerHex(result.before), after: registerHex(result.after), restored: registerHex(result.restored),
+      });
+    } else {
+      const value = await reader.diagnostics.read(address);
+      if (reader !== inspectionReader.value) return;
+      message = t('flashFirmware.registerAccess.readResult', { address: selected.address, value: registerHex(value) });
+    }
+    registerStatusType.value = 'success';
+    registerStatus.value = message + ' · ' + link;
+  } catch {
+    if (reader !== inspectionReader.value) return;
+    appendLog('Register diagnostics failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
+    await disconnect();
+    showToast(t('flashFirmware.registerAccess.failure'), { color: 'error' });
+  } finally {
+    if (reader === inspectionReader.value) maintenanceBusy.value = false;
+  }
+}
+
 // Read a register value via the loader.
 async function handleReadRegister() {
+  if (readOnlyTrial) return runRegisterDiagnostic('read');
   const loaderInstance = loader.value;
   if (!loaderInstance) {
     registerStatus.value = 'Connect to a device first.';
@@ -7004,6 +7107,7 @@ async function handleReadRegister() {
 
 // Write a value to the selected register via the loader.
 async function handleWriteRegister() {
+  if (readOnlyTrial) return runRegisterDiagnostic('test');
   const loaderInstance = loader.value;
   if (!loaderInstance) {
     registerStatus.value = 'Connect to a device first.';
@@ -7057,7 +7161,8 @@ async function handleComputeMd5() {
       throw new Error('MD5 length must be greater than zero.');
     }
     md5StatusType.value = 'info';
-    md5Status.value = 'Calculating MD5 checksum...';
+    md5Connection.value = loaderConnectionLabel();
+    md5Status.value = 'Calculating MD5 checksum... · ' + md5Connection.value;
     const client = esptoolClient.value;
     if (!client) {
       throw new Error('ESPLoader client not available.');
@@ -7119,13 +7224,7 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
   const offsetHex = '0x' + offset.toString(16).toUpperCase();
   const lengthHex = '0x' + length.toString(16).toUpperCase();
   const displayLabel = label || 'flash region (' + offsetHex + ' / ' + lengthHex + ')';
-  const activeBaudRaw =
-    transport.value?.baudrate ||
-    currentBaud.value ||
-    selectedBaud.value ||
-    DEFAULT_ROM_BAUD;
-  const baudNumber = Number.isFinite(activeBaudRaw) ? activeBaudRaw : DEFAULT_ROM_BAUD;
-  const baudLabel = baudNumber.toLocaleString() + ' bps';
+  const baudLabel = loaderConnectionLabel();
   appendLog('Downloading ' + displayLabel + ' at ' + baudLabel + '.', '[ESPConnect-Debug]');
 
   const CANCEL_ERROR_MESSAGE = 'Download cancelled by user';
@@ -7183,7 +7282,7 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
                 overallReceived.toLocaleString() +
                 ' of ' +
                 length.toLocaleString() +
-                ' bytes)';
+                ' bytes) · ' + baudLabel;
             }
             if (!suppressStatus) {
               downloadProgress.visible = true;
@@ -7357,7 +7456,8 @@ async function handleDownloadFlash(payload: DownloadFlashPayload = { mode: 'manu
       }
       downloadProgress.visible = true;
       downloadProgress.value = 0;
-      downloadProgress.label = `Preparing ${partitions.length} partition download${partitions.length === 1 ? '' : 's'}...`;
+      const connection = loaderConnectionLabel();
+      downloadProgress.label = `Preparing ${partitions.length} partition download${partitions.length === 1 ? '' : 's'}... · ${connection}`;
       let completed = 0;
       for (const option of partitions) {
         const partitionIndex = completed;
@@ -7380,15 +7480,14 @@ async function handleDownloadFlash(payload: DownloadFlashPayload = { mode: 'manu
         });
         completed += 1;
         downloadProgress.value = Math.min(100, (completed / totalPartitions) * 100);
-        downloadProgress.label = `Partition ${completed} of ${totalPartitions}: ${option.baseLabel} complete.`;
+        downloadProgress.label = `Partition ${completed} of ${totalPartitions}: ${option.baseLabel} complete. · ${connection}`;
       }
       downloadProgress.value = 100;
       downloadProgress.label =
-        'Downloaded ' + partitions.length + ' partition' + (partitions.length === 1 ? '' : 's') + '.';
+        'Downloaded ' + partitions.length + ' partition' + (partitions.length === 1 ? '' : 's') + '. · ' + connection;
       downloadProgress.visible = false;
       flashReadStatusType.value = 'success';
-      flashReadStatus.value =
-        'Downloaded ' + partitions.length + ' partition' + (partitions.length === 1 ? '' : 's') + '.';
+      flashReadStatus.value = downloadProgress.label;
       return;
     }
 
@@ -7479,7 +7578,7 @@ function handleCancelFlash() {
   }
   if (!flashCancelRequested.value) {
     flashCancelRequested.value = true;
-    flashProgressDialog.label = 'Stopping flash...';
+    flashProgressDialog.label = 'Stopping flash... · ' + loaderConnectionLabel();
     appendLog('Flash cancellation requested by user.', '[ESPConnect-Warn]');
   }
 }
@@ -7494,7 +7593,7 @@ function handleCancelDownload(options: CancelDownloadOptions = {}) {
     return;
   }
   downloadCancelRequested.value = true;
-  const label = options?.label || 'Stopping download...';
+  const label = (options?.label || 'Stopping download...') + ' · ' + loaderConnectionLabel();
   if (downloadProgress.visible) {
     downloadProgress.label = label;
     flashReadStatusType.value = 'info';
@@ -7558,10 +7657,11 @@ async function eraseFlashRegion(offset: number, length: number, options: { label
     eraseFillBlock = new Array(writeSize).fill(0xff);
   }
   const totalBlocks = Math.ceil(length / writeSize);
-  const baseLabel =
+  const region =
     options.label && options.label.trim()
       ? `${t('flashFirmware.backup.status.erasingRegion')} (${options.label})`
       : t('flashFirmware.backup.status.erasingRegion');
+  const baseLabel = region + ' · ' + loaderConnectionLabel();
 
   flashProgressDialog.visible = true;
   flashProgressDialog.indeterminate = false;
@@ -7636,7 +7736,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
       flashReadStatus.value = t('flashFirmware.backup.status.erasingPartition');
       await eraseFlashRegion(option.offset, option.size, { label: option.baseLabel });
       flashReadStatusType.value = 'success';
-      flashReadStatus.value = t('flashFirmware.backup.status.partitionComplete');
+      flashReadStatus.value = t('flashFirmware.backup.status.partitionComplete') + ' · ' + loaderConnectionLabel();
       appendLog(
         `Partition erased: ${option.baseLabel} (${option.offsetHex}, ${option.sizeText}).`,
         '[ESPConnect-Debug]',
@@ -7714,7 +7814,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
       flashReadStatus.value = t('flashFirmware.backup.status.erasingRegion');
       await eraseFlashRegion(offset, length, { label: `${label} ${offsetHex} (${lengthHex})` });
       flashReadStatusType.value = 'success';
-      flashReadStatus.value = t('flashFirmware.backup.status.regionComplete');
+      flashReadStatus.value = t('flashFirmware.backup.status.regionComplete') + ' · ' + loaderConnectionLabel();
       appendLog(`Flash region erased: ${offsetHex} length ${lengthHex}.`, '[ESPConnect-Debug]');
     } catch (error) {
       const message = formatErrorMessage(error);
@@ -7764,7 +7864,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
     flashProgressDialog.visible = true;
     flashProgressDialog.value = 0;
     flashProgressDialog.indeterminate = true;
-    flashProgressDialog.label = t('flashFirmware.progress.erasingFlash');
+    flashProgressDialog.label = t('flashFirmware.progress.erasingFlash') + ' · ' + loaderConnectionLabel();
     await runLoaderOperation(() => eraseFlashFn.call(loaderInstance));
     shouldRefreshPartitions = true;
   } catch (error) {
@@ -7781,7 +7881,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
     if (shouldRefreshPartitions) {
       await refreshPartitionTable(loaderInstance);
       flashReadStatusType.value = 'success';
-      flashReadStatus.value = t('flashFirmware.backup.status.complete');
+      flashReadStatus.value = t('flashFirmware.backup.status.complete') + ' · ' + loaderConnectionLabel();
       appendLog('Entire flash erased.', '[ESPConnect-Debug]');
     }
   }

@@ -38,14 +38,14 @@
         "url": "https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf#page=154"
       },
       {
-        "name": "GPIO_FUNC_OUT_SEL_CFG0_REG",
-        "address": "0x60004130",
+        "name": "GPIO_FUNC0_OUT_SEL_CFG_REG",
+        "address": "0x60004554",
         "description": "Configures the signal routing for GPIO0 output functions.",
         "url": "https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf#page=166"
       },
       {
         "name": "UART0_INT_RAW_REG",
-        "address": "0x60000034",
+        "address": "0x60000004",
         "description": "Raw interrupt status bits for UART0, prior to masking.",
         "url": "https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf#page=525"
       }

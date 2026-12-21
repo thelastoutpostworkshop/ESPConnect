@@ -16,9 +16,9 @@ npm install
 npm run dev
 ```
 
-### ESP32-S3 read-only trial
+### ESP32-S3 inspection and diagnostics trial
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `f1b86a6` or a compatible revision with `readFlashRanges`, `backupFlash` and `flashMd5` supporting direct UART synchronization and partition table checks. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3852023` or a compatible revision that supports direct UART synchronization for flash and ROM diagnostics, register test errors and partition table checks. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -50,7 +50,7 @@ Each filesystem tab offers only matching volumes detected at connection time. A 
 
 Opening folders, previewing different files, downloading and switching tabs use the snapshot without further resets. Choose **Read** again to see changes made by the firmware. Starting a refresh or selecting another partition clears that tab’s snapshot. A cancelled or failed read leaves no partial results. Disconnecting clears all snapshots. Use synthetic files in screenshots and tests.
 
-Open **Flash Tools** for read-only downloads and checksums. Each action uses a single session and restarts the application. Keep downloaded binaries private. They may contain credentials.
+Open **Flash Tools** for read-only downloads and checksums. Each action uses a single session and restarts the application. The progress dialog and result show the UART rate in use or **USB Serial/JTAG**. Changing the rate later leaves earlier results intact. Keep downloaded binaries private. They may contain credentials.
 
 - **Download Selected Partition** reads one entry. **Download All Partitions** requests a separate file for each listed entry, including the bootloader and partition table, after all reads succeed. Allow multiple downloads in the browser if prompted.
 - **Download Flash Backup** covers the span from the first reserved or partition byte through the end of the last partition, including gaps.
@@ -59,7 +59,11 @@ Open **Flash Tools** for read-only downloads and checksums. Each action uses a s
 
 Without a valid partition table, the trial still supports raw regions, full backups and MD5 by offset. **Stop** cancels a pending read or checksum. No partial files are offered. A change in device identity, a changed table for a partition-based request or a failed transfer discards the session.
 
-The trial disables programming, erasing, register access, monitoring and other unsupported actions. Its browser tests use the real adapter with simulated serial traffic. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
+Under **Flash Tools → Register Access**, select a register by name or enter its address in decimal or hexadecimal. **Read Register** opens the ROM directly without uploading an inspector. Each operation resets the board. Values reflect download mode after reset. The client checks the connected chip, security settings and MAC before accessing the selected register.
+
+**Test Write** requires a value, a nonzero mask within the displayed allowed mask, and confirmation. For a reversible test, read `GPIO_DATE_REG` and enter a mask of `0x1`. Choose value `1` if the low bit was clear or `0` if it was set. Keep the board connected until the original value has been restored and verified. The result shows all three values. If restoration cannot be verified, reset the board before reconnecting.
+
+Only `GPIO_DATE_REG` and selected disabled, unrouted output latches in `GPIO_OUT_REG` support these tests. The remaining entries are read only. The trial disables flash programming, erasing, monitoring and other unsupported actions. Its browser tests use the real adapter with simulated serial traffic. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
 
 ## Typecheck
 - Run typecheck: `npm run typecheck`

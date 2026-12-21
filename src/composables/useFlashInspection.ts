@@ -1,5 +1,6 @@
 import { reactive, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { connectionLabel } from '../utils/connectionLabel';
 import type { FlashRange, InspectionReader } from '../services/deviceBackend';
 import type { AlertType, FlashPartitionOption, ProgressDialogState } from '../types/flash-firmware';
 
@@ -56,6 +57,7 @@ export function useFlashInspection(
 ) {
   const { t } = useI18n();
   const md5Result = ref<string | null>(null);
+  const md5Connection = ref('');
   const md5Status = ref<string | null>(null);
   const md5StatusType = ref<AlertType>('info');
   const flashReadStatus = ref<string | null>(null);
@@ -64,11 +66,12 @@ export function useFlashInspection(
   const downloadCancelRequested = ref(false);
   const computingMd5 = ref(false);
   let active: AbortController | null = null;
+  let connection = '';
 
   function stopInspection() {
     if (!active || active.signal.aborted) return;
     downloadCancelRequested.value = true;
-    downloadProgress.label = t('flashFirmware.inspection.stopping');
+    downloadProgress.label = t('flashFirmware.inspection.stopping') + ' · ' + connection;
     active.abort();
   }
 
@@ -102,11 +105,14 @@ export function useFlashInspection(
     maintenanceBusy.value = true;
     computingMd5.value = checksum;
     downloadCancelRequested.value = false;
+    // Capture the link at session start so changing the selector later cannot relabel a result.
+    connection = connectionLabel(baud.value);
     const rate = baud.value?.toLocaleString();
     const total = files.reduce((sum, file) => sum + file.length, 0);
-    downloadProgress.label = checksum
+    const preparing = checksum
       ? t('flashFirmware.inspection.calculating', { size: total.toLocaleString() })
       : t('flashFirmware.progress.preparingDownload');
+    downloadProgress.label = preparing + ' · ' + connection;
     downloadProgress.value = 0;
     downloadProgress.indeterminate = true;
     downloadProgress.visible = true;
@@ -115,6 +121,7 @@ export function useFlashInspection(
         const result = await device.flashMd5(files[0], request.fromTable, signal);
         if (!current()) return;
         signal.throwIfAborted();
+        md5Connection.value = connection;
         md5Result.value = result;
         return;
       }
@@ -142,15 +149,15 @@ export function useFlashInspection(
       try {
         files.forEach((file, index) => save(file.name, result[index]));
         statusType.value = 'success';
-        status.value = t('flashFirmware.inspection.complete', { count: files.length, size: total.toLocaleString() });
+        status.value = t('flashFirmware.inspection.complete', { count: files.length, size: total.toLocaleString() }) + ' · ' + connection;
       } catch {
         statusType.value = 'error';
-        status.value = t('flashFirmware.inspection.saveFailed');
+        status.value = t('flashFirmware.inspection.saveFailed') + ' · ' + connection;
       }
     } catch (cause) {
       if (!current()) return;
       if (signal.aborted && cause === signal.reason) {
-        status.value = t(checksum ? 'flashFirmware.inspection.md5Cancelled' : 'flashFirmware.inspection.cancelled');
+        status.value = t(checksum ? 'flashFirmware.inspection.md5Cancelled' : 'flashFirmware.inspection.cancelled') + ' · ' + connection;
       } else {
         await onFailure();
       }
@@ -165,7 +172,7 @@ export function useFlashInspection(
   }
 
   return {
-    md5Result, md5Status, md5StatusType, flashReadStatus, flashReadStatusType,
+    md5Result, md5Connection, md5Status, md5StatusType, flashReadStatus, flashReadStatusType,
     downloadProgress, downloadCancelRequested, computingMd5, inspectFlash, stopInspection,
   };
 }

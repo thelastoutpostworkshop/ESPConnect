@@ -2,7 +2,9 @@
 
 ## 1.2.0 (Unreleased)
 ### Development tooling
-- Added an opt-in, read-only ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools, SPIFFS Tools and Flash Tools over native USB or a UART bridge. The default connection path is unchanged.
+- Added an opt-in ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools, SPIFFS Tools and Flash Tools over native USB or a UART bridge. The default connection path is unchanged.
+- **Register Access** reads 108 listed ESP32-S3 registers in ROM download mode. **Test Write** can temporarily change allowed bits in `GPIO_DATE_REG` or disabled, unrouted output latches in `GPIO_OUT_REG`. It verifies and displays the original, test and restored values. Corrected the GPIO0 routing and UART0 raw interrupt presets.
+- Flash Tools shows the active UART rate during downloads and MD5 checks and keeps it with each result. On native USB the trial shows **USB Serial/JTAG**.
 - Flash Tools in the trial downloads selected partitions, all partitions in one session, the used range or a custom region. **Download Entire Flash** compares two full reads before saving. **Compute MD5** runs on the ESP32-S3. Both operations support cancellation.
 - The trial defaults to 921600 baud on CH343 UART. Change the rate before connecting or between reads without losing cached files. On native USB the disabled selector keeps your UART preference visible. Device Info and download progress show USB Serial/JTAG.
 - The trial detects filesystem formats during Connect. Partitions shows the detected format alongside the declared subtype. Each filesystem tool lists only matching volumes.

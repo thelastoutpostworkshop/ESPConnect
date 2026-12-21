@@ -6,6 +6,7 @@ type Scenario =
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
   | 'skipped-prefix' | 'pause-apps'
+  | 'register-enabled' | 'register-restore'
   | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
@@ -20,6 +21,7 @@ declare global {
       commands: number[];
       reads: [number, number][];
       hashes: [number, number][];
+      registers: number[][];
       requests: number;
       baudRates: number[];
       opens: number;
@@ -255,8 +257,8 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
     return page;
   }
 
-  function flashRange(frame: Uint8Array): [number, number] {
-    // READ_FLASH and FLASH_MD5 share two little-endian arguments, with SLIP escaping.
+  // Register and flash commands use SLIP-escaped, little-endian words.
+  function commandWords(frame: Uint8Array, count: number) {
     const payload: number[] = [];
     for (let i = 9; i < frame.length - 1; i++) {
       if (frame[i] !== 0xdb) payload.push(frame[i]);
@@ -264,9 +266,14 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       else if (frame[i] === 0xdd) payload.push(0xdb);
       else throw Error('Bad SLIP escape');
     }
-    if (payload.length !== 8) throw Error('Bad flash range request');
+    if (payload.length !== count * 4) throw Error('Unexpected command length');
     const view = new DataView(Uint8Array.from(payload).buffer);
-    return [view.getUint32(0, true), view.getUint32(4, true)];
+    return Array.from({ length: count }, (_, i) => view.getUint32(4 * i, true));
+  }
+
+  function flashRange(frame: Uint8Array): [number, number] {
+    const [offset, length] = commandWords(frame, 2);
+    return [offset, length];
   }
 
   function readFlash(frame: Uint8Array) {
@@ -349,6 +356,11 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
     throw Error('Unexpected flash range ' + offset + '/' + length);
   }
 
+  const registers = new Map([
+    [0x60000004, 0x80001234], [0x60004554, 0x500], [0x600046fc, 0xa1234567],
+    [0x60004020, scenario === 'register-enabled' ? 2 : 0], [0x60004558, 0x100], [0x60004004, 0x80],
+  ]);
+
   function write(frame: Uint8Array) {
     // The first bytes (delimiter, direction, opcode) never need SLIP unescaping here.
     const op = frame[2];
@@ -362,8 +374,22 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
       case 8: case 13: case 5: case 7: return reply(); // SYNC, SPI_ATTACH, MEM_BEGIN, MEM_DATA
       case 0x14: return reply(words(0, 0, 0, scenario === 'wrong-chip' ? 5 : 9, 0));
       case 10: {
+        const [address] = commandWords(frame, 1);
+        if (address === 0x60007044) return reply(undefined, 0xccddeeff);
         const changed = scenario === 'changed-board' && window.trial.opens > 1;
-        return reply(undefined, frame[9] === 0x44 ? 0xccddeeff : changed ? 0xaabc : 0xaabb);
+        if (address === 0x60007048) return reply(undefined, changed ? 0xaabc : 0xaabb);
+        window.trial.registers.push([address]);
+        if (started || !registers.has(address)) throw Error('Unexpected READ_REG');
+        return reply(undefined, registers.get(address));
+      }
+      case 9: {
+        const [address, value, mask, delay] = commandWords(frame, 4);
+        window.trial.registers.push([address, value, mask, delay]);
+        if (started || (address !== 0x600046fc && address !== 0x60004004)) throw Error('Unexpected WRITE_REG');
+        // Acknowledge the restore but leave the test value in place to exercise read-back verification.
+        if (scenario !== 'register-restore' || window.trial.commands.filter(op => op === 9).length === 1)
+          registers.set(address, ((registers.get(address)! & ~mask) | (value & mask)) >>> 0);
+        return reply();
       }
       case 6:
         reply();
@@ -384,6 +410,10 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
         window.trial.hashes.push(flashRange(frame));
         // MD5 accepts an abort signal while waiting for the single digest reply.
         if (scenario === 'flash-pause-uart' && window.trial.hashes.length === 1) return;
+        if (scenario === 'flash-blank') {
+          window.trial.resume = () => reply(Uint8Array.from(flash.digest));
+          return;
+        }
         return reply(Uint8Array.from(flash.digest));
       case 0xe3: {
         const data = readFlash(frame);
@@ -397,6 +427,7 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
         const filesystemPause = scenario.endsWith('-pause') && window.trial.opens === 2 &&
           (address === 0x320000 || address === 0x321000);
         const flashPause = window.trial.opens === 2 && (
+          (scenario === 'flash-uart' && address === 0xc000) || // Preparing the download, before data progress.
           (scenario === 'flash-pause-uart' && address === 0xdc00) ||
           (scenario === 'flash-blank' && window.trial.reads.length === 2)
         );
@@ -447,7 +478,7 @@ function installSerial({ scenario, volumes, flash }: { scenario: Scenario; volum
   });
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
-    commands: [], reads: [], hashes: [], requests: 0, baudRates: [], opens: 0, closes: 0,
+    commands: [], reads: [], hashes: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
   };
 }
@@ -795,11 +826,14 @@ test('Flash Tools downloads selected, all and used ranges and hashes a partition
   for (const name of ['Erase Selected Partition', 'Erase Flash Region', 'Erase Entire Flash', 'Flash Firmware']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
   }
-  await expect(page.getByTestId('register-read-btn')).toBeDisabled();
-  await expect(page.getByTestId('register-write-btn')).toBeDisabled();
+  await expect(page.getByTestId('register-address-input').locator('input')).toBeEnabled();
   await selectBaud(page, 460800);
   await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  await expect(page.getByRole('dialog').locator('.progress-dialog__label')).toContainText('460,800 bps');
+  await resumeRead(page);
   await expect.poll(() => files.length).toBe(1);
+  await expect(backup).toContainText('460,800 bps');
   await checkBinary(files[0], 'settings_0xD000.bin', settings);
   await checkGuardedReads([[0xd000, 0x1000]]);
 
@@ -825,6 +859,10 @@ test('Flash Tools downloads selected, all and used ranges and hashes a partition
   await selectFlashPartition(page, integrity);
   await compute.click();
   await expect(integrity.locator('code')).toHaveText(createHash('md5').update(settings).digest('hex'));
+  await selectBaud(page, 115200);
+  // A new preference must not change the labels on previous results.
+  await expect(backup).toContainText('460,800 bps');
+  await expect(integrity).toContainText('1,500,000 bps');
   await checkGuardedReads([]); // Only the on-board checksum command touches the target.
   const { requests, opens, closes, commands, hashes, baudRates } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([1, 5, 5]);
@@ -859,8 +897,13 @@ test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up 
   await resumeRead(page);
   await expect.poll(() => files.length).toBe(1);
   await checkBinary(files[0], 'manual_flash_region_0x1F0DB_0xF25.bin', tail);
+  await expect(backup).toContainText('USB Serial/JTAG');
   await compute.click();
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  await expect(page.getByRole('dialog').locator('.progress-dialog__label')).toContainText('USB Serial/JTAG');
+  await resumeRead(page);
   await expect(integrity.locator('code')).toHaveText(createHash('md5').update(tail).digest('hex'));
+  await expect(integrity).toContainText('USB Serial/JTAG');
   await integrity.getByPlaceholder('0x100000').fill('16');
   await expect(integrity.locator('code')).toHaveCount(0);
   const prior = await page.evaluate(() => window.trial.reads);
@@ -893,16 +936,17 @@ test('Flash Tools stops a batch without partial files, cancels MD5 and reuses th
   await stop.click();
   await expect(stop).toBeDisabled();
   await resumeRead(page);
-  await expect(backup).toContainText('Download cancelled.');
+  await expect(backup).toContainText('Download cancelled. · 921,600 bps');
   expect(await page.evaluate(() => window.trial.reads.at(-1))).toEqual([0xdc00, 1024]);
 
   await selectFlashPartition(page, integrity);
   await compute.click();
   await page.waitForFunction(() => window.trial.hashes.length === 1);
   await expect(dialog).toContainText('Flash Integrity');
+  await expect(dialog.locator('.progress-dialog__label')).toContainText('921,600 bps');
   await expect(backup.getByTestId('tool-backup-full')).toBeDisabled();
   await stop.click();
-  await expect(integrity).toContainText('MD5 calculation cancelled.');
+  await expect(integrity).toContainText('MD5 calculation cancelled. · 921,600 bps');
   await compute.click();
   const digest = createHash('md5').update(flashImage().subarray(0xd000, 0xe000)).digest('hex');
   await expect(integrity.locator('code')).toHaveText(digest);
@@ -929,6 +973,164 @@ for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'flas
     else if (scenario === 'flash-mismatch') expect(reads.filter(([at]) => at === 0)).toHaveLength(2);
     else expect(reads).toEqual([[0xc000, 3072]]);
     expect(files).toHaveLength(0);
+  });
+}
+
+async function openRegisters(page: Page, scenario: Scenario) {
+  const { forbidden } = await openFlashTools(page, scenario);
+  const card = page.getByTestId('tool-register-card');
+  const address = card.getByTestId('register-address-input').locator('input');
+  const value = card.getByTestId('register-value-input').locator('input');
+  const mask = card.getByTestId('register-mask-input').locator('input');
+  const read = card.getByTestId('register-read-btn');
+  const write = card.getByTestId('register-write-btn');
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button', { name: 'Test Write', exact: true });
+  await expect(card).toContainText('ROM download mode');
+  await expect(write).toHaveText('Test Write');
+  return { card, address, value, mask, read, write, dialog, confirm, forbidden };
+}
+
+for (const [transport, name, target, result] of [
+  ['usb', 'GPIO_FUNC0_OUT_SEL_CFG_REG', '0x60004554', /Read 0x60004554 = 0x0*500/i],
+  ['uart', 'UART0_INT_RAW_REG', '0x60000004', /Read 0x60000004 = 0x80001234/i],
+] as const) {
+  test('Register Access reads a listed register directly through ROM over ' + transport, async ({ page }) => {
+    const { card, address, value, mask, read, write, forbidden } = await openRegisters(page, transport);
+    if (transport === 'uart') await selectBaud(page, 460800);
+    const quickSelect = card.locator('.register-quick-select input');
+    await quickSelect.click();
+    // Vuetify virtualizes the list, so only the visible options are rendered.
+    await expect(page.getByRole('option', { name: /GPIO_OUT_REG/ })).toHaveAttribute('aria-setsize', '108');
+    await quickSelect.fill(name);
+    await page.getByRole('option', { name: new RegExp(name) }).click();
+    await expect(address).toHaveValue(target);
+    await expect(card).toContainText('Read only');
+    for (const field of [value, mask, write]) await expect(field).toBeDisabled();
+    await read.click();
+    await expect(card).toContainText(result);
+    await expect(card).toContainText(transport === 'uart' ? '460,800 bps' : 'USB Serial/JTAG');
+    const { commands, requests, opens, closes, registers, baudRates } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 2, 2]);
+    expect(baudRates).toEqual(transport === 'uart' ? [921600, 460800] : [115200, 115200]);
+    expect(registers).toEqual([[Number(target)]]);
+    // Only ROM sync, security, MAC and the selected word. No RAM upload.
+    expect(commands.slice(commands.lastIndexOf(8))).toEqual([8, 0x14, 10, 10, 10]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('Register Access rejects malformed inputs, unlisted addresses and forbidden masks without opening a port', async ({ page }) => {
+  const { address, value, mask, read, write } = await openRegisters(page, 'usb');
+  for (const invalid of ['0x600046FCjunk', '0x1600046FC', '0x60007044', '0x60000000', '0x60004555']) {
+    await address.fill(invalid);
+    await expect(read).toBeDisabled();
+    await expect(write).toBeDisabled();
+  }
+  await address.fill('0x600046FC');
+  await expect(read).toBeEnabled();
+  await expect(mask).toHaveValue('');
+  await value.fill('0x01');
+  for (const invalid of ['0', '-1', '0x01x', '0x10000000', '0x100000001']) {
+    await mask.fill(invalid);
+    await expect(write).toBeDisabled();
+  }
+  await mask.fill('0x01');
+  await expect(write).toBeEnabled();
+  for (const invalid of ['', '0x12junk', '-1', '4294967296']) {
+    await value.fill(invalid);
+    await expect(write).toBeDisabled();
+  }
+  await address.fill('0x60004004');
+  await value.fill('0x02');
+  for (const reserved of ['0x01', '0x08', '0x80000', '0x100000']) {
+    await mask.fill(reserved);
+    await expect(write).toBeDisabled();
+  }
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+});
+
+test('Register Access confirms a temporary masked write and verifies restoration over UART', async ({ page }) => {
+  const { card, address, value, mask, write, dialog, confirm, forbidden } = await openRegisters(page, 'uart');
+  await address.fill('0x600046FC');
+  await value.fill('0xC0');
+  await mask.fill('0xFF');
+  await write.click();
+  await expect(dialog).toContainText(/GPIO_DATE_REG.*0x600046FC.*value 0x0*C0.*mask 0x0*FF/i);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+  await write.click();
+  await confirm.click();
+  await expect(card).toContainText(/Before 0xA1234567.*Test 0xA12345C0.*Restored 0xA1234567/i);
+  await expect(card).toContainText('921,600 bps');
+  await address.fill('0x60004004');
+  await expect(card).not.toContainText('Restored');
+  await expect(value).toHaveValue('');
+  await expect(mask).toHaveValue('');
+  await expect(write).toBeDisabled();
+  const { commands, requests, opens, closes, registers, baudRates } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 2, 2]);
+  expect(baudRates).toEqual([921600, 921600]);
+  const date = 0x600046fc;
+  expect(registers).toEqual([[date], [date], [date, 0xc0, 0xff, 0], [date], [date, 0x67, 0xff, 0], [date]]);
+  expect(commands.slice(commands.lastIndexOf(8))).toEqual([8, 0x14, 10, 10, 10, 10, 9, 10, 9, 10]);
+  expect(forbidden).toEqual([]);
+});
+
+test('Register Access dismisses a pending test on unplug without opening the port', async ({ page }) => {
+  const { address, value, mask, write, dialog } = await openRegisters(page, 'usb');
+  await address.fill('0x600046FC');
+  await value.fill('0');
+  await mask.fill('1');
+  await write.click();
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => window.trial.unplug());
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+});
+
+for (const scenario of ['usb', 'register-enabled'] as const) {
+  test('Register Access checks GPIO1 before testing its output latch on ' + scenario, async ({ page }) => {
+    const { card, address, value, mask, write, confirm } = await openRegisters(page, scenario);
+    await address.fill('0x60004004');
+    await value.fill('2');
+    await mask.fill('2');
+    await write.click();
+    await confirm.click();
+    const enabled = scenario === 'register-enabled';
+    await expect(card).toContainText(enabled
+      ? 'The GPIO test requires disabled, unrouted outputs. No write was made.'
+      : /Before 0x0*80.*Test 0x0*82.*Restored 0x0*80/i);
+    await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
+    const out = 0x60004004;
+    const { registers, opens, closes } = await page.evaluate(() => window.trial);
+    expect(registers).toEqual(enabled ? [[0x60004020]] : [
+      [0x60004020], [0x60004558], [out], [out], [out, 2, 2, 0], [out], [out, 0, 2, 0], [out],
+    ]);
+    expect([opens, closes]).toEqual([2, 2]);
+  });
+}
+
+for (const scenario of ['changed-board', 'register-restore'] as const) {
+  test('Register Access disconnects and reports ' + scenario, async ({ page }) => {
+    const { address, value, mask, write, confirm } = await openRegisters(page, scenario);
+    await address.fill('0x600046FC');
+    await value.fill('0');
+    await mask.fill('1');
+    await write.click();
+    await confirm.click();
+    await expect(page.getByText(scenario === 'changed-board'
+      ? 'Register diagnostics failed. Reconnect and try again.'
+      : 'Register restoration could not be verified. Reset the board before reconnecting.')).toBeVisible();
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    const { registers, opens, closes } = await page.evaluate(() => window.trial);
+    const date = 0x600046fc;
+    expect(registers).toEqual(scenario === 'changed-board' ? [] : [
+      [date], [date], [date, 0, 1, 0], [date], [date, 1, 1, 0], [date],
+    ]);
+    expect([opens, closes]).toEqual([2, 2]);
   });
 }
 
