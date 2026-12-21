@@ -417,6 +417,8 @@ const zh = {
       label: '标签',
       type: '类型',
       subtype: '子类型',
+      detectedFilesystem: '检测到的文件系统',
+      unknownFilesystem: '未知',
       offset: '偏移',
       size: '大小',
     },

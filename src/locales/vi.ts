@@ -419,6 +419,8 @@ const vi = {
       label: 'Nhãn',
       type: 'Loại',
       subtype: 'Phân loại',
+      detectedFilesystem: 'Hệ thống tệp đã phát hiện',
+      unknownFilesystem: 'Không xác định',
       offset: 'Offset',
       size: 'Kích thước',
     },

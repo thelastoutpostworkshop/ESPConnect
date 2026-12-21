@@ -28,7 +28,7 @@
       </v-card-text>
     </v-card>
   </div>
-  <div v-else class="partition-view">
+  <div v-else class="partition-view" :class="{ 'partition-view--detected': showDetectedFilesystem }">
     <v-card variant="tonal" prepend-icon="mdi-table">
       <template v-slot:title>
         <div class="partition-title">
@@ -112,6 +112,7 @@
           <th>{{ t('partitions.table.label') }}</th>
           <th>{{ t('partitions.table.type') }}</th>
           <th>{{ t('partitions.table.subtype') }}</th>
+          <th v-if="showDetectedFilesystem">{{ t('partitions.table.detectedFilesystem') }}</th>
           <th>{{ t('partitions.table.offset') }}</th>
           <th>{{ t('partitions.table.size') }}</th>
           </tr>
@@ -129,6 +130,7 @@
               </td>
               <td>{{ entry.typeLabel }}</td>
               <td>{{ entry.subtypeLabel }}</td>
+              <td v-if="showDetectedFilesystem">{{ filesystemLabel(entry) }}</td>
               <td>{{ entry.offsetHex }}</td>
               <td>{{ entry.sizeText }}</td>
           </tr>
@@ -156,6 +158,7 @@ const props = withDefaults(
   defineProps<{
     partitionSegments?: PartitionSegment[];
     formattedPartitions?: FormattedPartitionRow[];
+    showDetectedFilesystem?: boolean;
     unusedSummary?: UnusedFlashSummary | null;
     flashSizeLabel?: string | null;
     connected?: boolean;
@@ -164,6 +167,7 @@ const props = withDefaults(
   {
     partitionSegments: () => [],
     formattedPartitions: () => [],
+    showDetectedFilesystem: false,
     unusedSummary: null,
     flashSizeLabel: '',
     connected: false,
@@ -173,6 +177,21 @@ const props = withDefaults(
 
 const { partitionSegments, formattedPartitions, unusedSummary, flashSizeLabel, connected, readError } = toRefs(props);
 const { t } = useI18n();
+
+function filesystemLabel(entry: FormattedPartitionRow) {
+  switch (entry.detectedFilesystem) {
+    case 'littlefs':
+      return entry.diskVersion ? t('filesystem.versionLabel', { version: entry.diskVersion }) : 'LittleFS';
+    case 'fatfs':
+      return entry.fatBits ? t('filesystem.inspection.fatFormat', { bits: entry.fatBits }) : 'FATFS';
+    case 'spiffs':
+      return 'SPIFFS';
+    case 'unknown':
+      return t('partitions.table.unknownFilesystem');
+    default:
+      return '—';
+  }
+}
 
 const PARTITION_BUILDER_URL =
   'https://thelastoutpostworkshop.github.io/ESP32PartitionBuilder/';
@@ -384,6 +403,18 @@ function logPartitionCsv(rows: FormattedPartitionRow[]) {
 .partition-tooltip__line {
   font-size: 0.78rem;
   opacity: 0.85;
+}
+
+.partition-view--detected {
+  container-type: inline-size;
+}
+
+/* Keep offset and size visible beside the additional column in a narrow pane. */
+@container (max-width: 660px) {
+  .partition-view--detected .v-table th,
+  .partition-view--detected .v-table td {
+    padding-inline: 5px;
+  }
 }
 
 .partition-table-row td {

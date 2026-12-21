@@ -419,6 +419,8 @@ const en = {
       label: 'Label',
       type: 'Type',
       subtype: 'Subtype',
+      detectedFilesystem: 'Detected filesystem',
+      unknownFilesystem: 'Unknown',
       offset: 'Offset',
       size: 'Size',
     },

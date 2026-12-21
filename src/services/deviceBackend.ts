@@ -1,5 +1,6 @@
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
 import type { FatfsDetails } from '../types/filesystem';
+import type { PartitionTableEntry } from '../types/partitions';
 import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
 import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
@@ -29,7 +30,7 @@ export interface InspectionReader {
   readApplications(): Promise<ApplicationInspection>;
   canReadNvs(offset: number): boolean;
   readNvs(offset: number): Promise<NvsReadResult>;
-  canReadFilesystem(offset: number): boolean;
+  canReadFilesystem(offset: number, format: FilesystemRequest['expectedFormat']): boolean;
   readFilesystem(request: FilesystemRequest): Promise<FilesystemReadResult>;
   close(): Promise<void>;
 }
@@ -44,7 +45,7 @@ export interface InspectionResult {
     | {
         status: 'ok';
         tableOffset: number;
-        entries: Array<{ label: string; type: number; subtype: number; offset: number; size: number }>;
+        entries: PartitionTableEntry[];
       }
     | { status: 'unavailable'; reason: 'not-found' | 'invalid' };
 }

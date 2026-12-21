@@ -426,6 +426,8 @@ const es = {
       label: 'Etiqueta',
       type: 'Tipo',
       subtype: 'Subtipo',
+      detectedFilesystem: 'Sistema de archivos detectado',
+      unknownFilesystem: 'Desconocido',
       offset: 'Offset',
       size: 'Tamaño',
     },

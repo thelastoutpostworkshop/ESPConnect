@@ -419,6 +419,8 @@ const fr = {
       label: 'Label',
       type: 'Type',
       subtype: 'Sous-type',
+      detectedFilesystem: 'Système de fichiers détecté',
+      unknownFilesystem: 'Inconnu',
       offset: 'Écart',
       size: 'Taille',
     },

@@ -105,7 +105,7 @@
             <v-window-item value="partitions">
               <PartitionsTab :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
                 :unused-summary="unusedFlashSummary" :flash-size-label="partitionFlashSizeLabel"
-                :connected="connected" :read-error="partitionTableReadError" />
+                :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="readOnlyTrial" />
             </v-window-item>
 
             <v-window-item value="nvs">
@@ -770,7 +770,7 @@ import type { AppPartitionMetadata, RecordedOta } from './types/app-partitions';
 import type { DeviceDetails, DeviceFact, DeviceFactGroup } from './types/device-details';
 import type { FilePreviewInfo } from './types/filesystem';
 import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsEntryType, LittlefsUploadPayload } from './types/littlefs';
-import type { FormattedPartitionRow, PartitionSegment, UnusedFlashSummary } from './types/partitions';
+import type { FormattedPartitionRow, PartitionSegment, PartitionTableEntry, UnusedFlashSummary } from './types/partitions';
 import type { SerialMonitorError } from './types/serial-monitor';
 import type { SessionLogTabRef } from './types/session-log';
 import type {
@@ -784,15 +784,6 @@ import type {
 
 type LittlefsWasmModule = typeof import('./wasm/littlefs/index.js');
 type FatfsWasmModule = typeof import('./wasm/fatfs/index.js');
-type DetectedFilesystem = 'littlefs' | 'fatfs' | 'spiffs';
-type PartitionTableEntry = {
-  label: string;
-  type: number;
-  subtype: number;
-  offset: number;
-  size: number;
-  detectedFilesystem?: DetectedFilesystem;
-};
 type FilesystemPartition = { id: number; label: string; offset: number; size: number; sizeText: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -4316,7 +4307,7 @@ const littleFsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
       // ESP-IDF projects often store LittleFS under the SPIFFS subtype.
-      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset);
+      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'littlefs');
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4348,7 +4339,7 @@ const fatfsVisibleFiles = computed(() => {
 const fatfsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
-      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset);
+      if (readOnlyTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'fatfs');
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4739,10 +4730,8 @@ watch(
       nvsState.selectedId = nvsPartitions.value[0]?.id ?? null;
       clearInspectedLittlefs();
       clearInspectedFatfs();
-      // Subtypes suggest a default only. The selected volume's signature decides its format.
-      const candidates = partitionTable.value.filter(entry => inspectionReader.value?.canReadFilesystem(entry.offset));
-      littlefsState.selectedId = (candidates.find(entry => entry.subtype !== 0x81) ?? candidates[0])?.offset ?? null;
-      fatfsState.selectedId = (candidates.find(entry => entry.subtype === 0x81) ?? candidates[0])?.offset ?? null;
+      littlefsState.selectedId = littleFsPartitions.value[0]?.id ?? null;
+      fatfsState.selectedId = fatfsPartitions.value[0]?.id ?? null;
       return;
     }
     if (activeTab.value === 'apps' && connected.value) {

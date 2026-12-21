@@ -1,3 +1,17 @@
+export type PartitionFilesystem = {
+  detectedFilesystem?: 'littlefs' | 'fatfs' | 'spiffs' | 'unknown';
+  diskVersion?: '2.0' | '2.1';
+  fatBits?: 12 | 16 | 32;
+};
+
+export type PartitionTableEntry = PartitionFilesystem & {
+  label: string;
+  type: number;
+  subtype: number;
+  offset: number;
+  size: number;
+};
+
 export type PartitionSegment = {
   key: string;
   label: string;
@@ -25,7 +39,7 @@ export type UnusedFlashSummary = {
   readable: string;
 };
 
-export type FormattedPartitionRow = {
+export type FormattedPartitionRow = PartitionFilesystem & {
   label: string;
   typeLabel: string;
   subtypeLabel: string;
@@ -39,7 +53,6 @@ export type FormattedPartitionRow = {
   backgroundImage: string | null;
   type?: number;
   subtype?: number;
-  detectedFilesystem?: string;
   isUnused?: boolean;
   isReserved?: boolean;
 };

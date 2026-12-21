@@ -419,6 +419,8 @@ const tr = {
       label: 'Etiket',
       type: 'Tip',
       subtype: 'Alt Tip',
+      detectedFilesystem: 'Algılanan dosya sistemi',
+      unknownFilesystem: 'Bilinmiyor',
       offset: 'Ofset',
       size: 'Boyut',
     },

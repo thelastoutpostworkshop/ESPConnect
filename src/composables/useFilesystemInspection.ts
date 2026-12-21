@@ -19,6 +19,7 @@ export function useFilesystemInspection(
 ) {
   const { t } = useI18n();
   const littlefs = 'littlefsState' in manager;
+  const expectedFormat = littlefs ? 'littlefs' : 'fatfs';
   const expected = littlefs ? 'LittleFS' : 'FATFS';
   const state = littlefs ? manager.littlefsState : manager.fatfsState;
   const stopping = littlefs ? manager.littlefsLoadCancelRequested : manager.fatfsLoadCancelRequested;
@@ -74,7 +75,7 @@ export function useFilesystemInspection(
   async function read(path?: string, preview = false): Promise<Uint8Array | undefined> {
     const device = reader.value;
     const offset = state.selectedId;
-    if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset)) return;
+    if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset, expectedFormat)) return;
     issue.value = null;
     state.error = null;
     const selected = path === undefined ? undefined : state.files.find(f => f.type === 'file' && f.path === path);
@@ -100,7 +101,7 @@ export function useFilesystemInspection(
     dialog.label = t('dialogs.connectingToDevice');
     try {
       const result = await device.readFilesystem({
-        expectedFormat: littlefs ? 'littlefs' : 'fatfs',
+        expectedFormat,
         offset, path, signal,
         onProgress(bytesRead) {
           if (current() && !signal.aborted) dialog.label = t('filesystem.inspection.progress', { size: formatBytes(bytesRead) });

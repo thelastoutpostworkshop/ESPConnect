@@ -9,7 +9,7 @@ import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
 import { describeEsp32S3 } from '../src/services/chipMetadata/esp32s3';
 import { buildSecurityFacts } from '../src/services/securityInfo';
-import type { DeviceBackend, InspectionReader, InspectS3 } from '../src/services/deviceBackend';
+import type { DeviceBackend, FilesystemRequest, InspectionReader, InspectS3 } from '../src/services/deviceBackend';
 
 const formatNames = { littlefs: 'LittleFS', fatfs: 'FATFS', spiffs: 'SPIFFS' } as const;
 
@@ -57,9 +57,16 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
   const nvsOffsets = new Set(table.entries
     .filter(entry => isReadableNvsPartition(entry, table.tableOffset))
     .map(entry => entry.offset));
-  const filesystemOffsets = new Set(table.entries
-    .filter(entry => isReadableFilesystemPartition(entry, table.tableOffset))
-    .map(entry => entry.offset));
+  // Use the same Connect snapshot for the menus and the read guard. A label or
+  // subtype alone cannot establish the format, and FAT32 is not readable here.
+  const formats = new Map<number, FilesystemRequest['expectedFormat']>();
+  for (const entry of table.entries) {
+    if (!isReadableFilesystemPartition(entry, table.tableOffset)) continue;
+    const format = entry.detectedFilesystem;
+    if (format === 'littlefs' || (format === 'fatfs' && (entry.fatBits === 12 || entry.fatBits === 16))) {
+      formats.set(entry.offset, format);
+    }
+  }
   let pending: Promise<Scan> | null = null;
 
   async function read(
@@ -99,9 +106,9 @@ function createReader(port: SerialPort, device: DeviceInspection, log: Log): Ins
       log('info', `NVS inspection: ${nvs[0].status}. Port released.`);
       return nvsDetails(nvs[0]);
     },
-    canReadFilesystem: offset => filesystemOffsets.has(offset),
+    canReadFilesystem: (offset, format) => formats.get(offset) === format,
     async readFilesystem({ expectedFormat, offset, path, signal: cancel, onProgress }) {
-      if (!filesystemOffsets.has(offset)) throw new Error('Invalid filesystem partition selection');
+      if (formats.get(offset) !== expectedFormat) throw new Error('Invalid filesystem partition selection');
       const name = formatNames[expectedFormat];
       log('info', path ? `Reading a ${name} file.` : `Reading ${name} directories.`);
       let scan: Scan;
@@ -159,7 +166,7 @@ export const inspectS3: InspectS3 = async (port, signal, log) => {
   const onLog: Log = (direction, message) => {
     if (direction === 'info') log(message);
   };
-  const snapshot = await inspectDevice(port, onLog, { signal });
+  const snapshot = await inspectDevice(port, onLog, { signal, detectFilesystems: true });
   signal.throwIfAborted();
   const { metadata, mac, security, jedec, table } = snapshot;
   const { chipName, flashBytes } = metadata;

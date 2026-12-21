@@ -3,6 +3,7 @@
 ## 1.2.0 (Unreleased)
 ### Development tooling
 - Added an opt-in, read-only ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools and FATFS Tools over native USB or a UART bridge. The default connection path is unchanged.
+- The trial detects filesystem formats during Connect. Partitions shows the detected format alongside the declared subtype. LittleFS Tools and FATFS Tools list only matching volumes.
 - FATFS Tools in the trial can browse, preview and download files from FAT12 and FAT16 volumes. It reports wear levelling, sector and cluster sizes, data capacity and usage.
 - LittleFS Tools in the trial now shows the detected format, partition label, block size and count, filename limit, capacity and storage usage.
 

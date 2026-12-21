@@ -419,6 +419,8 @@ const cs = {
       label: 'Název',
       type: 'Typ',
       subtype: 'Podtyp',
+      detectedFilesystem: 'Zjištěný souborový systém',
+      unknownFilesystem: 'Neznámý',
       offset: 'Offset',
       size: 'Velikost',
     },
