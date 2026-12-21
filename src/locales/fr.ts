@@ -376,6 +376,7 @@ const fr = {
     },
   },
   partitions: {
+    invalidTable: 'La carte a répondu, mais la validation de la table de partitions a échoué.',
     cardTitle: 'Partitions',
     cardTitleWithSize: 'Partitions — {size}',
     usageSummary: 'Partitions occupent {size}',

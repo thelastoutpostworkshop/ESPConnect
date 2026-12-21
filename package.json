@@ -2,7 +2,7 @@
   "name": "espconnect",
   "productName": "ESPConnect",
   "private": true,
-  "version": "1.1.26",
+  "version": "1.2.0",
   "type": "module",
   "description": "Browser-based control center for ESP32 and ESP8266 boards",
   "main": "electron/main.cjs",
@@ -13,6 +13,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:espstub": "vite --config vite.espstub.config.js --mode espstub",
+    "typecheck:espstub": "vue-tsc --noEmit -p tsconfig.espstub.json",
+    "test:espstub": "playwright test --config playwright.espstub.config.ts",
     "build": "npm run typecheck && vite build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "preview": "vite preview",

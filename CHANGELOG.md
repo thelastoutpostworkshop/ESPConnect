@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 (Unreleased)
+### Development tooling
+- Added an opt-in, read-only ESPStub trial for ESP32-S3 boards. Run `npm run dev:espstub` to test Device Info and Partitions over native USB or a UART bridge. The default connection path is unchanged.
+
 ## 1.1.26
 ### Improvement
 - Selecting [Maker Tools](https://thelastoutpostworkshop.github.io/makertools/) under Resources now opens the website in a new tab or window, keeping your current ESPConnect view active.

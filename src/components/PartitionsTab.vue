@@ -3,9 +3,9 @@
     <v-alert type="error" variant="tonal" border="start" class="partitions-empty__alert">
       <div class="partitions-empty__title">{{ t('partitions.error.title') }}</div>
       <div class="partitions-empty__subtitle">
-        {{ t('partitions.error.message') }}
+        {{ t(typeof readError === 'string' ? 'partitions.error.message' : 'partitions.invalidTable') }}
       </div>
-      <div class="partitions-empty__detail">
+      <div v-if="typeof readError === 'string'" class="partitions-empty__detail">
         {{ t('partitions.error.detail', { error: readError }) }}
       </div>
     </v-alert>
@@ -159,7 +159,7 @@ const props = withDefaults(
     unusedSummary?: UnusedFlashSummary | null;
     flashSizeLabel?: string | null;
     connected?: boolean;
-    readError?: string | null;
+    readError?: string | { reason: 'invalid' } | null;
   }>(),
   {
     partitionSegments: () => [],

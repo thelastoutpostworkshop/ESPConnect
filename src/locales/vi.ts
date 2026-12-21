@@ -376,6 +376,7 @@ const vi = {
     },
   },
   partitions: {
+    invalidTable: 'Bo mạch đã phản hồi nhưng bảng phân vùng không hợp lệ.',
     cardTitle: 'Phân vùng',
     cardTitleWithSize: 'Phân vùng — {size}',
     usageSummary: 'Phân vùng sử dụng {size}',

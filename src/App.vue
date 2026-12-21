@@ -40,7 +40,7 @@
         </v-btn>
         <v-select v-model="selectedBaud" :items="baudrateOptions" :label="t('forms.baudRate')" density="compact"
           variant="outlined" hide-details class="status-select"
-          :disabled="busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
+          :disabled="readOnlyTrial || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
         <v-menu offset-y>
           <template #activator="{ props }">
             <v-btn variant="text" class="language-toggle-btn" v-bind="props" :title="languageMenuTitle">
@@ -97,7 +97,7 @@
             icon="mdi-console-line">
             {{ t('alerts.serialMonitorClosed') }}
           </v-alert>
-          <v-window v-model="activeTab" class="app-tab-content">
+          <v-window v-model="activeTab" class="app-tab-content" :disabled="readOnlyTrial">
             <v-window-item value="info">
               <DeviceInfoTab :chip-details="chipDetails" />
             </v-window-item>
@@ -719,7 +719,8 @@ import { getLanguage, setLanguage, supportedLocales, SupportedLocale } from './p
 import { readPartitionTable, probePartitionTableOffset } from './utils/partitions';
 import { detectActiveOtaSlot } from './utils/ota';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
-import { createEsptoolClient, requestSerialPort, type CompatibleTransport, type EsptoolClient, type StatusPayload } from './services/esptoolClient';
+import { deviceBackend } from './services/deviceBackend';
+import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
   SPIFFS_AUDIO_MIME_MAP,
@@ -4045,6 +4046,8 @@ const isE2E =
   import.meta.env.VITE_E2E === 'true' ||
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
 const serialSupported = isE2E || 'serial' in navigator;
+const readOnlyTrial = deviceBackend.kind === 'espstub';
+let pendingS3: AbortController | null = null;
 const { t } = useI18n();
 const serialPortPicker = reactive({
   visible: false,
@@ -4065,7 +4068,7 @@ const flashProgressDialog = reactive<ProgressDialogState>({
 const flashCancelRequested = ref(false);
 const ERASE_CANCEL_MESSAGE = 'Flash erase cancelled by user';
 let eraseFillBlock: number[] | null = null;
-const selectedBaud = ref<BaudRate>(DEFAULT_FLASH_BAUD as BaudRate);
+const selectedBaud = ref<BaudRate>((readOnlyTrial ? DEFAULT_ROM_BAUD : DEFAULT_FLASH_BAUD) as BaudRate);
 const baudrateOptions = SUPPORTED_BAUDRATES;
 const flashOffset = ref('0x0');
 const partitionTableOffset = ref(0x8000);
@@ -4279,7 +4282,7 @@ const monitorAbortController = ref<AbortController | null>(null);
 const serialMonitorClosedPrompt = ref(false);
 const maintenanceReturnInProgress = ref(false);
 const maintenanceNavigationLocked = computed(
-  () => monitorActive.value || maintenanceReturnInProgress.value
+  () => readOnlyTrial || monitorActive.value || maintenanceReturnInProgress.value
 );
 const MONITOR_BUFFER_LIMIT = 20000;
 let monitorPendingText = '';
@@ -4294,7 +4297,7 @@ const confirmationDialog = reactive({
   destructive: false,
 });
 let confirmationResolver: ((confirmed: boolean) => void) | null = null;
-const currentPort = ref<SerialPort | null>(null);
+const currentPort = shallowRef<SerialPort | null>(null);
 const transport = shallowRef<CompatibleTransport | null>(null);
 const loader = shallowRef<ESPLoader | null>(null);
 const esptoolClient = shallowRef<EsptoolClient | null>(null);
@@ -4313,7 +4316,7 @@ const firmwareName = ref('');
 const chipDetails = ref<DeviceDetails | null>(null);
 const partitionFlashSizeLabel = computed(() => chipDetails.value?.flashSize ?? null);
 const partitionTable = ref<PartitionTableEntry[]>([]);
-const partitionTableReadError = ref<string | null>(null);
+const partitionTableReadError = ref<string | { reason: 'invalid' } | null>(null);
 const appMetadataDisplayError = computed(() => {
   if (partitionTableReadError.value) {
     return t('apps.alerts.partitionTableUnavailable');
@@ -4365,7 +4368,7 @@ const navigationItems = computed(() => [
     icon: 'mdi-chip',
     disabled: !connected.value || maintenanceNavigationLocked.value,
   },
-  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: false },
+  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: readOnlyTrial },
   { title: t('navigation.log'), value: 'log', icon: 'mdi-clipboard-text-outline', disabled: false },
   {
     title: t('navigation.about'),
@@ -4606,6 +4609,7 @@ watch(selectedBaud, async (value, oldValue) => {
 });
 
 watch(activeTab, value => {
+  if (readOnlyTrial) return;
   if (value === 'apps') {
     void loadAppMetadata();
   }
@@ -4624,6 +4628,7 @@ watch(
   () => partitionTable.value,
   () => {
     appMetadataLoaded.value = false;
+    if (readOnlyTrial) return;
     if (activeTab.value === 'apps' && connected.value) {
       void loadAppMetadata({ force: true });
     }
@@ -5626,7 +5631,7 @@ const connectionChipLabel = computed(() => {
 
 const canFlash = computed(
   () =>
-    connected.value &&
+    !readOnlyTrial && connected.value &&
     Boolean(firmwareBuffer.value) &&
     !flashInProgress.value
 );
@@ -5819,8 +5824,16 @@ function clearMonitorOutput() {
 type SerialDisconnectEvent = Event & { port?: SerialPort; target?: { port?: SerialPort } };
 
 async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
-  const eventPort = event?.target?.port ?? event?.port ?? null;
-  if (eventPort && currentPort.value && !serialPortsMatch(eventPort, currentPort.value)) {
+  const target = event.target;
+  const eventPort = target?.port ?? event.port ??
+    (target && 'getInfo' in target ? target as SerialPort : null);
+  if (eventPort && currentPort.value &&
+      (readOnlyTrial ? eventPort !== currentPort.value : !serialPortsMatch(eventPort, currentPort.value))) {
+    return;
+  }
+  // The in-flight inspection owns both stream locks and its final reset.
+  if (pendingS3) {
+    pendingS3.abort();
     return;
   }
   if (!currentPort.value && !transport.value) {
@@ -6044,6 +6057,7 @@ async function enterUserFirmware() {
 
 // Disconnect transport cleanly and reset local state.
 async function disconnectTransport() {
+  pendingS3?.abort();
   try {
     if (monitorActive.value) {
       await stopMonitor({ returnToMaintenance: false });
@@ -6057,7 +6071,7 @@ async function disconnectTransport() {
     monitorPendingText = '';
     if (transport.value) {
       await transport.value.disconnect();
-    } else if (currentPort.value) {
+    } else if (!readOnlyTrial && currentPort.value) {
       await currentPort.value.close();
     }
   } catch (error) {
@@ -6091,6 +6105,114 @@ async function disconnectTransport() {
   }
 }
 
+// The trial releases the port before returning. Keep its result independent of
+// the live loader/transport used by the normal maintenance workflow.
+async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
+  if (deviceBackend.kind === 'espstub') {
+    const controller = new AbortController();
+    pendingS3 = controller;
+    currentBaud.value = DEFAULT_ROM_BAUD;
+    connectDialog.message = t('dialogs.handshakingBootloader');
+    const result = await deviceBackend.inspect(port, controller.signal, appendLog);
+    controller.signal.throwIfAborted();
+    return { client: null, ...result };
+  }
+
+  // Create the client to communicate and do operations on the MCU
+  const esptool = deviceBackend.createClient({
+    port,
+    terminal,
+    desiredBaud,
+    debugSerial: false,
+    debugLogging: false,
+    onStatus: (payload: StatusPayload) => {
+      if (!payload) {
+        return;
+      }
+      const dialogText =
+        payload.translationKey != null
+          ? t(payload.translationKey, payload.params ?? {})
+          : payload.message ?? '';
+      const sessionLogMessage = payload.message ?? '';
+      if (sessionLogMessage) {
+        appendLog(sessionLogMessage, '[ESPConnect-Debug]');
+      }
+      const showInDialog = payload.showInDialog ?? true;
+      if (showInDialog && dialogText) {
+        connectDialog.message = dialogText;
+      }
+    },
+  });
+  esptoolClient.value = esptool;
+  const client = esptoolClient.value;
+  const transportInstance = client.transport;
+  transport.value = transportInstance;
+  loader.value = client.loader;
+  currentBaud.value = DEFAULT_ROM_BAUD;
+  transportInstance.baudrate = DEFAULT_ROM_BAUD;
+
+  // Flush any input remaining on the transport
+  try {
+    await transportInstance.flushInput();
+    appendLog('Serial input flushed before handshake.', '[ESPConnect-Debug]');
+  } catch (err) {
+    appendLog(`Warning: unable to flush serial input before handshake (${formatErrorMessage(err)}).`, '[ESPConnect-Warn]');
+  }
+
+  // Open the serial port, talk to the ROM bootloader, load the stub flasher
+  connectDialog.message = t('dialogs.handshakingBootloader');
+  const esp = await client.connectAndHandshake();
+  currentBaud.value = desiredBaud || DEFAULT_ROM_BAUD;
+  transportInstance.baudrate = currentBaud.value;
+  const previousSuspendState = suspendBaudWatcher;
+  suspendBaudWatcher = true;
+  selectedBaud.value = currentBaud.value as BaudRate;
+  queueMicrotask(() => {
+    suspendBaudWatcher = previousSuspendState;
+  });
+  return { client, esp };
+}
+
+async function readLegacyPartitions(client: EsptoolClient, chipName: string) {
+  try {
+    await transport.value?.flushInput();
+  } catch (err) {
+    appendLog(`Warning: failed to flush serial input before partition read (${formatErrorMessage(err)}).`, '[ESPConnect-Warn]');
+  }
+
+  connectDialog.message = t('dialogs.readingPartitionTable');
+  partitionTableReadError.value = null;
+  if (chipName?.includes('ESP8266')) {
+    appendLog('Skipping partition table read for ESP8266 (not supported).', '[ESPConnect-Debug]');
+    partitionTable.value = [];
+    appMetadataLoaded.value = false;
+  } else if (loader.value) {
+    const loaderInstance = loader.value;
+    const detectedOffset = await runLoaderOperation(() => probePartitionTableOffset(loaderInstance, appendLog));
+    const partitionOffset = detectedOffset ?? 0x8000;
+    partitionTableOffset.value = partitionOffset;
+    const partitions = await runLoaderOperation(() =>
+      readPartitionTable(loaderInstance, partitionOffset, undefined, appendLog, {
+        onReadError: recordPartitionTableReadError,
+      }),
+    );
+    partitionTable.value = partitions;
+    appMetadataLoaded.value = false;
+  } else {
+    partitionTable.value = [];
+    appMetadataLoaded.value = false;
+  }
+
+  // Optional probes can swallow transport errors, including failed recovery.
+  // Require a fresh response before exposing the device as ready for operations.
+  try {
+    await runLoaderOperation(() => client.loader.flashId());
+  } catch (error) {
+    appendLog(`Device communication check failed: ${formatErrorMessage(error)}`, '[ESPConnect-Warn]');
+    throw error;
+  }
+}
+
 // Open a serial connection, handshake the bootloader, and load device metadata.
 async function connect() {
   if (!serialSupported) {
@@ -6121,13 +6243,11 @@ async function connect() {
     busyDialogMessage.value = '';
     showBootDialog.value = false;
     showGeneralErrorDialog.value = false;
-    // currentPort.value = await requestSerialPort(SUPPORTED_VENDORS);
-    currentPort.value = await requestSerialPort();
+    currentPort.value = await deviceBackend.requestPort();
     connectDialogTimer = setTimeout(() => {
       connectDialog.visible = true;
     }, TIMEOUT_CONNECT);
     let desiredBaud: BaudRate = (selectedBaud.value || DEFAULT_FLASH_BAUD) as BaudRate;
-    const connectBaud_defaultROM = DEFAULT_ROM_BAUD;
     lastFlashBaud.value = desiredBaud;
 
     // Get port and usb bridge information
@@ -6140,7 +6260,7 @@ async function connect() {
         ? getUsbDeviceInfo(portDetails.usbVendorId, portDetails.usbProductId)
         : undefined;
 
-    if (bridge && bridge.productName === 'CH340' && typeof bridge.maxBaudrate === 'number' && desiredBaud > bridge.maxBaudrate) {
+    if (!readOnlyTrial && bridge && bridge.productName === 'CH340' && typeof bridge.maxBaudrate === 'number' && desiredBaud > bridge.maxBaudrate) {
       // Reduce baud rate for CH340 to the highest supported value under its max.
       const cappedBaud =
         SUPPORTED_BAUDRATES.filter(rate => rate <= bridge.maxBaudrate).pop() ?? DEFAULT_FLASH_BAUD;
@@ -6156,59 +6276,10 @@ async function connect() {
       appendLog('Detected CH340 bridge; lowering baud to ' + desiredBaud + ' bps.', '[ESPConnect-Debug]');
     }
 
-    // Create the client to communicate and do operations on the MCU
-    const esptool = createEsptoolClient({
-      port: currentPort.value,
-      terminal,
-      desiredBaud,
-      debugSerial: false,
-      debugLogging: false,
-      onStatus: (payload: StatusPayload) => {
-        if (!payload) {
-          return;
-        }
-        const dialogText =
-          payload.translationKey != null
-            ? t(payload.translationKey, payload.params ?? {})
-            : payload.message ?? '';
-        const sessionLogMessage = payload.message ?? '';
-        if (sessionLogMessage) {
-          appendLog(sessionLogMessage, '[ESPConnect-Debug]');
-        }
-        const showInDialog = payload.showInDialog ?? true;
-        if (showInDialog && dialogText) {
-          connectDialog.message = dialogText;
-        }
-      },
-    });
-    esptoolClient.value = esptool;
-    const client = esptoolClient.value;
-    const transportInstance = client.transport;
-    transport.value = transportInstance;
-    loader.value = client.loader;
-    currentBaud.value = connectBaud_defaultROM;
-    transportInstance.baudrate = connectBaud_defaultROM;
-
-    // Flush any input remaining on the transport
-    try {
-      await transportInstance.flushInput();
-      appendLog('Serial input flushed before handshake.', '[ESPConnect-Debug]');
-    } catch (err) {
-      appendLog(`Warning: unable to flush serial input before handshake (${formatErrorMessage(err)}).`, '[ESPConnect-Warn]');
-    }
-
-    // Open the serial port, talk to the ROM bootloader, load the stub flasher
-    connectDialog.message = t('dialogs.handshakingBootloader');
-    const esp = await client.connectAndHandshake();
-    currentBaud.value = desiredBaud || connectBaud_defaultROM;
-    transportInstance.baudrate = currentBaud.value;
-    const previousSuspendState = suspendBaudWatcher;
-    suspendBaudWatcher = true;
-    selectedBaud.value = currentBaud.value as BaudRate;
-    queueMicrotask(() => {
-      suspendBaudWatcher = previousSuspendState;
-    });
-    appendLog(`Handshake complete with ${esp.chipName}. Collecting device details...`, '[ESPConnect-Debug]');
+    const device = await openDevice(currentPort.value, desiredBaud);
+    pendingS3?.signal.throwIfAborted();
+    const { client, esp } = device;
+    if (client) appendLog(`Handshake complete with ${esp.chipName}. Collecting device details...`, '[ESPConnect-Debug]');
 
     const englishUnknown = t('deviceInfo.unknown', {}, { locale: 'en' });
     const chipIdLabel =
@@ -6222,7 +6293,7 @@ async function connect() {
 
     lastFlashBaud.value = currentBaud.value;
 
-    const metadata = await client.readChipMetadata();
+    const metadata = client ? await client.readChipMetadata() : device.metadata;
     const pkgVersionLabel =
       typeof metadata.pkgVersion === 'number' && !Number.isNaN(metadata.pkgVersion)
         ? String(metadata.pkgVersion)
@@ -6252,17 +6323,19 @@ async function connect() {
     );
 
     let flashId: number | null = null;
-    let id: number | null = null;
-    try {
-      const detectedFlashId = await runLoaderOperation(() => client.loader.flashId());
-      flashId = detectedFlashId;
-      id = Number.isFinite(detectedFlashId) ? detectedFlashId : null;
-    } catch (error) {
-      appendLog(
-        `Warning: unable to read flash ID (${formatErrorMessage(error)}).`,
-        '[ESPConnect-Warn]'
-      );
+    if (client) {
+      try {
+        flashId = await runLoaderOperation(() => client.loader.flashId());
+      } catch (error) {
+        appendLog(
+          `Warning: unable to read flash ID (${formatErrorMessage(error)})`,
+          '[ESPConnect-Warn]'
+        );
+      }
+    } else {
+      flashId = device.flashId;
     }
+    const id = Number.isFinite(flashId) ? flashId : null;
 
     const manufacturerCode = id !== null ? id & 0xff : null;
     const memoryTypeCode = id !== null ? (id >> 8) & 0xff : null;
@@ -6401,42 +6474,16 @@ async function connect() {
       }
     }
 
-    try {
-      await transport.value?.flushInput();
-    } catch (err) {
-      appendLog(`Warning: failed to flush serial input before partition read (${formatErrorMessage(err)}).`, '[ESPConnect-Warn]');
-    }
-
-    connectDialog.message = t('dialogs.readingPartitionTable');
-    partitionTableReadError.value = null;
-    if (esp.chipName?.includes('ESP8266')) {
-      appendLog('Skipping partition table read for ESP8266 (not supported).', '[ESPConnect-Debug]');
-      partitionTable.value = [];
-      appMetadataLoaded.value = false;
-    } else if (loader.value) {
-      const loaderInstance = loader.value;
-      const detectedOffset = await runLoaderOperation(() => probePartitionTableOffset(loaderInstance, appendLog));
-      const partitionOffset = detectedOffset ?? 0x8000;
-      partitionTableOffset.value = partitionOffset;
-      const partitions = await runLoaderOperation(() =>
-        readPartitionTable(loaderInstance, partitionOffset, undefined, appendLog, {
-          onReadError: recordPartitionTableReadError,
-        }),
-      );
-      partitionTable.value = partitions;
-      appMetadataLoaded.value = false;
+    if (client) {
+      await readLegacyPartitions(client, esp.chipName);
     } else {
-      partitionTable.value = [];
-      appMetadataLoaded.value = false;
-    }
-
-    // Optional probes can swallow transport errors, including failed recovery.
-    // Require a fresh response before exposing the device as ready for operations.
-    try {
-      await runLoaderOperation(() => client.loader.flashId());
-    } catch (error) {
-      appendLog(`Device communication check failed: ${formatErrorMessage(error)}`, '[ESPConnect-Warn]');
-      throw error;
+      const { table } = device;
+      flashSizeBytes.value = device.flashBytes ?? null;
+      partitionTableOffset.value = table.status === 'ok' ? table.tableOffset : 0x8000;
+      partitionTable.value = table.status === 'ok' ? table.entries : [];
+      if (table.status === 'unavailable' && table.reason === 'invalid') {
+        partitionTableReadError.value = { reason: table.reason };
+      }
     }
 
     if (usbBridge) {
@@ -6470,7 +6517,7 @@ async function connect() {
     showBusyDialog.value = false;
     showBootDialog.value = false;
     showGeneralErrorDialog.value = false;
-    appendLog(`Connection established. Ready to flash.`);
+    if (client) appendLog('Connection established. Ready to flash.');
   } catch (error) {
     const errorName =
       error instanceof Error
@@ -6485,7 +6532,9 @@ async function connect() {
           ? error.message
           : undefined;
 
-    if (errorName === 'AbortError' || errorName === 'NotFoundError') {
+    if (pendingS3?.signal.aborted) {
+      appendLog('Device inspection interrupted.', '[ESPConnect-Warn]');
+    } else if (errorName === 'AbortError' || errorName === 'NotFoundError') {
       appendLog('Port selection was cancelled.');
     } else if (errorName === 'NetworkError') {
       const busyMessage = 'Selected port is busy or in use. Close other apps or tabs using it and try again.';
@@ -6515,6 +6564,7 @@ async function connect() {
     }
     await disconnectTransport();
   } finally {
+    pendingS3 = null;
     if (connectDialogTimer) {
       clearTimeout(connectDialogTimer);
       connectDialogTimer = null;
@@ -7653,6 +7703,7 @@ function cancelSerialPortSelection() {
 
 // Disconnect transport when the page is about to unload.
 function handleBeforeUnload() {
+  pendingS3?.abort();
   if (connected.value && transport.value) {
     transport.value.disconnect();
   }

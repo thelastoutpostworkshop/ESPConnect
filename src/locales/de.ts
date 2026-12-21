@@ -376,6 +376,7 @@ const de = {
     },
   },
   partitions: {
+    invalidTable: 'Das Board hat geantwortet, aber die Partitionstabelle ist ungültig.',
     cardTitle: 'Partitionen',
     cardTitleWithSize: 'Partitionen — {size}',
     usageSummary: 'Partitionen verwenden {size}',

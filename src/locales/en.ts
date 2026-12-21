@@ -376,6 +376,7 @@ const en = {
     },
   },
   partitions: {
+    invalidTable: 'The board responded, but the partition table failed validation.',
     cardTitle: 'Partitions',
     cardTitleWithSize: 'Partitions — {size}',
     usageSummary: 'Partitions use {size}',

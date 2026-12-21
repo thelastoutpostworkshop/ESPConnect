@@ -111,44 +111,6 @@ export async function readEsp32S3Metadata(loader: ESPLoader): Promise<ChipMetada
   const psramCap = await safeCall(getPsramCap);
   const psramVendor = await safeCall(getPsramVendor);
 
-  const features = await safeCall(async () => {
-    const list = ['Wi-Fi', 'BLE', 'Dual Core', '240 MHz'];
-    const flashMap: Record<number, string | null | undefined> = {
-      0: null,
-      1: 'Embedded Flash 8MB',
-      2: 'Embedded Flash 4MB',
-    };
-    const psramMap: Record<number, string | null | undefined> = {
-      0: null,
-      1: 'Embedded PSRAM 8MB',
-      2: 'Embedded PSRAM 2MB',
-      3: "Embedded PSRAM present (8MB or more)"
-    };
-    const flashDesc = flashMap[flashCap ?? -1];
-    const psramDesc = psramMap[psramCap ?? -1];
-    if (flashDesc !== null && flashDesc !== undefined) {
-      list.push(`${flashDesc}${flashVendor ? ` (${flashVendor})` : ''}`);
-    }
-    if (psramDesc !== null && psramDesc !== undefined) {
-      list.push(`${psramDesc}${psramVendor ? ` (${psramVendor})` : ''}`);
-    }
-    return list;
-  });
-
-  const crystalFreq = 40; // MHz
-
-  const description = (() => {
-    const chipName: Record<number, string> = {
-      0: 'ESP32-S3 (QFN56)',
-      1: 'ESP32-S3-PICO-1 (LGA56)',
-    };
-    if (pkgVersion === undefined || majorVersion === undefined || minorVersion === undefined) {
-      return loader.chipName ?? 'ESP32-S3';
-    }
-    const name = chipName[pkgVersion] || 'ESP32-S3';
-    return `${name} (revision v${majorVersion}.${minorVersion})`;
-  })();
-
   const macAddress = await safeCall(async () => {
     if (typeof loader.macAddr === 'function') {
       const mac = loader.macAddr();
@@ -175,10 +137,8 @@ export async function readEsp32S3Metadata(loader: ESPLoader): Promise<ChipMetada
       .join(':');
   });
 
-  return {
-    description,
-    features,
-    crystalFreq,
+  return describeEsp32S3({
+    crystalFreq: 40,
     macAddress,
     pkgVersion,
     chipRevision: loader.chipRevision ?? undefined,
@@ -190,7 +150,53 @@ export async function readEsp32S3Metadata(loader: ESPLoader): Promise<ChipMetada
     psramCap,
     blockVersionMajor,
     blockVersionMinor,
-  };
+  }, loader.chipName ?? 'ESP32-S3');
+}
+
+// Both backends supply decoded fields. Keep the labels identical without
+// emulating register reads or running another handshake.
+export function describeEsp32S3(
+  fields: Omit<ChipMetadata, 'description' | 'features'>,
+  fallbackName = 'ESP32-S3',
+): ChipMetadata {
+  const { pkgVersion, majorVersion, minorVersion, flashCap, flashVendor, psramCap, psramVendor } = fields;
+  const features = (() => {
+    const list = ['Wi-Fi', 'BLE', 'Dual Core', '240 MHz'];
+    const flashMap: Record<number, string | null | undefined> = {
+      0: null,
+      1: 'Embedded Flash 8MB',
+      2: 'Embedded Flash 4MB',
+    };
+    const psramMap: Record<number, string | null | undefined> = {
+      0: null,
+      1: 'Embedded PSRAM 8MB',
+      2: 'Embedded PSRAM 2MB',
+      3: "Embedded PSRAM present (8MB or more)"
+    };
+    const flashDesc = flashMap[flashCap ?? -1];
+    const psramDesc = psramMap[psramCap ?? -1];
+    if (flashDesc !== null && flashDesc !== undefined) {
+      list.push(`${flashDesc}${flashVendor ? ` (${flashVendor})` : ''}`);
+    }
+    if (psramDesc !== null && psramDesc !== undefined) {
+      list.push(`${psramDesc}${psramVendor ? ` (${psramVendor})` : ''}`);
+    }
+    return list;
+  })();
+
+  const description = (() => {
+    const chipName: Record<number, string> = {
+      0: 'ESP32-S3 (QFN56)',
+      1: 'ESP32-S3-PICO-1 (LGA56)',
+    };
+    if (pkgVersion === undefined || majorVersion === undefined || minorVersion === undefined) {
+      return fallbackName;
+    }
+    const name = chipName[pkgVersion] || 'ESP32-S3';
+    return `${name} (revision v${majorVersion}.${minorVersion})`;
+  })();
+
+  return { ...fields, description, features };
 }
 
 async function safeCall<T>(fn: () => Promise<T>): Promise<T | undefined> {

@@ -374,6 +374,7 @@ const zh = {
     },
   },
   partitions: {
+    invalidTable: '开发板已响应，但分区表未通过验证。',
     cardTitle: '分区',
     cardTitleWithSize: '分区 — {size}',
     usageSummary: '分区占用 {size}',

@@ -16,6 +16,20 @@ npm install
 npm run dev
 ```
 
+### ESP32-S3 read-only trial
+
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use a revision that exports `inspectDevice` from `client/src/assembly.ts`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+
+```sh
+npm run typecheck:espstub
+npm run test:espstub
+npm run dev:espstub
+```
+
+Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. The trial supports ESP32-S3 native USB Serial/JTAG and CH343 UART at 115200. Inspection resets the board, uploads the RAM inspector, collects Device Info and Partitions, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders.
+
+The trial disables programming, monitoring and other unsupported actions. Its browser tests use the real adapter with simulated serial traffic. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
+
 ## Typecheck
 - Run typecheck: `npm run typecheck`
 

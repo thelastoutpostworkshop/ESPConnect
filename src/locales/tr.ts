@@ -376,6 +376,7 @@ const tr = {
     },
   },
   partitions: {
+    invalidTable: 'Kart yanıt verdi ancak bölüm tablosu doğrulanamadı.',
     cardTitle: 'Bölümler',
     cardTitleWithSize: 'Bölümler — {size}',
     usageSummary: 'Bölümler {size} alan kullanıyor',

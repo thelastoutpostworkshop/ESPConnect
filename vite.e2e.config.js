@@ -17,7 +17,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
-      { find: './services/esptoolClient', replacement: esptoolMock },
+      { find: './esptoolClient', replacement: esptoolMock },
     ],
   },
 });

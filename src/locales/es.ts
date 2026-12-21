@@ -381,6 +381,7 @@ const es = {
     },
   },
   partitions: {
+    invalidTable: 'La placa respondió, pero la tabla de particiones no superó la validación.',
     cardTitle: 'Particiones',
     cardTitleWithSize: 'Particiones — {size}',
     usageSummary: 'Las particiones usan {size}',

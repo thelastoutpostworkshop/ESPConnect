@@ -376,6 +376,7 @@ const cs = {
     },
   },
   partitions: {
+    invalidTable: 'Deska odpověděla, ale kontrola tabulky oddílů selhala.',
     cardTitle: 'Oddíly',
     cardTitleWithSize: 'Oddíly — {size}',
     usageSummary: 'Oddíly využívají {size}',
