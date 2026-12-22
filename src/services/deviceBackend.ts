@@ -11,14 +11,30 @@ export type NvsReadResult =
   | { status: 'ok'; result: NvsViewResult }
   | { status: 'unsupported' | 'unavailable' | 'corrupt' };
 
+export type FilesystemEdit =
+  | { kind: 'write'; path: string; bytes: Uint8Array }
+  | { kind: 'delete'; path: string }
+  | { kind: 'mkdir'; path: string }
+  | { kind: 'rename'; path: string; newPath: string }
+  | { kind: 'format' };
+
+export type FilesystemView = {
+  entries: LittlefsEntry[];
+  details: LittlefsDetails | FatfsDetails | SpiffsDetails;
+  /** All live files in the selected partition, keyed by absolute path. */
+  cachedFiles: ReadonlyMap<string, Uint8Array>;
+};
+
+export interface FilesystemEditor {
+  readonly size: number;
+  readonly changedSectors: number;
+  backup(): Uint8Array;
+  stage(changes: readonly FilesystemEdit[] | Uint8Array): Promise<FilesystemView>;
+  save(onProgress: (phase: 'check' | 'verify', completed: number, total: number) => void): Promise<'saved' | 'changed'>;
+}
+
 export type FilesystemReadResult =
-  | {
-      status: 'ok';
-      entries: LittlefsEntry[];
-      details: LittlefsDetails | FatfsDetails | SpiffsDetails;
-      /** All live files in the selected partition, keyed by absolute path. */
-      cachedFiles: ReadonlyMap<string, Uint8Array>;
-    }
+  | ({ status: 'ok'; editor?: FilesystemEditor } & FilesystemView)
   | { status: 'otherFormat'; format: 'LittleFS' | 'SPIFFS' | 'FATFS' }
   | { status: 'unavailable' | 'corrupt' };
 

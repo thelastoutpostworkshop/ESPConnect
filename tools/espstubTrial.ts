@@ -14,6 +14,7 @@ import {
 } from '../../ESPStub/client/src/assembly';
 import { Timeout } from '../../ESPStub/client/src/serial';
 import { monitorSerialPort } from '../src/services/serialMonitor';
+import { filesystemEditor, filesystemView } from './espstubFilesystem';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
@@ -21,7 +22,7 @@ import { describeEsp32S3, IMAGE_CHIP_ID as S3 } from '../src/services/chipMetada
 import { describeEsp32H2, IMAGE_CHIP_ID as H2 } from '../src/services/chipMetadata/esp32h2';
 import { describeEsp32C6, IMAGE_CHIP_ID as C6 } from '../src/services/chipMetadata/esp32c6';
 import { buildSecurityFacts } from '../src/services/securityInfo';
-import { checkFirmwareTarget, maxProgramBytes, planFlash } from '../src/utils/flashProgram';
+import { checkFirmwareTarget, maxProgramBytes, planFlash, sectorSize } from '../src/utils/flashProgram';
 import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReader, InspectBoard } from '../src/services/deviceBackend';
 
 // Detect once. Every later session uses the chip-specific entry point, including
@@ -296,11 +297,11 @@ function createReader(
       const name = formatNames[expectedFormat];
       log('info', `Reading the selected ${name} partition.`);
       const { filesystems: volumes } = await read({
-        filesystems: { partitionOffset: offset, expectedFormat, snapshot: true },
+        filesystems: { partitionOffset: offset, expectedFormat, snapshot: true, includeImage: true },
         onFilesystemProgress: ({ bytesRead, totalBytes }) => onProgress(bytesRead, totalBytes),
       }, cancel);
       if (volumes?.length !== 1 || volumes[0].offset !== offset) throw new Error('Unexpected filesystem response');
-      const { format, status, entries, files, bytesRead, version, littlefs, spiffs, fatfs, fatBits, wearLevelled } = volumes[0];
+      const { format, status, bytesRead, size, image } = volumes[0];
       log('info', `${name} inspection: ${status}, ${bytesRead} bytes. Port released.`);
       if (status === 'detected' && format !== 'unknown' && format !== expectedFormat) {
         return { status: 'otherFormat', format: formatNames[format] };
@@ -308,25 +309,35 @@ function createReader(
       if (format !== expectedFormat || (status !== 'ok' && status !== 'empty')) {
         return { status: status === 'corrupt' ? 'corrupt' : 'unavailable' };
       }
-      const listing = entries.map(entry => ({ ...entry, name: entry.path.slice(entry.path.lastIndexOf('/') + 1) }));
-      const cachedFiles = new Map(files.map(file => [file.path, file.bytes]));
-      const live = entries.filter(entry => entry.type === 'file');
-      if (bytesRead !== volumes[0].size || cachedFiles.size !== files.length || live.length !== files.length ||
-          live.some(entry => cachedFiles.get(entry.path)?.length !== entry.size)) {
-        throw new Error('Incomplete filesystem snapshot');
+      const view = filesystemView(volumes[0], size);
+      const partition = entries.find(p => p.offset === offset);
+      if (!image || !programmer || !layout || !partition || size !== partition.size || image.length !== size ||
+          offset + size > programmer.capacity || !isReadableFilesystemPartition(partition, layout.tableOffset)) {
+        return { status: 'ok', ...view };
       }
-      let details;
-      if (format === 'spiffs') {
-        if (!spiffs) throw new Error('Incomplete SPIFFS response');
-        details = spiffs;
-      } else if (format === 'littlefs') {
-        if (!version || !littlefs) throw new Error('Incomplete LittleFS response');
-        details = { version, ...littlefs };
-      } else {
-        if (!fatBits || wearLevelled === undefined || !fatfs) throw new Error('Incomplete FATFS response');
-        details = { fatBits, wearLevelled, ...fatfs };
-      }
-      return { status: 'ok', details, entries: listing, cachedFiles };
+      const editor = filesystemEditor(format, offset, image, view, (original, writes, progress) =>
+        session(true, undefined, async settings => {
+          const { programFlash, FlashRegionChangedError } = await loadWriter();
+          if (!FlashRegionChangedError) throw new Error('ESPStub lacks guarded programming');
+          try {
+            const result = await programFlash(port, writes, {
+              ...settings, ...identity, expectedRegion: { offset, bytes: original },
+              onRegionCheck: (done, total) => progress('check', done, total),
+              onProgress({ phase, completed, total }) {
+                if (phase === 'verify') progress('verify', completed, total);
+              },
+            });
+            if (result.verifiedBytes !== writes.length * sectorSize) throw new Error('Incomplete filesystem write');
+            log('info', `${name}: verified ${result.verifiedBytes} bytes in changed sectors. Port released.`);
+            return 'saved' as const;
+          } catch (error) {
+            if (error instanceof FlashRegionChangedError) return 'changed' as const;
+            // A failed acknowledgement may follow an erase. Do not reuse this reader.
+            retired = true;
+            throw error;
+          }
+        }));
+      return { status: 'ok', ...view, editor };
     },
     async close() {
       controller.abort();

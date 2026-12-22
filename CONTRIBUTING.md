@@ -18,10 +18,11 @@ npm run dev
 
 ### ESPStub trial for ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3729792` or a compatible revision with automatic chip detection, H2 USB recovery and separate USB and UART inspectors and writers for all three chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `75496f6` or a compatible revision with physical image capture and conditional writes for all three chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
+npm run test:espstub:unit
 npm run test:espstub
 npm run dev:espstub
 ```
@@ -59,6 +60,16 @@ Opening **LittleFS Tools**, **FATFS Tools** or **SPIFFS Tools** automatically lo
 Each filesystem tab offers only matching volumes detected at connection time. A LittleFS volume under a SPIFFS subtype still appears in LittleFS Tools. Each tab remembers its own selection. A recognized mismatch on a later read clears the old listing. Disconnect and reconnect to refresh the detected formats after reformatting a volume.
 
 Opening folders, previewing files, downloading and returning to a loaded tab use the snapshot without further resets. Choose **Read** to refresh it or retry after cancellation or a format error. Starting a refresh or selecting another partition clears that tab’s snapshot. A cancelled or failed read leaves no partial results. Disconnecting clears all snapshots. Use synthetic files in screenshots and tests.
+
+**Editing a filesystem**
+
+Upload files, drop a folder, rename an entry or delete a file in the existing Files card. LittleFS and FATFS also support creating, renaming and deleting empty directories. SPIFFS stores flat file names and uses path prefixes for navigation. A dropped SPIFFS folder contributes files only. Changes stay in the browser and previews reflect the draft.
+
+**Backup** downloads the original partition, including unused bytes, even after edits. Keep this image private. **Restore Image** stages a compatible backup of the same size, format and geometry. **Format** stages an empty filesystem. FAT uses a quick format, so old contents can remain in unallocated clusters. Formatting preserves the LittleFS disk version and filename limit and uses the standard file and attribute limits.
+
+Download the current partition backup to enable **Format** and **Save to Flash**. Review the destination and changed-sector count, then confirm. The writer rechecks the board, layout and complete original partition in one session before erasing. If the firmware changed the partition, save any staged files locally and choose **Read** to refresh. Only changed 4 KiB sectors are programmed and verified. Keep the device connected. A power loss can interrupt a multi-sector update. After a successful save, **Backup** downloads the verified image.
+
+FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bundled WebAssembly engine on demand for file operations. Its formatter and the shared validation of staged images use TypeScript.
 
 In **Flash Tools**, each download or checksum uses a single read-only session and resets the board. The progress dialog and result show the UART rate in use or **USB Serial/JTAG**. Changing the rate later leaves earlier results intact. Keep downloaded binaries private. They may contain credentials.
 
@@ -111,7 +122,7 @@ For a board whose firmware prints `main_task:` during startup, the alternative c
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts PORT --boot-marker "main_task:"
 ```
 
-Filesystem editing remains disabled in the trial. Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
+Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
 
 ## Typecheck
 - Run typecheck: `npm run typecheck`

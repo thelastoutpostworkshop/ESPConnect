@@ -33,7 +33,7 @@
           <v-icon start>mdi-usb-flash-drive</v-icon>
           {{ t('actions.connect') }}
         </v-btn>
-        <v-btn color="error" variant="outlined" density="comfortable" :disabled="!connected || busy" @click="disconnect"
+        <v-btn color="error" variant="outlined" density="comfortable" :disabled="!connected || busy || filesystemSaving" @click="requestDisconnect"
           data-testid="disconnect-btn">
           <v-icon start>mdi-close-circle</v-icon>
           {{ t('actions.disconnect') }}
@@ -122,7 +122,13 @@
             <v-window-item value="spiffs">
               <LittlefsManagerTab v-if="espstubTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsVisibleFiles" :current-path="spiffsTree.currentPath"
-                :loading="spiffsState.loading" :busy="inspectionBusy" inspection-only read-only fs-label="SPIFFS"
+                :loading="spiffsState.loading" :busy="inspectionBusy || spiffsState.busy" inspection-mode fs-label="SPIFFS"
+                :read-only="!!spiffsInspectionDetails && !spiffsEditable" :has-client="spiffsEditable"
+                :dirty="spiffsState.dirty" :backup-done="spiffsState.backupDone" :saving="spiffsState.saving"
+                @backup="spiffsEdits.backup" @restore="spiffsEdits.restore"
+                @upload-file="payload => spiffsEdits.upload([payload])" @upload-batch="spiffsEdits.upload"
+                @rename-file="spiffsEdits.rename" @delete-file="spiffsEdits.remove" @format="spiffsEdits.format"
+                @save="spiffsEdits.save(spiffsSelectedPartition?.label || 'SPIFFS', inspectionBaud)"
                 :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
                 :error="spiffsInspectionError || spiffsState.error" :load-cancelled="spiffsState.loadCancelled"
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
@@ -153,11 +159,11 @@
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
                 :loading="littlefsState.loading" :busy="littlefsState.busy || inspectionBusy" :saving="littlefsState.saving"
-                :inspection-only="espstubTrial" :inspection-details="littlefsInspectionDetails"
-                :read-only="espstubTrial || littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
-                :dirty="littlefsState.dirty" :backup-done="littlefsState.backupDone || littlefsState.sessionBackupDone"
+                :inspection-mode="espstubTrial" :inspection-details="littlefsInspectionDetails"
+                :read-only="espstubTrial ? !!littlefsInspectionDetails && !littlefsEditable : littlefsState.readOnly" :read-only-reason="littlefsState.readOnlyReason"
+                :dirty="littlefsState.dirty" :backup-done="littlefsState.backupDone || (!espstubTrial && littlefsState.sessionBackupDone)"
                 :error="littlefsInspectionError || littlefsState.error" :has-partition="hasLittlefsPartitionSelected"
-                :has-client="Boolean(littlefsState.client)" :usage="espstubTrial ? littlefsInspectionUsage : littlefsState.usage"
+                :has-client="espstubTrial ? littlefsEditable : Boolean(littlefsState.client)" :usage="espstubTrial ? littlefsInspectionUsage : littlefsState.usage"
                 :disk-version="littlefsState.diskVersion" :format-disk-version="littlefsFormatDiskVersion"
                 :upload-blocked="littlefsState.uploadBlocked" :upload-blocked-reason="littlefsState.uploadBlockedReason"
                 fs-label="LittleFS" :load-cancelled="littlefsState.loadCancelled"
@@ -165,12 +171,16 @@
                 empty-state-message="No LittleFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="handleSelectLittlefsPartition" @refresh="handleRefreshLittlefs"
-                @backup="handleLittlefsBackup" @restore="handleLittlefsRestore"
+                @backup="espstubTrial ? littlefsEdits.backup() : handleLittlefsBackup()" @restore="file => espstubTrial ? littlefsEdits.restore(file) : handleLittlefsRestore(file)"
                 @download-file="handleLittlefsDownloadFile" @view-file="handleLittlefsView"
-                @validate-upload="handleLittlefsUploadSelection" @upload-file="handleLittlefsUpload"
-                @delete-file="handleLittlefsDelete" @format="handleLittlefsFormat" @save="handleLittlefsSave"
+                @validate-upload="file => !espstubTrial && handleLittlefsUploadSelection(file)"
+                @upload-file="payload => espstubTrial ? littlefsEdits.upload([payload]) : handleLittlefsUpload(payload)"
+                @upload-batch="littlefsEdits.upload" @rename-file="littlefsEdits.rename"
+                @delete-file="path => espstubTrial ? littlefsEdits.remove(path) : handleLittlefsDelete(path)"
+                @format="espstubTrial ? littlefsEdits.format() : handleLittlefsFormat()"
+                @save="espstubTrial ? littlefsEdits.save(littlefsSelectedPartition?.label || 'LittleFS', inspectionBaud) : handleLittlefsSave()"
                 @navigate="handleLittlefsNavigate" @navigate-up="handleLittlefsNavigateUp"
-                @new-folder="handleLittlefsNewFolder" @reset-upload-block="handleLittlefsResetUploadBlock" />
+                @new-folder="name => espstubTrial ? littlefsEdits.mkdir(name) : handleLittlefsNewFolder(name)" @reset-upload-block="handleLittlefsResetUploadBlock" />
               <DisconnectedState v-else icon="mdi-alpha-l-circle-outline" :min-height="420"
                 :title="t('disconnected.defaultTitle')" :subtitle="t('disconnected.littlefs')" />
             </v-window-item>
@@ -180,11 +190,11 @@
                 :selected-partition-id="fatfsState.selectedId" :files="fatfsVisibleFiles"
                 :current-path="fatfsState.currentPath" :status="fatfsState.status" :loading="fatfsState.loading"
                 :busy="fatfsState.busy || inspectionBusy" :saving="fatfsState.saving"
-                :inspection-only="espstubTrial" :inspection-details="fatfsInspectionDetails"
-                :read-only="espstubTrial || fatfsState.readOnly" :read-only-reason="fatfsState.readOnlyReason"
-                :dirty="fatfsState.dirty" :backup-done="fatfsState.backupDone || fatfsState.sessionBackupDone"
+                :inspection-mode="espstubTrial" :inspection-details="fatfsInspectionDetails"
+                :read-only="espstubTrial ? !!fatfsInspectionDetails && !fatfsEditable : fatfsState.readOnly" :read-only-reason="fatfsState.readOnlyReason"
+                :dirty="fatfsState.dirty" :backup-done="fatfsState.backupDone || (!espstubTrial && fatfsState.sessionBackupDone)"
                 :error="fatfsInspectionError || fatfsState.error" :has-partition="hasFatfsPartitionSelected"
-                :has-client="Boolean(fatfsState.client)" :usage="espstubTrial ? fatfsInspectionUsage : fatfsState.usage"
+                :has-client="espstubTrial ? fatfsEditable : Boolean(fatfsState.client)" :usage="espstubTrial ? fatfsInspectionUsage : fatfsState.usage"
                 :upload-blocked="fatfsState.uploadBlocked"
                 :upload-blocked-reason="fatfsState.uploadBlockedReason" :load-cancelled="fatfsState.loadCancelled"
                 :load-cancelled-message="t('filesystem.loadCancelled', {
@@ -193,11 +203,15 @@
                 })" fs-label="FATFS" :partition-title="espstubTrial ? undefined : 'FATFS Partition'"
                 empty-state-message="No FATFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
-                @select-partition="handleSelectFatfsPartition" @refresh="handleRefreshFatfs" @backup="handleFatfsBackup"
-                @restore="handleFatfsRestore" @download-file="handleFatfsDownloadFile" @view-file="handleFatfsView"
-                @validate-upload="handleFatfsUploadSelection" @upload-file="handleFatfsUpload"
-                @delete-file="handleFatfsDelete" @format="handleFatfsFormat" @save="handleFatfsSave"
-                @navigate="handleFatfsNavigate" @navigate-up="handleFatfsNavigateUp" @new-folder="handleFatfsNewFolder"
+                @select-partition="handleSelectFatfsPartition" @refresh="handleRefreshFatfs" @backup="espstubTrial ? fatfsEdits.backup() : handleFatfsBackup()"
+                @restore="file => espstubTrial ? fatfsEdits.restore(file) : handleFatfsRestore(file)" @download-file="handleFatfsDownloadFile" @view-file="handleFatfsView"
+                @validate-upload="file => !espstubTrial && handleFatfsUploadSelection(file)"
+                @upload-file="payload => espstubTrial ? fatfsEdits.upload([payload]) : handleFatfsUpload(payload)"
+                @upload-batch="fatfsEdits.upload" @rename-file="fatfsEdits.rename"
+                @delete-file="path => espstubTrial ? fatfsEdits.remove(path) : handleFatfsDelete(path)"
+                @format="espstubTrial ? fatfsEdits.format() : handleFatfsFormat()"
+                @save="espstubTrial ? fatfsEdits.save(fatfsSelectedPartition?.label || 'FATFS', inspectionBaud) : handleFatfsSave()"
+                @navigate="handleFatfsNavigate" @navigate-up="handleFatfsNavigateUp" @new-folder="name => espstubTrial ? fatfsEdits.mkdir(name) : handleFatfsNewFolder(name)"
                 @reset-upload-block="handleFatfsResetUploadBlock" />
               <DisconnectedState v-else icon="mdi-alpha-f-circle-outline" :min-height="420"
                 :title="t('disconnected.defaultTitle')" :subtitle="t('disconnected.fatfs')" />
@@ -4259,7 +4273,8 @@ const appPartitions = ref<AppPartitionMetadata[]>([]);
 const appMetadataLoading = ref(false);
 const filesystemLoading = computed(() => spiffsState.loading || littlefsState.loading || fatfsState.loading);
 const inspectionBusy = computed(() => espstubTrial && (
-  appMetadataLoading.value || nvsState.loading || filesystemLoading.value || maintenanceBusy.value
+  appMetadataLoading.value || nvsState.loading || filesystemLoading.value || maintenanceBusy.value ||
+  littlefsState.busy || spiffsState.busy || fatfsState.busy
 ));
 
 async function onFilesystemConnectionFailure(expected: string) {
@@ -4268,7 +4283,25 @@ async function onFilesystemConnectionFailure(expected: string) {
   showToast(t('filesystem.inspection.connection', { expected }), { color: 'error' });
 }
 
+const filesystemDirty = computed(() => espstubTrial && (spiffsState.dirty || littlefsState.dirty || fatfsState.dirty));
+const filesystemSaving = computed(() => espstubTrial && (spiffsState.saving || littlefsState.saving || fatfsState.saving));
+const filesystemActions = {
+  confirm: showConfirmation,
+  maintenance: maintenanceBusy,
+  download: saveBinaryFile,
+  saved(message: string) {
+    md5Result.value = md5Status.value = flashReadStatus.value = null;
+    showToast(message, { color: 'success' });
+  },
+  async failed() {
+    appendLog('Filesystem write failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
+    await disconnect();
+    showToast(t('flashFirmware.programming.failed'), { color: 'error', timeout: 10000 });
+  },
+};
+
 const {
+  edits: spiffsEdits, editable: spiffsEditable,
   read: readInspectedSpiffs,
   ensureLoaded: ensureInspectedSpiffs,
   getFile: getCachedSpiffsFile,
@@ -4280,8 +4313,9 @@ const {
   cancel: cancelInspectedSpiffs,
   error: spiffsInspectionError,
   details: spiffsInspectionDetails,
-} = useFilesystemInspection(spiffsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
+} = useFilesystemInspection(spiffsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure, filesystemActions);
 const {
+  edits: littlefsEdits, editable: littlefsEditable,
   read: readInspectedLittlefs,
   ensureLoaded: ensureInspectedLittlefs,
   getFile: getCachedLittlefsFile,
@@ -4292,8 +4326,9 @@ const {
   error: littlefsInspectionError,
   details: littlefsInspectionDetails,
   usage: littlefsInspectionUsage,
-} = useFilesystemInspection(littlefsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
+} = useFilesystemInspection(littlefsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure, filesystemActions);
 const {
+  edits: fatfsEdits, editable: fatfsEditable,
   read: readInspectedFatfs,
   ensureLoaded: ensureInspectedFatfs,
   getFile: getCachedFatfsFile,
@@ -4304,7 +4339,7 @@ const {
   error: fatfsInspectionError,
   details: fatfsInspectionDetails,
   usage: fatfsInspectionUsage,
-} = useFilesystemInspection(fatfsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
+} = useFilesystemInspection(fatfsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure, filesystemActions);
 const appMetadataError = ref<string | null>(null);
 const activeAppSlotId = ref<string | null>(null);
 const appActiveSummary = ref('Active slot unknown.');
@@ -4606,7 +4641,9 @@ const programming = reactive(useFlashProgramming({
   dialog: flashProgressDialog,
   eraseStatus: flashReadStatus,
   eraseStatusType: flashReadStatusType,
-  confirm: showConfirmation,
+  confirm: options => showConfirmation(filesystemDirty.value
+    ? { ...options, message: options.message + '\n\n' + t('filesystem.edit.discard') }
+    : options),
   refresh: refreshProgrammedDevice,
   async failure(message) {
     appendLog('Flash operation interrupted or verification failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
@@ -6083,7 +6120,7 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
   if (!currentPort.value && !transport.value) {
     return;
   }
-  if (espstubTrial && flashInProgress.value) {
+  if (espstubTrial && (flashInProgress.value || filesystemSaving.value)) {
     showToast(t('flashFirmware.programming.failed'), { color: 'error', timeout: 10000 });
   }
   appendLog('Serial device disconnected from USB. Cleaning up connection.', '[ESPConnect-Warn]');
@@ -6930,6 +6967,16 @@ async function connect() {
 }
 
 // Disconnect from the device and clean up state.
+async function requestDisconnect() {
+  if (filesystemDirty.value) {
+    if (!await showConfirmation({
+      title: t('filesystem.unsavedChanges'), message: t('filesystem.edit.discard'),
+      confirmText: t('dialogs.confirm'), cancelText: t('dialogs.cancel'), destructive: true,
+    })) return;
+  }
+  await disconnect();
+}
+
 async function disconnect() {
   busy.value = true;
   await disconnectTransport();
@@ -8195,7 +8242,11 @@ function cancelSerialPortSelection() {
 }
 
 // Disconnect transport when the page is about to unload.
-function handleBeforeUnload() {
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (filesystemDirty.value || filesystemSaving.value) {
+    event.preventDefault();
+    return;
+  }
   pendingInspection?.abort();
   void inspectionReader.value?.close();
   if (connected.value && transport.value) {

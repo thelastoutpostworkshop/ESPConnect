@@ -515,6 +515,22 @@ const es = {
     unnamed: 'Sin nombre',
   },
   filesystem: {
+    edit: {
+      rename: 'Cambiar nombre',
+      renameItem: 'Cambiar el nombre de {file}',
+      newName: 'Nuevo nombre',
+      backup: 'Antes de formatear o guardar, descarga una copia de seguridad de la partición actual. La copia contiene los archivos originales.',
+      discard: '¿Descartar los cambios sin guardar en el sistema de archivos?',
+      delete: '¿Eliminar {path} de la imagen en edición?',
+      overwrite: '¿Reemplazar los archivos existentes que tengan el mismo nombre?',
+      format: '¿Eliminar todos los archivos de {name}? Los cambios se aplicarán al guardar en la memoria flash.',
+      restore: '¿Reemplazar la imagen en edición con esta copia de seguridad? Revísala antes de guardarla en la memoria flash.',
+      save: '¿Escribir los {count} sectores modificados en {name} en la dirección {offset}? Mantén la placa conectada hasta que termine la verificación.',
+      check: 'Comprobando la partición original',
+      changed: 'La partición ha cambiado en el dispositivo. No se ha escrito nada. Descarga los archivos pendientes y vuelve a leer la partición.',
+      invalid: 'No se ha podido aplicar este cambio. Comprueba el nombre, el espacio disponible y los límites del sistema de archivos. Solo se pueden eliminar carpetas vacías.',
+      incompatible: 'Elige una copia de seguridad válida del mismo tamaño, con la misma versión del sistema de archivos y la misma estructura.',
+    },
     inspection: {
       format: 'Formato detectado',
       blockSize: 'Tamaño de bloque',

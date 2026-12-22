@@ -508,6 +508,22 @@ const de = {
     unnamed: 'Unbenannt',
   },
   filesystem: {
+    edit: {
+      rename: 'Umbenennen',
+      renameItem: '{file} umbenennen',
+      newName: 'Neuer Name',
+      backup: 'Laden Sie vor dem Formatieren oder Speichern ein Backup der aktuellen Partition herunter. Es enthält die Originaldateien.',
+      discard: 'Ungespeicherte Änderungen am Dateisystem verwerfen?',
+      delete: '{path} aus dem bearbeiteten Abbild entfernen?',
+      overwrite: 'Vorhandene Dateien mit gleichem Namen ersetzen?',
+      format: 'Alle Dateien aus {name} entfernen? Die Löschung wird erst beim Speichern im Flash wirksam.',
+      restore: 'Das bearbeitete Abbild durch dieses Backup ersetzen? Prüfen Sie es vor dem Speichern im Flash.',
+      save: '{count} geänderte Sektoren in {name} an der Adresse {offset} schreiben? Lassen Sie das Board angeschlossen, bis die Überprüfung abgeschlossen ist.',
+      check: 'Die ursprüngliche Partition wird überprüft',
+      changed: 'Die Partition hat sich auf dem Gerät geändert. Es wurden keine Daten geschrieben. Laden Sie ausstehende Dateien herunter und lesen Sie die Partition erneut ein.',
+      invalid: 'Die Änderung konnte nicht angewendet werden. Prüfen Sie den Namen, den verfügbaren Speicherplatz und die Grenzen des Dateisystems. Nur leere Ordner lassen sich löschen.',
+      incompatible: 'Wählen Sie ein gültiges Backup mit derselben Größe, Dateisystemversion und Struktur.',
+    },
     inspection: {
       format: 'Erkanntes Format',
       blockSize: 'Blockgröße',

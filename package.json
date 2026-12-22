@@ -15,6 +15,7 @@
     "dev": "vite",
     "dev:espstub": "vite --config vite.espstub.config.js --mode espstub",
     "typecheck:espstub": "vue-tsc --noEmit -p tsconfig.espstub.json",
+    "test:espstub:unit": "vitest run --config vitest.espstub.config.ts",
     "test:espstub": "playwright test --config playwright.espstub.config.ts",
     "build": "npm run typecheck && vite build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",

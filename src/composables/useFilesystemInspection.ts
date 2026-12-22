@@ -1,9 +1,11 @@
 import { computed, reactive, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { FatfsDetails, SpiffsDetails } from '../types/filesystem';
-import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
-import type { InspectionReader, FilesystemReadResult } from '../services/deviceBackend';
+import type { LittlefsDetails, LittlefsEntry, LittlefsUploadPayload } from '../types/littlefs';
+import type { InspectionReader, FilesystemReadResult, FilesystemEditor, FilesystemEdit, FilesystemView } from '../services/deviceBackend';
 import { SPIFFS_VIEWER_MAX_BYTES } from '../constants/filesystems';
+import { connectionLabel } from '../utils/connectionLabel';
+import { sectorSize } from '../utils/flashProgram';
 import { formatBytes } from '../utils/formatBytes';
 import type { useFatfsManager, useLittlefsManager, useSpiffsManager } from './useFilesystemManagers';
 
@@ -17,31 +19,39 @@ function inspectionTarget(manager: Manager) {
       expectedFormat: 'spiffs', expected: 'SPIFFS', state: manager.spiffsState,
       // The legacy SPIFFS manager uses a flat list. Only the inspector infers directories.
       tree: reactive({ files: [] as LittlefsEntry[], currentPath: '/' }),
-      stopping: manager.spiffsLoadCancelRequested, dialog: manager.spiffsLoadingDialog,
+      stopping: manager.spiffsLoadCancelRequested, dialog: manager.spiffsLoadingDialog, saveDialog: manager.spiffsSaveDialog,
     } as const;
   }
   if ('littlefsState' in manager) {
     return {
       expectedFormat: 'littlefs', expected: 'LittleFS', state: manager.littlefsState, tree: manager.littlefsState,
-      stopping: manager.littlefsLoadCancelRequested, dialog: manager.littlefsLoadingDialog,
+      stopping: manager.littlefsLoadCancelRequested, dialog: manager.littlefsLoadingDialog, saveDialog: manager.littlefsSaveDialog,
     } as const;
   }
   return {
     expectedFormat: 'fatfs', expected: 'FATFS', state: manager.fatfsState, tree: manager.fatfsState,
-    stopping: manager.fatfsLoadCancelRequested, dialog: manager.fatfsLoadingDialog,
+    stopping: manager.fatfsLoadCancelRequested, dialog: manager.fatfsLoadingDialog, saveDialog: manager.fatfsSaveDialog,
   } as const;
 }
 
+interface FilesystemActions {
+  confirm(options: { title: string; message: string; confirmText: string; cancelText: string; destructive: boolean }): Promise<boolean>;
+  maintenance: Ref<boolean>;
+  download(name: string, bytes: Uint8Array): void;
+  saved(message: string): void;
+  failed(): Promise<void>;
+}
+
 // Each tab keeps the last successful snapshot of its selected partition.
-// Never construct a writable WASM client or infer free space from bytes inspected.
 export function useFilesystemInspection(
   manager: Manager,
   reader: Readonly<Ref<InspectionReader | null>>,
   blocked: Readonly<Ref<boolean>>,
   onConnectionFailure: (expected: string) => Promise<void>,
+  actions: FilesystemActions,
 ) {
   const { t } = useI18n();
-  const { expectedFormat, expected, state, tree, stopping, dialog } = inspectionTarget(manager);
+  const { expectedFormat, expected, state, tree, stopping, dialog, saveDialog } = inspectionTarget(manager);
   const details = ref<LittlefsDetails | FatfsDetails | SpiffsDetails | null>(null);
   const usage = computed(() => {
     const info = details.value;
@@ -63,7 +73,158 @@ export function useFilesystemInspection(
   let active: AbortController | null = null;
   let cached: ReadonlyMap<string, Uint8Array> | undefined;
 
+  // A draft belongs to exactly one device, partition and successful read.
+  let editor: FilesystemEditor | undefined;
+  const editable = computed(() => !!details.value && !!editor);
+  const title = (key: string) => t('filesystem.controls.' + key);
+  const ask = (label: string, message: string) => actions.confirm({
+    title: label, confirmText: t('dialogs.confirm'), cancelText: t('dialogs.cancel'), message, destructive: true,
+  });
+  const confirmDiscard = () => !state.dirty || ask(t('filesystem.unsavedChanges'), t('filesystem.edit.discard'));
+  const absolute = (name: string) => (tree.currentPath === '/' ? '/' : tree.currentPath + '/') + name;
+  const validName = (name: string) => !!name.trim() && name !== '.' && name !== '..' && !/[\\/]/.test(name);
+
+  function applyView(view: FilesystemView) {
+    cached = view.cachedFiles;
+    tree.files = view.entries;
+    details.value = view.details;
+    if (!tree.files.some(f => f.type === 'dir' && f.path === tree.currentPath)) tree.currentPath = '/';
+  }
+
+  async function stage(prepare: () => Promise<FilesystemEdit[] | Uint8Array | undefined>, restore = false) {
+    const draft = editor;
+    if (!draft || blocked.value || state.busy || !reader.value) return;
+    state.busy = true;
+    state.error = null;
+    issue.value = null;
+    try {
+      const changes = await prepare();
+      if (!changes?.length || editor !== draft) return;
+      const result = await draft.stage(changes);
+      if (editor !== draft) return;
+      applyView(result);
+      state.dirty = !!draft.changedSectors;
+    } catch {
+      if (editor === draft) state.error = t(restore ? 'filesystem.edit.incompatible' : 'filesystem.edit.invalid');
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  const edits = {
+    backup() {
+      if (!editor || blocked.value || state.busy) return;
+      try {
+        actions.download(expected + '-' + state.selectedId!.toString(16) + '.bin', editor.backup());
+        state.backupDone = true;
+        state.error = null;
+      } catch {
+        state.error = t('filesystem.inspection.downloadFailed');
+      }
+    },
+    restore(file: File) {
+      return stage(async () => {
+        if (file.size !== editor!.size) throw new RangeError();
+        if (await ask(title('restore'), t('filesystem.edit.restore'))) return new Uint8Array(await file.arrayBuffer());
+      }, true);
+    },
+    upload(batch: LittlefsUploadPayload[]) {
+      return stage(async () => {
+        const planned: FilesystemEdit[] = [];
+        const key = (path: string) => expectedFormat === 'fatfs' ? path.toUpperCase() : path;
+        const existing = new Map(tree.files.map(entry => [key(entry.path), entry]));
+        const names = new Set<string>();
+        let size = 0;
+        let overwrite = false;
+        for (const item of batch) {
+          if (!item.path.split('/').every(validName)) throw new RangeError();
+          const path = absolute(item.path);
+          const match = existing.get(key(path));
+          if (names.has(key(path))) throw new RangeError();
+          names.add(key(path));
+          if (item.isDir) {
+            if (match?.type === 'file') throw new RangeError();
+            if (expectedFormat !== 'spiffs' && !match) planned.push({ kind: 'mkdir', path });
+          } else {
+            if (!item.file || match?.type === 'dir') throw new RangeError();
+            size += item.file.size;
+            if (size > editor!.size) throw new RangeError();
+            if (match) overwrite = true;
+            planned.push({ kind: 'write', path: match?.path ?? path, bytes: new Uint8Array(await item.file.arrayBuffer()) });
+          }
+        }
+        if (overwrite && !await ask(t('filesystem.upload.uploadButton'), t('filesystem.edit.overwrite'))) return;
+        return planned;
+      });
+    },
+    mkdir(name: string) {
+      return stage(async () => {
+        if (!validName(name) || expectedFormat === 'spiffs') throw new RangeError();
+        return [{ kind: 'mkdir', path: absolute(name) }];
+      });
+    },
+    rename(path: string, name: string) {
+      return stage(async () => {
+        if (!validName(name)) throw new RangeError();
+        return [{ kind: 'rename', path, newPath: absolute(name) }];
+      });
+    },
+    remove(path: string) {
+      return stage(async () => {
+        if (await ask(t('filesystem.actions.delete', { file: path }), t('filesystem.edit.delete', { path }))) {
+          return [{ kind: 'delete', path }];
+        }
+      });
+    },
+    format() {
+      return stage(async () => {
+        if (state.backupDone && await ask(title('format'), t('filesystem.edit.format', { name: expected }))) {
+          return [{ kind: 'format' }];
+        }
+      });
+    },
+    async save(name: string, baud: number | null) {
+      const draft = editor;
+      const offset = state.selectedId;
+      const device = reader.value;
+      if (!device || !draft || offset === null || !state.backupDone || !state.dirty || blocked.value || state.busy) return;
+      const count = draft.changedSectors;
+      const confirmed = await ask(title('save'), t('filesystem.edit.save', {
+        name, count, offset: '0x' + offset.toString(16).toUpperCase(),
+      }));
+      if (!confirmed || draft !== editor || device !== reader.value || blocked.value || state.busy) return;
+      const connection = connectionLabel(baud);
+      state.saving = actions.maintenance.value = saveDialog.visible = true;
+      state.error = null;
+      saveDialog.value = 0;
+      saveDialog.label = t('filesystem.edit.check') + ' · ' + connection;
+      try {
+        const status = await draft.save((phase, done, total) => {
+          if (draft !== editor) return;
+          const check = phase === 'check';
+          saveDialog.value = (check ? 0 : 50) + Math.floor(50 * done / total);
+          saveDialog.label = (check ? t('filesystem.edit.check') : t('flashFirmware.programming.progress', {
+            done: done.toLocaleString(), total: total.toLocaleString(),
+          })) + ' · ' + connection;
+        });
+        if (draft !== editor) return;
+        if (status === 'changed') {
+          state.error = t('filesystem.edit.changed');
+          return;
+        }
+        state.dirty = state.backupDone = false;
+        actions.saved(t('flashFirmware.programming.verified', { size: (count * sectorSize).toLocaleString() }) + ' · ' + connection);
+      } catch {
+        if (editor === draft) await actions.failed();
+      } finally {
+        actions.maintenance.value = state.saving = saveDialog.visible = false;
+      }
+    },
+  };
+
   function clear() {
+    editor = undefined;
+    state.dirty = state.backupDone = false;
     details.value = null;
     state.error = null;
     issue.value = null;
@@ -73,8 +234,12 @@ export function useFilesystemInspection(
     state.loadCancelled = false;
   }
 
-  function select(offset: number | null) {
-    if (offset !== state.selectedId) clear();
+  async function select(offset: number | null) {
+    if (offset === state.selectedId || blocked.value || state.busy) return;
+    const device = reader.value;
+    if (state.dirty && !await confirmDiscard()) return;
+    if (device !== reader.value || blocked.value || state.busy) return;
+    clear();
     state.selectedId = offset;
   }
 
@@ -120,6 +285,8 @@ export function useFilesystemInspection(
     const device = reader.value;
     const offset = state.selectedId;
     if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset, expectedFormat)) return;
+    if (state.dirty && !await confirmDiscard()) return;
+    if (reader.value !== device || offset !== state.selectedId || blocked.value || state.busy) return;
     clear();
     const controller = new AbortController();
     const { signal } = controller;
@@ -151,9 +318,8 @@ export function useFilesystemInspection(
         return;
       }
 
-      cached = result.cachedFiles;
-      tree.files = result.entries;
-      details.value = result.details;
+      editor = result.editor;
+      applyView(result);
     } catch (cause) {
       if (!current()) return;
       if (signal.aborted && cause === signal.reason) {
@@ -169,5 +335,5 @@ export function useFilesystemInspection(
     }
   }
 
-  return { read, ensureLoaded, getFile, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
+  return { edits, editable, read, ensureLoaded, getFile, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
 }

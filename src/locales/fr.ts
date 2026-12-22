@@ -508,6 +508,22 @@ const fr = {
     unnamed: 'Sans nom',
   },
   filesystem: {
+    edit: {
+      rename: 'Renommer',
+      renameItem: 'Renommer {file}',
+      newName: 'Nouveau nom',
+      backup: 'Avant de formater ou d’enregistrer, téléchargez une sauvegarde de la partition actuelle. Elle contient les fichiers d’origine.',
+      discard: 'Abandonner les modifications non enregistrées du système de fichiers ?',
+      delete: 'Retirer {path} de l’image en cours de modification ?',
+      overwrite: 'Remplacer les fichiers existants qui portent le même nom ?',
+      format: 'Supprimer tous les fichiers de {name} ? La suppression prendra effet lors de l’enregistrement en mémoire flash.',
+      restore: 'Remplacer l’image en cours de modification par cette sauvegarde ? Vérifiez-la avant de l’enregistrer en mémoire flash.',
+      save: 'Écrire les {count} secteurs modifiés dans {name} à l’adresse {offset} ? Laissez la carte connectée jusqu’à la fin de la vérification.',
+      check: 'Vérification de la partition d’origine',
+      changed: 'La partition a changé sur l’appareil. Aucune donnée n’a été écrite. Téléchargez les fichiers en attente, puis relisez la partition.',
+      invalid: 'Impossible d’appliquer cette modification. Vérifiez le nom, l’espace disponible et les limites du système de fichiers. Seuls les dossiers vides peuvent être supprimés.',
+      incompatible: 'Choisissez une sauvegarde valide de même taille, avec la même version du système de fichiers et la même structure.',
+    },
     inspection: {
       format: 'Format détecté',
       blockSize: 'Taille de bloc',

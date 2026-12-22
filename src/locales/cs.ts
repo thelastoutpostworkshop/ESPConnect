@@ -508,6 +508,22 @@ const cs = {
     unnamed: 'Bez názvu',
   },
   filesystem: {
+    edit: {
+      rename: 'Přejmenovat',
+      renameItem: 'Přejmenovat {file}',
+      newName: 'Nový název',
+      backup: 'Před formátováním nebo uložením si stáhněte zálohu aktuálního oddílu. Záloha obsahuje původní soubory.',
+      discard: 'Zahodit neuložené změny v systému souborů?',
+      delete: 'Odebrat položku {path} z upravovaného obrazu?',
+      overwrite: 'Nahradit existující soubory se stejnými názvy?',
+      format: 'Odebrat všechny soubory z oddílu {name}? Změna se projeví až po uložení do paměti flash.',
+      restore: 'Nahradit upravovaný obraz touto zálohou? Před uložením do paměti flash ji zkontrolujte.',
+      save: 'Zapsat změněné sektory ({count}) do oddílu {name} na adrese {offset}? Neodpojujte desku až do dokončení ověření.',
+      check: 'Kontrola původního oddílu',
+      changed: 'Oddíl se v zařízení změnil. Žádná data se nezapsala. Stáhněte si dosud neuložené soubory a znovu načtěte oddíl.',
+      invalid: 'Změnu se nepodařilo provést. Zkontrolujte název, dostupné místo a omezení systému souborů. Smazat lze jen prázdné složky.',
+      incompatible: 'Vyberte platnou zálohu se stejnou velikostí, verzí systému souborů a rozložením.',
+    },
     inspection: {
       format: 'Zjištěný formát',
       blockSize: 'Velikost bloku',

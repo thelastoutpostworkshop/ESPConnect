@@ -22,12 +22,12 @@
             <v-icon start>mdi-refresh</v-icon>
             {{ t('filesystem.controls.read') }}
           </v-btn>
-          <v-btn color="secondary" variant="outlined" :disabled="inspectionOnly || !hasPartition || loading || busy || saving"
+          <v-btn color="secondary" variant="outlined" :disabled="(inspectionMode && !hasClient) || !hasPartition || loading || busy || saving"
             @click="emit('backup')">
             <v-icon start>mdi-content-save</v-icon>
             {{ t('filesystem.controls.backup') }}
           </v-btn>
-          <v-btn color="secondary" variant="text" :disabled="inspectionOnly || !hasPartition || loading || busy || saving"
+          <v-btn color="secondary" variant="text" :disabled="(inspectionMode && !hasClient) || !hasPartition || loading || busy || saving"
             @click="triggerRestore">
             <v-icon start>mdi-upload</v-icon>
             {{ t('filesystem.controls.restore') }}
@@ -45,13 +45,13 @@
             {{ t('filesystem.controls.save') }}
           </v-btn>
         </div>
-        <v-alert v-if="!inspectionOnly && !backupDone" type="warning" variant="tonal" density="comfortable" border="start" class="mt-2">
-          {{ t('filesystem.backupReminder', {
+        <v-alert v-if="(!inspectionMode || hasClient) && !backupDone" type="warning" variant="tonal" density="comfortable" border="start" class="mt-2">
+          {{ inspectionMode ? t('filesystem.edit.backup') : t('filesystem.backupReminder', {
             backup: t('filesystem.controls.backup'),
             save: t('filesystem.controls.save'),
           }) }}
         </v-alert>
-        <p v-if="!inspectionOnly" class="text-caption text-medium-emphasis mb-0">
+        <p v-if="!inspectionMode || hasClient" class="text-caption text-medium-emphasis mb-0">
           {{ t('filesystem.saveHint', { save: t('filesystem.controls.save') }) }}
         </p>
       </v-card-text>
@@ -164,7 +164,7 @@
             </div>
           </div>
           <v-spacer />
-          <v-btn color="secondary" variant="tonal" size="small"
+          <v-btn v-if="!flat" color="secondary" variant="tonal" size="small"
             :disabled="readOnly || !hasClient || loading || busy || saving" @click="promptNewFolder">
             <v-icon start>mdi-folder-plus</v-icon>
             {{ t('filesystem.controls.newFolder') }}
@@ -192,7 +192,7 @@
               </div>
             </v-col>
             <v-col>
-              <div v-if="!inspectionOnly" @dragover.prevent="handleDragOver" @dragleave.prevent="handleDragLeave" @drop.prevent="handleDrop">
+              <div v-if="!inspectionMode || hasClient">
                   <div class="filesystem-dropzone__hint">
                     <v-icon size="32">mdi-cloud-upload-outline</v-icon>
                     <div class="filesystem-dropzone__hint-text">
@@ -219,7 +219,7 @@
         </div>
         <v-data-table :headers="headers" :items="filteredFiles" :items-per-page-options="filesPerPageOptions"
           v-model:items-per-page="filesPerPage" v-model:page="filesPage" density="compact" class="filesystem-table mt-4">
-          <template v-if="inspectionOnly" #no-data>{{ emptyMessage }}</template>
+          <template v-if="inspectionMode" #no-data>{{ emptyMessage }}</template>
           <template #item.name="{ item }">
             <div class="filesystem-table__label">
               <v-icon size="16" class="me-2">
@@ -251,8 +251,13 @@
                 :aria-label="t('filesystem.actions.download', { file: item.name })" @click="emit('download-file', item.path)">
                 <v-icon size="18">mdi-download</v-icon>
               </v-btn>
-              <v-btn icon variant="text" size="small"
-                :disabled="readOnly || loading || busy || saving"
+              <v-btn v-if="inspectionMode && hasClient && (!flat || item.type === 'file')" icon variant="text" size="small"
+                :disabled="readOnly || loading || busy || saving" :aria-label="t('filesystem.edit.renameItem', { file: item.name })"
+                :title="t('filesystem.edit.renameItem', { file: item.name })" @click="promptRename(item)">
+                <v-icon size="18">mdi-pencil</v-icon>
+              </v-btn>
+              <v-btn v-if="!flat || item.type === 'file'" icon variant="text" size="small"
+                :disabled="readOnly || loading || busy || saving || (inspectionMode && !hasClient)"
                 :aria-label="t('filesystem.actions.delete', { file: item.name })" @click="emit('delete-file', item.path)">
                 <v-icon size="18">mdi-delete</v-icon>
               </v-btn>
@@ -264,13 +269,13 @@
                 <template v-if="filteredFiles.length">
                   {{ fileCountLabel }}
                 </template>
-                <template v-else-if="!inspectionOnly">
+                <template v-else-if="!inspectionMode">
                   <v-alert type="warning" variant="tonal" border="start">
                     {{ t('filesystem.noMatches') }}
                   </v-alert>
                 </template>
               </div>
-              <v-pagination v-if="inspectionOnly && pageCount > 1" v-model="filesPage" :length="pageCount"
+              <v-pagination v-if="inspectionMode && pageCount > 1" v-model="filesPage" :length="pageCount"
                 :total-visible="3" density="compact" />
               <div class="d-flex align-center gap-2">
                 <v-select v-model="filesPerPage" :items="filesPerPageOptions" density="compact" hide-details
@@ -283,22 +288,22 @@
       </v-card-text>
     </v-card>
 
-    <input v-if="!inspectionOnly" ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
+    <input ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
 
     <v-dialog v-model="newFolderDialog" max-width="420">
       <v-card>
         <v-card-title class="text-h6">
-          <v-icon start>mdi-folder-plus</v-icon>
-          {{ t('filesystem.dialog.newFolderTitle') }}
+          <v-icon start>{{ renamePath ? 'mdi-pencil' : 'mdi-folder-plus' }}</v-icon>
+          {{ t(renamePath ? 'filesystem.edit.rename' : 'filesystem.dialog.newFolderTitle') }}
         </v-card-title>
         <v-card-text>
-          <v-text-field v-model="newFolderName" :label="t('filesystem.dialog.folderName')" autofocus clearable />
+          <v-text-field v-model="newFolderName" :label="t(renamePath ? 'filesystem.edit.newName' : 'filesystem.dialog.folderName')" autofocus clearable @keydown.enter.prevent="confirmNewFolder" />
         </v-card-text>
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="newFolderDialog = false">{{ t('filesystem.dialog.cancel') }}</v-btn>
           <v-btn color="primary" variant="tonal" :disabled="!newFolderName?.trim()" @click="confirmNewFolder">
-            {{ t('filesystem.dialog.create') }}
+            {{ t(renamePath ? 'filesystem.edit.rename' : 'filesystem.dialog.create') }}
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -336,7 +341,7 @@ const props = withDefaults(
     loading?: boolean;
     busy?: boolean;
     saving?: boolean;
-    inspectionOnly?: boolean;
+    inspectionMode?: boolean;
     inspectionDetails?: LittlefsDetails | FatfsDetails | SpiffsDetails | null;
     readOnly?: boolean;
     readOnlyReason?: string;
@@ -368,7 +373,7 @@ const props = withDefaults(
     loading: false,
     busy: false,
     saving: false,
-    inspectionOnly: false,
+    inspectionMode: false,
     inspectionDetails: null,
     readOnly: false,
     readOnlyReason: '',
@@ -406,6 +411,8 @@ const emit = defineEmits<{
   (e: 'view-file', path: string): void;
   (e: 'validate-upload', file: File | null): void;
   (e: 'upload-file', payload: LittlefsUploadPayload): void;
+  (e: 'upload-batch', batch: LittlefsUploadPayload[]): void;
+  (e: 'rename-file', path: string, name: string): void;
   (e: 'delete-file', path: string): void;
   (e: 'format'): void;
   (e: 'save'): void;
@@ -543,7 +550,9 @@ const inspectionFormat = computed(() => {
 });
 
 watch([() => props.selectedPartitionId, () => props.currentPath, inspectionFormat], () => {
-  if (!props.inspectionOnly) return;
+  if (!props.inspectionMode) return;
+  uploadFile.value = null;
+  newFolderDialog.value = false;
   fileSearch.value = '';
   fileTypeFilter.value = 'all';
   filesPage.value = 1;
@@ -558,6 +567,7 @@ watch(uploadFile, file => {
 });
 
 const error = computed(() => props.error || null);
+const flat = computed(() => props.inspectionMode && props.fsLabel === 'SPIFFS');
 const readOnly = computed(() => props.readOnly);
 const emptyMessage = computed(() => {
   if (props.files.length) return t('filesystem.noMatches');
@@ -566,7 +576,7 @@ const emptyMessage = computed(() => {
   return t(props.fsLabel === 'FATFS' ? 'filesystemStatus.fatfs' : 'filesystemStatus.littlefs');
 });
 const readOnlyMessage = computed(() => {
-  const detail = props.inspectionOnly
+  const detail = props.inspectionMode
     ? t('filesystem.inspection.hint', { action: t('filesystem.controls.read') })
     : props.readOnlyReason?.trim() || t('filesystem.readOnlyDetail');
   return t('filesystem.readOnly', {
@@ -735,6 +745,8 @@ function getWebkitEntry(item: DataTransferItem): FileSystemEntry | null {
 
 async function processDroppedItems(items: DataTransferItem[], fallbackFiles: File[] = []): Promise<void> {
   emit('reset-upload-block');
+  const partition = props.selectedPartitionId;
+  const folder = props.currentPath;
   const entryMap = new Map<string, LittlefsUploadPayload>(); // path -> payload
   const filesForSizeCheck: Array<{ size: number; path: string }> = [];
   let sawDirectory = false;
@@ -816,6 +828,12 @@ async function processDroppedItems(items: DataTransferItem[], fallbackFiles: Fil
     }
   }
 
+  if (props.inspectionMode) {
+    if (partition === props.selectedPartitionId && folder === props.currentPath && !props.busy && props.hasClient) {
+      emit('upload-batch', [...entryMap.values()]);
+    }
+    return;
+  }
   console.info(
     '[ESPConnect-LittleFS] drop items:',
     Array.from(entryMap.values()).map(e => `${e.isDir ? 'dir' : 'file'} ${e.path}`),
@@ -840,7 +858,15 @@ function submitUpload(): void {
   uploadFile.value = null;
 }
 
+const renamePath = ref('');
+function promptRename(item: { path: string; name: string }) {
+  renamePath.value = item.path;
+  newFolderName.value = item.name;
+  newFolderDialog.value = true;
+}
+
 function promptNewFolder(): void {
+  renamePath.value = '';
   newFolderName.value = '';
   newFolderDialog.value = true;
 }
@@ -851,7 +877,8 @@ function confirmNewFolder(): void {
     newFolderDialog.value = false;
     return;
   }
-  emit('new-folder', name);
+  if (renamePath.value) emit('rename-file', renamePath.value, name);
+  else emit('new-folder', name);
   newFolderDialog.value = false;
 }
 </script>

@@ -508,6 +508,22 @@ const vi = {
     unnamed: 'Không có tên',
   },
   filesystem: {
+    edit: {
+      rename: 'Đổi tên',
+      renameItem: 'Đổi tên {file}',
+      newName: 'Tên mới',
+      backup: 'Hãy tải bản sao lưu của phân vùng hiện tại xuống trước khi định dạng hoặc lưu. Bản sao lưu chứa các tệp gốc.',
+      discard: 'Hủy các thay đổi chưa lưu trong hệ thống tệp?',
+      delete: 'Xóa {path} khỏi ảnh phân vùng đang chỉnh sửa?',
+      overwrite: 'Thay thế các tệp trùng tên hiện có?',
+      format: 'Xóa tất cả tệp khỏi {name}? Thao tác này sẽ có hiệu lực khi bạn lưu vào bộ nhớ flash.',
+      restore: 'Thay ảnh phân vùng đang chỉnh sửa bằng bản sao lưu này? Hãy kiểm tra lại trước khi lưu vào bộ nhớ flash.',
+      save: 'Ghi {count} sector đã thay đổi vào {name} tại địa chỉ {offset}? Giữ kết nối với bo mạch cho đến khi xác minh xong.',
+      check: 'Đang kiểm tra phân vùng gốc',
+      changed: 'Phân vùng trên thiết bị đã thay đổi. Chưa có dữ liệu nào được ghi. Hãy tải các tệp chưa lưu xuống rồi đọc lại phân vùng.',
+      invalid: 'Không thể áp dụng thay đổi này. Hãy kiểm tra tên, dung lượng trống và giới hạn của hệ thống tệp. Bạn chỉ có thể xóa thư mục trống.',
+      incompatible: 'Chọn một bản sao lưu hợp lệ có cùng kích thước, phiên bản hệ thống tệp và bố cục.',
+    },
     inspection: {
       format: 'Định dạng phát hiện',
       blockSize: 'Kích thước khối',

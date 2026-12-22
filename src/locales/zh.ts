@@ -506,6 +506,22 @@ const zh = {
     unnamed: '未命名',
   },
   filesystem: {
+    edit: {
+      rename: '重命名',
+      renameItem: '重命名 {file}',
+      newName: '新名称',
+      backup: '格式化或保存前，请下载当前分区的备份。备份包含原始文件。',
+      discard: '要放弃对文件系统所做的未保存更改吗？',
+      delete: '要从正在编辑的镜像中移除 {path} 吗？',
+      overwrite: '要替换已有的同名文件吗？',
+      format: '要删除 {name} 中的所有文件吗？此操作将在保存到闪存时生效。',
+      restore: '要用此备份替换正在编辑的镜像吗？保存到闪存前请先检查备份内容。',
+      save: '要将已更改的 {count} 个扇区写入地址为 {offset} 的 {name} 分区吗？验证完成前，请保持开发板连接。',
+      check: '正在检查原始分区',
+      changed: '设备上的分区已更改。未写入任何数据。请下载尚未保存的文件，然后重新读取分区。',
+      invalid: '无法应用此更改。请检查名称、可用空间和文件系统限制。只能删除空文件夹。',
+      incompatible: '请选择大小、文件系统版本和布局均相同的有效备份。',
+    },
     inspection: {
       format: '检测到的格式',
       blockSize: '块大小',

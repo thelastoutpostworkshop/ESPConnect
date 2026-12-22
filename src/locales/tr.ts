@@ -508,6 +508,22 @@ const tr = {
     unnamed: 'İsimsiz',
   },
   filesystem: {
+    edit: {
+      rename: 'Yeniden adlandır',
+      renameItem: '{file} öğesini yeniden adlandır',
+      newName: 'Yeni ad',
+      backup: 'Biçimlendirmeden veya kaydetmeden önce geçerli bölümün yedeğini indirin. Yedek, özgün dosyaları içerir.',
+      discard: 'Dosya sisteminde kaydedilmemiş değişiklikler silinsin mi?',
+      delete: '{path} düzenlenen imajdan kaldırılsın mı?',
+      overwrite: 'Aynı ada sahip mevcut dosyalar değiştirilsin mi?',
+      format: '{name} bölümündeki tüm dosyalar silinsin mi? Bu işlem flaş belleğe kaydettiğinizde uygulanır.',
+      restore: 'Düzenlenen imaj bu yedekle değiştirilsin mi? Flaş belleğe kaydetmeden önce yedeği gözden geçirin.',
+      save: 'Değişen {count} sektör {name} bölümünde {offset} adresine yazılsın mı? Doğrulama tamamlanana kadar kartın bağlantısını kesmeyin.',
+      check: 'Özgün bölüm kontrol ediliyor',
+      changed: 'Cihazdaki bölüm değişti. Hiçbir veri yazılmadı. Kaydedilmemiş dosyaları indirip bölümü yeniden okuyun.',
+      invalid: 'Değişiklik uygulanamadı. Adı, kullanılabilir alanı ve dosya sisteminin sınırlarını kontrol edin. Yalnızca boş klasörler silinebilir.',
+      incompatible: 'Boyutu, dosya sistemi sürümü ve yerleşimi aynı olan geçerli bir yedek seçin.',
+    },
     inspection: {
       format: 'Algılanan biçim',
       blockSize: 'Blok boyutu',

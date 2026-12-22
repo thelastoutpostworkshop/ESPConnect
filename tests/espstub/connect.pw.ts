@@ -51,6 +51,8 @@ declare global {
       pauseAt?: number;
       hashes: [number, number][];
       mutations: [number, number][];
+      volumeImage: () => string;
+      changeVolumeTail: () => void;
       registers: number[][];
       monitorTx: number[];
       monitorResets: number;
@@ -213,6 +215,10 @@ function installSerial({ scenario, target, volumes, flash }: {
     { offset: 0x610000, subtype: 0x83, label: 'little21', image: little21 },
     ...(scenario === 'fat-format' ? [{ offset: 0x640000, subtype: 0x81, label: 'scratch', image: empty }] : []),
   ] : [];
+
+  // The editor cases target the same first partition used by the reader.
+  // Keep writes confined to its backing array, including for wear-levelled FAT.
+  const volume = scenario.startsWith('lfs-') ? demo : volumesByOffset[0]?.image;
 
   function partitionTable() {
     const table = new Uint8Array(3072).fill(0xff);
@@ -523,9 +529,13 @@ function installSerial({ scenario, target, volumes, flash }: {
       case 0xe5: case 0xe6: case 0xe7: {
         const body = commandBody(frame, true);
         const offset = new DataView(body.buffer).getUint32(0, true);
-        if (!started || !chip || offset % 4096 || offset + 4096 > chip.length) throw Error('Invalid sector');
+        const targetImage = chip ?? volume;
+        const start = chip ? offset : offset - 0x320000;
+        if (!started || !targetImage || offset % 4096 || start < 0 || start + 4096 > targetImage.length) {
+          throw Error('Invalid sector');
+        }
         window.trial.mutations.push([op, offset]);
-        const sector = chip.subarray(offset, offset + 4096);
+        const sector = targetImage.subarray(start, start + 4096);
         if (op === 0xe5) {
           if (body.length !== 4) throw Error('Unexpected erase length');
           sector.fill(0xff);
@@ -651,6 +661,14 @@ function installSerial({ scenario, target, volumes, flash }: {
   window.trial = {
     commands: [], reads: [], hashes: [], mutations: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
     uploads: [],
+    volumeImage() {
+      let binary = '';
+      for (let pos = 0; pos < volume.length; pos += 4096) {
+        binary += String.fromCharCode(...volume.subarray(pos, pos + 4096));
+      }
+      return btoa(binary);
+    },
+    changeVolumeTail() { volume[volume.length - 1] ^= 1; },
     swapChip() { chipId = chipId === 13 && scenario.startsWith('flash-') ? 16 : riscv() ? 9 : 16; },
     selectPort(transport) { port = transport === 'uart' ? uartPort : nativePort; },
     monitorTx: [], monitorResets: 0,
@@ -1448,7 +1466,7 @@ async function openFilesystem(page: Page, fs: BrowserFs, target: TrialChip = 'ES
   const selector = panel.locator('.v-select').first();
   const read = panel.getByRole('button', { name: 'Read', exact: true });
   await expect(selector).toContainText({ LittleFS: 'spiffs', FATFS: 'fat12', SPIFFS: 'littlefs' }[fs]);
-  await expect(panel).toContainText(fs + ' is in read-only mode.');
+  await expect(panel).toContainText(fs + ' Partition');
   return { panel, selector, read, table: panel.locator('.filesystem-table') };
 }
 
@@ -2090,6 +2108,169 @@ async function checkDetails(panel: Locator, fs: 'LittleFS' | 'FATFS', values: st
   await expect(usage.locator('.v-progress-linear')).toBeVisible();
 }
 
+function fsButton(root: Locator, name: string) {
+  return root.getByRole('button', { name, exact: true });
+}
+
+async function checkEditControls(panel: Locator, fs: BrowserFs) {
+  await expect(panel).not.toContainText(fs + ' is in read-only mode.');
+  for (const name of ['Backup', 'Restore Image', 'Rename hello.txt', 'Delete hello.txt']) {
+    await expect(fsButton(panel, name)).toBeEnabled();
+  }
+  for (const name of ['Format', 'Save to Flash', 'Upload']) await expect(fsButton(panel, name)).toBeDisabled();
+  await expect(panel.locator('.upload-picker input[type=file]')).toBeEnabled();
+  if (fs === 'SPIFFS') {
+    await expect(fsButton(panel, 'New Folder')).toHaveCount(0);
+    await expect(fsButton(panel, 'Delete docs')).toHaveCount(0);
+    await expect(fsButton(panel, 'Rename docs')).toHaveCount(0);
+  } else {
+    await expect(fsButton(panel, 'New Folder')).toBeEnabled();
+  }
+}
+
+async function volumeBytes(page: Page) {
+  return Buffer.from(await page.evaluate(() => window.trial.volumeImage()), 'base64');
+}
+
+async function backupVolume(page: Page, panel: Locator, fs: BrowserFs, original: Buffer) {
+  const pending = page.waitForEvent('download');
+  await fsButton(panel, 'Backup').click();
+  await checkBinary(await pending, fs + '-320000.bin', original);
+  await expect(fsButton(panel, 'Format')).toBeEnabled();
+}
+
+for (const [fs, scenario, target] of [
+  ['LittleFS', 'lfs-usb', 'ESP32-C6'],
+  ['FATFS', 'fat-uart', 'ESP32-H2'], // Includes wear-levelling metadata.
+  ['SPIFFS', 'spi-usb', 'ESP32-S3'],
+] as const) {
+  test('stages ' + fs + ' edits and only programs changed sectors on ' + target, async ({ page }) => {
+    test.setTimeout(60_000);
+    const forbidden = await connect(page, scenario, undefined, target);
+    const { panel, table, read } = await openFilesystem(page, fs, target);
+    await expect(table).toContainText('hello.txt');
+    const original = await volumeBytes(page);
+    const save = fsButton(panel, 'Save to Flash');
+    const payload = Buffer.from('Staged text.\n');
+    await panel.locator('.upload-picker input[type=file]').setInputFiles({
+      name: 'upload.txt', mimeType: 'text/plain', buffer: payload,
+    });
+    await fsButton(panel, 'Upload').click();
+    await fsButton(table, 'Rename upload.txt').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'New name' }).fill('changed.txt');
+    await fsButton(dialog, 'Rename').click();
+    await fsButton(table, 'View changed.txt').click();
+    await expect(dialog.locator('.spiffs-viewer__content')).toHaveText('Staged text.');
+    await fsButton(dialog, 'Close').click();
+    await confirmMutation(page, fsButton(table, 'Delete hello.txt'), 'Confirm');
+    await expect(table).not.toContainText('hello.txt');
+    if (fs !== 'SPIFFS') {
+      await fsButton(panel, 'New Folder').click();
+      await dialog.getByRole('textbox', { name: 'Folder name' }).fill('testfolder');
+      await fsButton(dialog, 'Create').click();
+      await expect(fsButton(table, 'testfolder')).toBeVisible();
+    }
+    await expect(panel).toContainText('Unsaved changes');
+    await expect(save).toBeDisabled();
+    await backupVolume(page, panel, fs, original);
+    await save.click();
+    await expect(dialog).toContainText('0x320000');
+    await fsButton(dialog, 'Cancel').click();
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+    expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+    expect(forbidden).toEqual([]);
+
+    // Hold the first comparison read inside the writer, before any erase.
+    await pauseReadAt(page, 0x320000);
+    await confirmMutation(page, save, 'Confirm');
+    await page.waitForFunction(() => Boolean(window.trial.resume));
+    const check = dialog.filter({ hasText: 'Checking the original partition' });
+    await expect(check).toContainText(scenario.endsWith('uart') ? '921,600 bps' : 'USB Serial/JTAG');
+    expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+    await resumeRead(page);
+    await expect(panel).not.toContainText('Unsaved changes');
+    await expect(read).toBeEnabled();
+    await expect(save).toBeDisabled();
+    await expect(fsButton(panel, 'Format')).toBeDisabled();
+
+    const after = await volumeBytes(page);
+    const changed: number[] = [];
+    for (let i = 0; i < original.length; i += 4096) {
+      if (!original.subarray(i, i + 4096).equals(after.subarray(i, i + 4096))) changed.push(0x320000 + i);
+    }
+    const { mutations, requests, opens, closes, reads } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 3, 3]);
+    expect(changed.length).toBeGreaterThan(0);
+    expect(changed.length).toBeLessThan(original.length / 4096);
+    expect(mutations.filter(([op]) => op === 0xe5).map(([, at]) => at)).toEqual(changed);
+    expect(mutations.some(([op]) => op === 0xe7)).toBe(true);
+    // One table check, the entire unchanged source, then an independent readback per changed sector.
+    const start = reads.map(([at]) => at).lastIndexOf(0xc000) + 1;
+    const end = reads.findIndex(([at, length], i) => i >= start && at + length === 0x320000 + original.length);
+    expect(end).toBeGreaterThan(start);
+    expect(ranges(reads.slice(start, end + 1))).toEqual([[0x320000, original.length]]);
+    expect(ranges(reads.slice(end + 1))).toEqual(ranges(changed.map(at => [at, 4096])));
+    await read.click();
+    await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(4);
+    expect(await downloadBytes(page, table, 'changed.txt')).toEqual(payload);
+    await expect(table).not.toContainText(/upload\.txt|hello\.txt/);
+    if (fs !== 'SPIFFS') await expect(fsButton(table, 'testfolder')).toBeVisible();
+    await checkFilesystemReads(page, original.length / 4096);
+  });
+
+  test('formats ' + fs + ' and restores the exact backup after a fresh read', async ({ page }) => {
+    test.setTimeout(60_000);
+    await connect(page, scenario, undefined, target);
+    const { panel, table, read } = await openFilesystem(page, fs, target);
+    await expect(table).toContainText('hello.txt');
+    const original = await volumeBytes(page);
+    const save = fsButton(panel, 'Save to Flash');
+    await backupVolume(page, panel, fs, original);
+    await confirmMutation(page, fsButton(panel, 'Format'), 'Confirm');
+    await expect(table).toContainText('No files');
+    expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+    await confirmMutation(page, save, 'Confirm');
+    await expect(panel).not.toContainText('Unsaved changes');
+    await read.click();
+    await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(4);
+    await expect(table).toContainText('No files');
+    const blank = await volumeBytes(page);
+    expect(blank.equals(original)).toBe(false);
+    const chooser = page.waitForEvent('filechooser');
+    await fsButton(panel, 'Restore Image').click();
+    await (await chooser).setFiles({ name: 'backup.bin', mimeType: 'application/octet-stream', buffer: original });
+    await fsButton(page.getByRole('dialog'), 'Confirm').click();
+    await expect(table).toContainText('hello.txt');
+    await expect(save).toBeDisabled();
+    await backupVolume(page, panel, fs, blank);
+    await confirmMutation(page, save, 'Confirm');
+    await expect(panel).not.toContainText('Unsaved changes');
+    expect((await volumeBytes(page)).equals(original)).toBe(true);
+  });
+
+  test('refuses a stale ' + fs + ' snapshot before the first erase', async ({ page }) => {
+    await connect(page, scenario, undefined, target);
+    const { panel, table } = await openFilesystem(page, fs, target);
+    await expect(table).toContainText('hello.txt');
+    const original = await volumeBytes(page);
+    await backupVolume(page, panel, fs, original);
+    await confirmMutation(page, fsButton(table, 'Delete hello.txt'), 'Confirm');
+    await expect(table).not.toContainText('hello.txt');
+    // Firmware changed the last byte of the physical image while the host edited its copy.
+    await page.evaluate(() => window.trial.changeVolumeTail());
+    await confirmMutation(page, fsButton(panel, 'Save to Flash'), 'Confirm');
+    await expect(panel).toContainText('The partition changed on the device. Nothing was written.');
+    await expect(panel).toContainText('Unsaved changes');
+    await checkFilesystemReads(page, original.length / 4096);
+    const { opens, closes, mutations } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual([3, 3]);
+    expect(mutations).toEqual([]);
+    original[original.length - 1] ^= 1;
+    expect((await volumeBytes(page)).equals(original)).toBe(true);
+  });
+}
+
 // Hold the first response from a newly selected partition until the old view has been cleared.
 async function pauseReadAt(page: Page, offset: number) {
   await page.evaluate(address => { window.trial.pauseAt = address; }, offset);
@@ -2166,9 +2347,7 @@ for (const transport of ['usb', 'uart'] as const) {
       'Used 62.5% (40 KB / 64 KB)', 'Free 24 KB');
     await expect(table.getByRole('row', { name: /empty.txt/ })).toContainText('0 B');
     await expect(table).not.toContainText('readme.txt');
-    const writes = panel.getByRole('button', { name: /^(Backup|Restore Image|Format|Save to Flash|New Folder|Upload|Delete )/ });
-    await expect(writes.and(panel.locator(':enabled'))).toHaveCount(0);
-    await expect(panel.locator('input[type=file]:enabled:visible')).toHaveCount(0);
+    await checkEditControls(panel, 'LittleFS');
     await checkFilesystemReads(page, 16);
 
     await table.getByText('assets', { exact: true }).click();
@@ -2259,8 +2438,7 @@ for (const transport of ['usb', 'uart'] as const) {
       'Used 66.7% (32 KB / 48 KB)', 'Free 16 KB');
     await expect(panel).toContainText('Data capacity 49,152 B');
     await expect(table.getByRole('row', { name: /empty.txt/ })).toContainText('0 B');
-    const writes = panel.getByRole('button', { name: /^(Backup|Restore Image|Format|Save to Flash|New Folder|Upload|Delete )/ });
-    await expect(writes.and(panel.locator(':enabled'))).toHaveCount(0);
+    await checkEditControls(panel, 'FATFS');
     await checkFilesystemReads(page, wl12 ? 20 : 16);
 
     await table.getByRole('button', { name: 'assets', exact: true }).press('Enter');
@@ -2494,8 +2672,7 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   await expect(choices.getByRole('option')).toHaveText(['littlefs', 'scratch']);
   await choices.getByRole('option', { name: 'littlefs' }).click();
   await checkFilesystemReads(page, 4);
-  const writes = panel.getByRole('button', { name: /^(Backup|Restore Image|Format|Save to Flash|New Folder|Upload|Delete )/ });
-  await expect(writes.and(panel.locator(':enabled'))).toHaveCount(0);
+  await checkEditControls(panel, 'SPIFFS');
   await table.getByRole('button', { name: 'View hello.txt' }).click();
   const preview = page.getByRole('dialog').filter({ hasText: 'hello.txt' });
   await expect(preview.locator('.spiffs-viewer__content')).toHaveText('First snapshot');
@@ -2691,3 +2868,38 @@ for (const scenario of ['wrong-chip', 'lost'] as const) {
     else expect(commands.at(-1)).toBe(0xe9);
   });
 }
+
+test('protects a staged overwrite through failed edits, cancelled refresh, partition changes and disconnect', async ({ page }) => {
+  await connect(page, 'lfs-usb', undefined, 'ESP32-C6');
+  const { panel, table, read, selector } = await openFilesystem(page, 'LittleFS', 'ESP32-C6');
+  await expect(table).toContainText('hello.txt');
+  const original = await volumeBytes(page);
+  const changed = Buffer.from('Local changes');
+  const picker = panel.locator('.upload-picker input[type=file]');
+  const upload = fsButton(panel, 'Upload');
+  const file = { name: 'hello.txt', mimeType: 'text/plain', buffer: changed };
+  await picker.setInputFiles(file);
+  await confirmMutation(page, upload, 'Cancel');
+  await expect(panel).not.toContainText('Unsaved changes');
+  await picker.setInputFiles(file);
+  await confirmMutation(page, upload, 'Confirm');
+  await expect(panel).toContainText('Unsaved changes');
+  await picker.setInputFiles({ ...file, name: 'oversize.txt', buffer: Buffer.alloc(original.length + 1) });
+  await upload.click();
+  await expect(panel).toContainText('Could not apply this edit');
+  await expect(table).not.toContainText('oversize.txt');
+  await confirmMutation(page, read, 'Cancel');
+  await selector.click();
+  const scratch = page.getByRole('listbox', { name: 'Partition name' }).getByRole('option', { name: 'scratch' });
+  await confirmMutation(page, scratch, 'Cancel');
+  await expect(selector).toContainText('spiffs');
+  await confirmMutation(page, page.getByTestId('disconnect-btn'), 'Cancel');
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(changed);
+  expect((await volumeBytes(page)).equals(original)).toBe(true);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+  await confirmMutation(page, read, 'Confirm');
+  await expect(panel).not.toContainText('Unsaved changes');
+  await expect(table).toContainText('hello.txt');
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Hello, ESPStub!\n'));
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});

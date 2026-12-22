@@ -508,6 +508,22 @@ const en = {
     unnamed: 'Unnamed',
   },
   filesystem: {
+    edit: {
+      rename: 'Rename',
+      renameItem: 'Rename {file}',
+      newName: 'New name',
+      backup: 'Download a backup of the current partition before formatting or saving. The backup contains the original files.',
+      discard: 'Discard unsaved filesystem changes?',
+      delete: 'Remove {path} from the staged image?',
+      overwrite: 'Replace existing files with the same names?',
+      format: 'Remove all files from {name}? This takes effect when you save to flash.',
+      restore: 'Replace the staged image with this backup? Review it before saving to flash.',
+      save: 'Write {count} changed sectors to {name} at {offset}? Keep the board connected until verification finishes.',
+      check: 'Checking the original partition',
+      changed: 'The partition changed on the device. Nothing was written. Download any pending files, then read the partition again.',
+      invalid: 'Could not apply this edit. Check the name, available space and filesystem limits. Only empty folders can be deleted.',
+      incompatible: 'Choose a valid backup with the same size, filesystem version and layout.',
+    },
     inspection: {
       format: 'Detected format',
       blockSize: 'Block size',
