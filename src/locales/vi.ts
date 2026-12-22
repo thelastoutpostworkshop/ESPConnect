@@ -105,6 +105,13 @@ const vi = {
   dialogs: {
     trialTarget: 'Dùng USB Serial/JTAG hoặc UART qua CH343 cho ESP32-H2 hoặc ESP32-S3.',
     inspectionTimeout: 'Bo mạch không phản hồi kịp thời. Hãy kiểm tra kết nối và kết nối lại bo mạch.',
+    portBusyTitle: 'Cổng đang bận',
+    portUnavailableTitle: 'Cổng nối tiếp không khả dụng',
+    portUnavailable: 'Trình duyệt không thể giao tiếp với cổng này. Đóng các ứng dụng hoặc thẻ khác đang dùng cổng rồi thử lại.',
+    portH2Reconnect: 'Nếu vẫn là ESP32-H2 đó, hãy kết nối một lần qua USB Single Serial (UART), ngắt kết nối rồi thử lại qua USB Serial/JTAG.',
+    portReconnect: 'Sau khi đặt lại bo mạch, hãy chờ cổng xuất hiện trở lại. Nếu cổng vẫn không khả dụng, hãy rút rồi cắm lại cáp USB.',
+    portRelease: 'Nếu vừa ngắt kết nối trong công cụ khác, hãy chờ hệ điều hành giải phóng cổng.',
+    portDismiss: 'Đã hiểu',
     portBusy: 'Cổng serial đang bận. Đóng các ứng dụng hoặc thẻ khác đang dùng cổng này rồi kết nối lại bo mạch.',
     usbReading: 'Đang đọc {target} qua USB Serial/JTAG...',
     usbReadProgress: 'Đang đọc {target} qua USB Serial/JTAG - {read} trên {total} byte',

@@ -106,6 +106,13 @@ const es = {
   dialogs: {
     trialTarget: 'Para ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART con CH343.',
     inspectionTimeout: 'La placa no respondió a tiempo. Comprueba la conexión y vuelve a conectar la placa.',
+    portBusyTitle: 'Puerto ocupado',
+    portUnavailableTitle: 'Puerto serie no disponible',
+    portUnavailable: 'El navegador no pudo comunicarse con este puerto. Cierra otras aplicaciones o pestañas que lo usen y vuelve a intentarlo.',
+    portH2Reconnect: 'Si es el mismo ESP32-H2, conéctate una vez a USB Single Serial (UART), desconéctate y vuelve a probar USB Serial/JTAG.',
+    portReconnect: 'Después de reiniciar la placa, espera a que reaparezca el puerto. Si sigue sin estar disponible, desconecta y vuelve a conectar el cable USB.',
+    portRelease: 'Si acabas de desconectar otra herramienta, espera un momento a que el sistema libere el puerto.',
+    portDismiss: 'Entendido',
     portBusy: 'El puerto serie está ocupado. Cierra las demás aplicaciones o pestañas que lo usan y vuelve a conectar la placa.',
     usbReading: 'Leyendo {target} por USB Serial/JTAG...',
     usbReadProgress: 'Leyendo {target} por USB Serial/JTAG - {read} de {total} bytes',

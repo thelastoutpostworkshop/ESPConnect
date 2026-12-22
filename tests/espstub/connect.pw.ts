@@ -11,7 +11,7 @@ type TrialChip = 'ESP32-S3' | 'ESP32-H2';
 type Scenario =
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
-  | 'skipped-prefix' | 'pause-apps'
+  | 'skipped-prefix' | 'pause-apps' | 'native-open-error-uart' | 'native-unplug-uart'
   | 'monitor-usb' | 'monitor-uart' | 'monitor-busy' | 'monitor-swap' | 'monitor-timeout-uart' | 'monitor-connect-busy'
   | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
@@ -31,7 +31,7 @@ declare global {
       commands: number[];
       uploads: number[][];
       swapChip: () => void;
-      selectUartPort: () => void;
+      selectPort: (transport: 'uart' | 'usb') => void;
       reads: [number, number][];
       pauseAt?: number;
       hashes: [number, number][];
@@ -497,6 +497,9 @@ function installSerial({ scenario, target, volumes, flash }: {
       case 0xe9:
         if (scenario === 'lost') return rx.close();
         if (scenario === 'unplug') window.trial.unplug(); // A late reply must never restore the selection.
+        if (scenario === 'native-unplug-uart') {
+          serial.dispatchEvent(Object.assign(new Event('disconnect'), { port: nativePort }));
+        }
         return scenario === 'blank' || (chip && chip[0xc000] !== 0xaa) ? reply() : reply(words(0xc000));
       case 0xe5: case 0xe6: case 0xe7: {
         const body = commandBody(frame, true);
@@ -568,13 +571,11 @@ function installSerial({ scenario, target, volumes, flash }: {
     }
   }
 
-  let uart = scenario === 'uart' || scenario.endsWith('-uart');
-  const port = {
+  // Both ports reach the same chip, but Web Serial gives each interface its own identity and streams.
+  const nativePort = {
     readable: null as ReadableStream<Uint8Array> | null,
     writable: null as WritableStream<Uint8Array> | null,
-    getInfo: () => uart
-      ? { usbVendorId: 0x1a86, usbProductId: 0x55d3 }
-      : { usbVendorId: 0x303a, usbProductId: 0x1001 },
+    getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
     setSignals({ dataTerminalReady, requestToSend }: { dataTerminalReady?: boolean; requestToSend?: boolean }) {
       if (!scenario.startsWith('monitor-')) return;
       // A download sequence asserts DTR. A standalone RTS pulse boots the application.
@@ -598,24 +599,29 @@ function installSerial({ scenario, target, volumes, flash }: {
       if ((scenario === 'monitor-connect-busy' && attempt === 1) || (scenario === 'monitor-busy' && attempt === 2)) {
         throw new DOMException('Port in use', 'NetworkError');
       }
-      const supported = uart ? [115200, 460800, 921600, 1500000] : [115200];
-      if (!supported.includes(baudRate) || port.readable) throw Error('Unexpected open at ' + baudRate);
+      if (scenario === 'native-open-error-uart' && attempt === 2) {
+        throw new DOMException('Failed to open serial port.', 'NetworkError');
+      }
+      const supported = this.getInfo().usbVendorId === 0x1a86 ? [115200, 460800, 921600, 1500000] : [115200];
+      if (!supported.includes(baudRate) || this.readable) throw Error('Unexpected open at ' + baudRate);
       window.trial.opens++;
       if (scenario === 'flash-chip-swap' && window.trial.opens === 3) window.trial.swapChip();
       started = false;
       downloadMode = resetAsserted = monitoring = false;
-      port.readable = new ReadableStream({ start(controller) { rx = controller; } });
-      port.writable = new WritableStream({ write });
+      this.readable = new ReadableStream({ start(controller) { rx = controller; } });
+      this.writable = new WritableStream({ write });
     },
     close() {
-      if (port.readable?.locked || port.writable?.locked) throw Error('Port still locked');
+      if (this.readable?.locked || this.writable?.locked) throw Error('Port still locked');
       window.trial.closes++;
-      port.readable = port.writable = null;
+      this.readable = this.writable = null;
       if (scenario === 'monitor-close-failed' && window.trial.closes === 2) {
         throw new DOMException('Driver rejected close', 'NetworkError');
       }
     },
   };
+  const uartPort = { ...nativePort, getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x55d3 }) };
+  let port = scenario === 'uart' || scenario.endsWith('-uart') ? uartPort : nativePort;
   const serial = Object.assign(new EventTarget(), {
     async requestPort() {
       window.trial.requests++;
@@ -627,7 +633,7 @@ function installSerial({ scenario, target, volumes, flash }: {
     commands: [], reads: [], hashes: [], mutations: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
     uploads: [],
     swapChip() { chipId = chipId === 16 ? 9 : 16; },
-    selectUartPort() { uart = true; },
+    selectPort(transport) { port = transport === 'uart' ? uartPort : nativePort; },
     monitorTx: [], monitorResets: 0,
     emitText: text => rx.enqueue(encoder.encode(text)),
     endStream: () => rx.close(),
@@ -780,7 +786,7 @@ test('changes the UART preference while connected over USB and uses it on the ne
   await expect(page.locator('.apps-tab__card')).toHaveCount(3);
   await page.getByTestId('disconnect-btn').click();
   await expect(page.getByTestId('connect-btn')).toBeEnabled();
-  await page.evaluate(() => window.trial.selectUartPort());
+  await page.evaluate(() => window.trial.selectPort('uart'));
   await page.getByTestId('connect-btn').click();
   await expect(summary).toContainText('460,800 bps');
   await selectBaud(page, 1500000);
@@ -852,6 +858,57 @@ test('detects H2 over CH343 UART and reopens at the selected baud rate for Apps 
   expect(commands.filter(op => op === 0xe9)).toHaveLength(1);
   const inspector = [...h2UartFirmware.segments[0].data];
   expect(uploads).toEqual([inspector, inspector]);
+  expect(forbidden).toEqual([]);
+});
+
+test('retries an unavailable H2 native USB port after disconnecting from UART', async ({ page }) => {
+  const forbidden = await connect(page, 'native-open-error-uart', undefined, 'ESP32-H2');
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toContainText('ESP32-H2 (revision v0.1)');
+  await expect(summary).toContainText('921,600 bps');
+  const first = await page.evaluate(() => window.trial);
+  expect(first.uploads).toEqual([[...h2UartFirmware.segments[0].data]]);
+  expect([first.opens, first.closes]).toEqual([1, 1]);
+  await page.getByTestId('disconnect-btn').click();
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await page.evaluate(() => window.trial.selectPort('usb'));
+  await page.getByTestId('connect-btn').click();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Serial port unavailable' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toContainText('Port Busy');
+  await expect(dialog).toContainText('USB Single Serial (UART)');
+  await expect(dialog).toContainText('USB Serial/JTAG');
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(summary).toHaveCount(0);
+  const failed = await page.evaluate(() => window.trial);
+  expect([failed.requests, failed.opens, failed.closes]).toEqual([2, 1, 1]);
+  expect(failed.baudRates).toEqual([921600, 115200]);
+  expect(failed.commands).toEqual(first.commands);
+  expect(failed.uploads).toEqual(first.uploads);
+
+  await dialog.getByRole('button', { name: 'Got it' }).click();
+  await page.getByTestId('connect-btn').click();
+  await expect(summary).toContainText('ESP32-H2 (revision v0.1)');
+  await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
+  await expect(summary).toContainText('USB Serial/JTAG');
+  await expect(summary).not.toContainText('Connection Baud');
+  const retry = await page.evaluate(() => window.trial);
+  expect([retry.requests, retry.opens, retry.closes]).toEqual([3, 2, 2]);
+  expect(retry.baudRates).toEqual([921600, 115200, 115200]);
+  expect(retry.uploads).toEqual([...first.uploads, [...h2Firmware.segments[0].data]]);
+  expect(forbidden).toEqual([]);
+});
+
+test('continues H2 UART discovery when the native USB port disconnects', async ({ page }) => {
+  const forbidden = await connect(page, 'native-unplug-uart', undefined, 'ESP32-H2');
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toContainText('ESP32-H2 (revision v0.1)');
+  await expect(summary).toContainText('921,600 bps');
+  const { requests, opens, closes, baudRates, commands, uploads } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 1, 1]);
+  expect(baudRates).toEqual([921600]);
+  expect(commands.slice(-2)).toEqual([0xe9, 0xe3]);
+  expect(uploads).toEqual([[...h2UartFirmware.segments[0].data]]);
   expect(forbidden).toEqual([]);
 });
 

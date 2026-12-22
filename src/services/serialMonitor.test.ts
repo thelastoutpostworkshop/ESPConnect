@@ -72,6 +72,14 @@ describe('serial monitor', () => {
     expect(m.port.readable.locked || m.port.writable.locked).toBe(false);
   });
 
+  it('reports a generic USB open failure without claiming the port is busy or closing it', async () => {
+    const m = monitorFixture();
+    m.port.open.mockRejectedValueOnce(new DOMException('Failed to open serial port.', 'NetworkError'));
+    expect(await m.start()).toBe('failed');
+    expect(m.port.close).not.toHaveBeenCalled();
+    expect(m.port.setSignals).not.toHaveBeenCalled();
+  });
+
   it('skips opening when already stopped', async () => {
     const m = monitorFixture();
     m.stop();

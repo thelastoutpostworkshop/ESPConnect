@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for ESP32-S3 and ESP32-H2
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `c8add09` or a compatible revision with automatic chip detection and separate USB and UART inspectors and writers for both chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `be59aab` or a compatible revision with automatic chip detection, H2 USB recovery and separate USB and UART inspectors and writers for both chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -27,6 +27,14 @@ npm run dev:espstub
 ```
 
 Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Select either native USB Serial/JTAG or CH343 UART (`1a86:55d3`, often shown as **USB Single Serial**) for ESP32-S3 or ESP32-H2. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM chip ID selects the inspector automatically, even when two boards use identical USB identifiers. Unsupported chips and bridges stop before upload.
+
+A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
+
+To test immediate port switching on a real H2, run the following from ESPStub. Supply the UART and native USB ports of the same board with a valid partition table. The test resets the board, checks the same device and partition layout at all four UART rates and repeats the switch after a ROM register read. It leaves flash unchanged.
+
+```sh
+node --import tsx ../ESPConnect-espstub-s3/tests/espstub/dual-port.hardware.ts UART_PORT USB_PORT
+```
 
 Inspection resets the board, uploads the matching RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders. Disconnect before swapping boards. Each later session checks the original chip and identity before using target-specific operations.
 
@@ -81,7 +89,7 @@ Under **Flash Tools → Register Access**, select a register by name or enter it
 
 **Test Write** requires a value, a nonzero mask within the displayed allowed mask, and confirmation. For a reversible test, read `GPIO_DATE_REG` and enter a mask of `0x1`. Choose value `1` if the low bit was clear or `0` if it was set. Keep the board connected until the original value has been restored and verified. The result shows all three values. If restoration cannot be verified, reset the board before reconnecting.
 
-The H2 catalog includes 70 registers. Only `GPIO_DATE_REG` allows a temporary change. The S3 catalog includes 108 registers and also permits selected disabled, unrouted output latches in `GPIO_OUT_REG`. The remaining entries are read only.
+The H2 catalog includes 70 registers. Only `GPIO_DATE_REG` allows a test write. After sampling, H2 UART sessions perform the same temporary USB disconnect as the UART inspector when a live native port is detected. The S3 catalog includes 108 registers and also permits selected disabled, unrouted output latches in `GPIO_OUT_REG`. The remaining entries are read only.
 
 #### Serial Monitor
 

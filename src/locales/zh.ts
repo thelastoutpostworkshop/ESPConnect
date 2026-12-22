@@ -105,6 +105,13 @@ const zh = {
   dialogs: {
     trialTarget: 'ESP32-H2 和 ESP32-S3 均支持 USB Serial/JTAG 或通过 CH343 连接的 UART。',
     inspectionTimeout: '开发板未及时响应。请检查连接并重新连接开发板。',
+    portBusyTitle: '串口正忙',
+    portUnavailableTitle: '串口不可用',
+    portUnavailable: '浏览器无法与此串口通信。请关闭使用此串口的其他应用或标签页，然后重试。',
+    portH2Reconnect: '如果是同一块 ESP32-H2，请先连接一次 USB Single Serial (UART)，断开后再尝试连接 USB Serial/JTAG。',
+    portReconnect: '复位后，请等待串口重新出现。若仍不可用，请拔下并重新连接 USB 线。',
+    portRelease: '如果刚刚断开其他工具的连接，请稍等片刻，让操作系统释放串口。',
+    portDismiss: '知道了',
     portBusy: '串口正忙。请关闭占用此串口的其他应用或标签页，然后重新连接开发板。',
     usbReading: '正在通过 USB Serial/JTAG 读取 {target}...',
     usbReadProgress: '正在通过 USB Serial/JTAG 读取 {target} - 已读取 {read} 字节，共 {total} 字节',

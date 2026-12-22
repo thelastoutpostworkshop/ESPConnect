@@ -105,6 +105,13 @@ const cs = {
   dialogs: {
     trialTarget: 'Pro ESP32-H2 nebo ESP32-S3 použijte USB Serial/JTAG nebo UART přes CH343.',
     inspectionTimeout: 'Deska neodpověděla včas. Zkontrolujte připojení a desku znovu připojte.',
+    portBusyTitle: 'Port je obsazený',
+    portUnavailableTitle: 'Sériový port není dostupný',
+    portUnavailable: 'Prohlížeč nemůže komunikovat s tímto portem. Zavřete ostatní aplikace či karty, které jej používají, a zkuste to znovu.',
+    portH2Reconnect: 'Pokud jde o stejný ESP32-H2, připojte se jednou k USB Single Serial (UART), odpojte se a zkuste znovu USB Serial/JTAG.',
+    portReconnect: 'Po resetu počkejte, až se port znovu objeví. Pokud zůstane nedostupný, odpojte a znovu připojte kabel USB.',
+    portRelease: 'Po odpojení jiného nástroje chvíli počkejte, než systém uvolní port.',
+    portDismiss: 'Rozumím',
     portBusy: 'Sériový port je obsazený. Zavřete ostatní aplikace nebo karty prohlížeče, které ho používají, a desku znovu připojte.',
     usbReading: 'Čtení {target} přes USB Serial/JTAG...',
     usbReadProgress: 'Čtení {target} přes USB Serial/JTAG - {read} z {total} bajtů',

@@ -105,6 +105,13 @@ const tr = {
   dialogs: {
     trialTarget: 'ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da CH343 üzerinden UART kullanın.',
     inspectionTimeout: 'Kart zamanında yanıt vermedi. Bağlantıyı kontrol edip kartı yeniden bağlayın.',
+    portBusyTitle: 'Bağlantı noktası meşgul',
+    portUnavailableTitle: 'Seri bağlantı noktası kullanılamıyor',
+    portUnavailable: 'Tarayıcı bu bağlantı noktasıyla iletişim kuramadı. Bu bağlantı noktasını kullanan diğer uygulamaları veya sekmeleri kapatıp tekrar deneyin.',
+    portH2Reconnect: 'Aynı ESP32-H2 kartını kullanıyorsanız USB Single Serial (UART) üzerinden bir kez bağlanıp bağlantıyı kesin, ardından USB Serial/JTAG ile tekrar deneyin.',
+    portReconnect: 'Sıfırlamadan sonra bağlantı noktasının yeniden görünmesini bekleyin. Hâlâ kullanılamıyorsa USB kablosunu çıkarıp tekrar takın.',
+    portRelease: 'Başka bir araçla bağlantıyı yeni kestiyseniz sistemin bağlantı noktasını serbest bırakmasını bekleyin.',
+    portDismiss: 'Anladım',
     portBusy: 'Seri bağlantı noktası meşgul. Bu bağlantı noktasını kullanan diğer uygulamaları veya sekmeleri kapatıp kartı yeniden bağlayın.',
     usbReading: '{target} USB Serial/JTAG üzerinden okunuyor...',
     usbReadProgress: '{target} USB Serial/JTAG üzerinden okunuyor - {total} baytın {read} baytı okundu',

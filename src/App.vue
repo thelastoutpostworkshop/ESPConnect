@@ -553,24 +553,21 @@
         <v-dialog v-model="showBusyDialog" width="420">
           <v-card>
             <v-card-title class="text-h6">
-              <v-icon start color="warning">mdi-lock-alert</v-icon>
-              Port Busy
+              <v-icon start color="warning">{{ portUnavailable ? 'mdi-alert-circle-outline' : 'mdi-lock-alert' }}</v-icon>
+              {{ t(portUnavailable ? 'dialogs.portUnavailableTitle' : 'dialogs.portBusyTitle') }}
             </v-card-title>
             <v-card-text>
               <p class="text-body-2">
-                {{
-                  busyDialogMessage ||
-                  ['The selected serial port is busy.', 'Close any other apps or tabs using it and try again.'].join(' ')
-                }}
+                {{ busyDialogMessage || t('dialogs.portBusy') }}
               </p>
               <p class="text-caption text-medium-emphasis">
-                If you just disconnected from another tool, wait a moment for the OS to release the port.
+                {{ t(portUnavailable ? 'dialogs.portReconnect' : 'dialogs.portRelease') }}
               </p>
             </v-card-text>
             <v-card-actions>
               <v-spacer />
               <v-btn color="primary" variant="text" @click="showBusyDialog = false">
-                Got it
+                {{ t('dialogs.portDismiss') }}
               </v-btn>
             </v-card-actions>
           </v-card>
@@ -796,7 +793,7 @@ import type { FilePreviewInfo } from './types/filesystem';
 import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsEntryType, LittlefsUploadPayload } from './types/littlefs';
 import type { FormattedPartitionRow, PartitionSegment, PartitionTableEntry, UnusedFlashSummary } from './types/partitions';
 import type { SerialMonitorError } from './types/serial-monitor';
-import type { MonitorCommands } from './services/serialMonitor';
+import { reportsBusyPort, type MonitorCommands } from './services/serialMonitor';
 import type { SessionLogTabRef } from './types/session-log';
 import type {
   AlertType,
@@ -4619,6 +4616,9 @@ const programming = reactive(useFlashProgramming({
 }));
 
 const showBusyDialog = ref(false);
+const portUnavailable = ref(false);
+// Remember only the last connection type for recovery advice. Never reopen another port.
+let lastConnectionWasH2Uart = false;
 const busyDialogMessage = ref('');
 const showBootDialog = ref(false);
 const showGeneralErrorDialog = ref(false);
@@ -6457,6 +6457,7 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     const result = await deviceBackend.inspect(port, controller.signal, appendLog, () => selectedBaud.value);
     controller.signal.throwIfAborted();
     trialNativeUsb.value = result.transport === 'usb';
+    lastConnectionWasH2Uart = result.esp.chipId === 16 && result.transport === 'uart';
     currentBaud.value = inspectionBaud.value ?? DEFAULT_ROM_BAUD;
     return { client: null, ...result };
   }
@@ -6580,6 +6581,7 @@ async function connect() {
   partitionTable.value = [];
   partitionTableReadError.value = null;
   appendLog('Requesting serial port access...');
+  let switchingFromH2Uart = false;
 
   try {
     showBusyDialog.value = false;
@@ -6595,6 +6597,8 @@ async function connect() {
 
     // Get port and usb bridge information
     const portDetails = currentPort.value?.getInfo ? currentPort.value.getInfo() : null;
+    switchingFromH2Uart = lastConnectionWasH2Uart &&
+      portDetails?.usbVendorId === 0x303a && portDetails.usbProductId === 0x1001;
     const usbBridge = portDetails ? formatUsbBridge(portDetails) : "Unknown";
     const bridge =
       portDetails &&
@@ -6878,10 +6882,16 @@ async function connect() {
     } else if (errorName === 'AbortError' || errorName === 'NotFoundError') {
       appendLog('Port selection was cancelled.');
     } else if (errorName === 'NetworkError' || (espstubTrial && errorName === 'InvalidStateError')) {
+      // Web Serial can also return NetworkError when the OS cannot configure a USB device.
+      portUnavailable.value = espstubTrial && !reportsBusyPort(errorMessage);
       const busyMessage = 'Selected port is busy or in use. Close other apps or tabs using it and try again.';
-      appendLog(busyMessage, '[warn]');
-      lastErrorMessage.value = espstubTrial ? t('dialogs.portBusy') : busyMessage;
-      busyDialogMessage.value = lastErrorMessage.value;
+      appendLog(portUnavailable.value ? 'Serial port unavailable. Check the USB connection and try again.' : busyMessage, '[warn]');
+      lastErrorMessage.value = espstubTrial
+        ? t(portUnavailable.value ? 'dialogs.portUnavailable' : 'dialogs.portBusy')
+        : busyMessage;
+      busyDialogMessage.value = portUnavailable.value && switchingFromH2Uart
+        ? t('dialogs.portH2Reconnect')
+        : lastErrorMessage.value;
       showBusyDialog.value = true;
       showBootDialog.value = false;
       showGeneralErrorDialog.value = false;

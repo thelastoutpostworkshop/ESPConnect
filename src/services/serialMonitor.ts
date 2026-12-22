@@ -14,6 +14,11 @@ export interface MonitorRequest {
 
 export type MonitorExit = 'stopped' | 'busy' | 'failed' | 'ended' | 'closeFailed';
 
+// A generic Web Serial NetworkError alone cannot establish that another app owns the port.
+export function reportsBusyPort(message?: string): boolean {
+  return /\b(?:busy|in use|already (?:been )?open(?:ed)?)\b/i.test(message ?? '');
+}
+
 // A wedged driver must not keep the UI locked after Stop. Retire the selection
 // if we cannot establish that writes finished and the port was released.
 async function finishCleanup(operation: Promise<unknown>): Promise<boolean> {
@@ -46,8 +51,9 @@ export async function monitorSerialPort(port: SerialPort, request: MonitorReques
   } catch (error) {
     // A failed open never grants ownership. Do not close another session's port.
     if (signal.aborted) return 'stopped';
-    const name = error instanceof Error ? error.name : '';
-    return name === 'NetworkError' || name === 'InvalidStateError' ? 'busy' : 'failed';
+    if (error instanceof Error && (error.name === 'NetworkError' || error.name === 'InvalidStateError')
+      && reportsBusyPort(error.message)) return 'busy';
+    return 'failed';
   }
 
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;

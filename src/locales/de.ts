@@ -105,6 +105,13 @@ const de = {
   dialogs: {
     trialTarget: 'Verwenden Sie für ESP32-H2 oder ESP32-S3 USB Serial/JTAG oder UART über CH343.',
     inspectionTimeout: 'Das Board hat nicht rechtzeitig geantwortet. Prüfe die Verbindung und verbinde das Board erneut.',
+    portBusyTitle: 'Port belegt',
+    portUnavailableTitle: 'Serieller Port nicht verfügbar',
+    portUnavailable: 'Der Browser konnte nicht mit diesem Port kommunizieren. Schließe andere Apps oder Tabs, die ihn verwenden, und versuche es erneut.',
+    portH2Reconnect: 'Wenn es derselbe ESP32-H2 ist, verbinde dich einmal mit USB Single Serial (UART), trenne die Verbindung und versuche es erneut mit USB Serial/JTAG.',
+    portReconnect: 'Warte nach einem Reset, bis der Port wieder erscheint. Wenn er nicht verfügbar ist, ziehe das USB-Kabel ab und stecke es wieder ein.',
+    portRelease: 'Wenn du gerade die Verbindung zu einem anderen Tool getrennt hast, warte kurz, bis das System den Port freigibt.',
+    portDismiss: 'Verstanden',
     portBusy: 'Der serielle Port ist belegt. Schließe andere Apps oder Tabs, die ihn verwenden, und verbinde das Board erneut.',
     usbReading: '{target} wird über USB Serial/JTAG gelesen...',
     usbReadProgress: '{target} wird über USB Serial/JTAG gelesen - {read} von {total} Bytes',
