@@ -72,7 +72,7 @@ export const USB_BRIDGE_CAPABILITIES: Record<number, UsbVendorInfo> = {
     products: {
       0x0002: { name: "ESP32-S2 Native USB", maxBaudrate: 2_000_000 },
       0x1001: { name: "ESP32 Native USB", maxBaudrate: 2_000_000 },
-      0x1002: { name: "ESP32 Native USB", maxBaudrate: 2_000_000 },
+      0x1002: { name: "ESP USB Bridge", maxBaudrate: 2_000_000 },
       0x4002: { name: "ESP32 Native USB (CDC)", maxBaudrate: 2_000_000 },
       0x1000: { name: "ESP32 Native USB", maxBaudrate: 2_000_000 },
     },

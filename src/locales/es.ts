@@ -104,7 +104,7 @@ const es = {
     },
   },
   dialogs: {
-    trialTarget: 'Para ESP32-C6, ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART. El ESP32 original solo admite UART mediante CH340, CH343 o CP2102.',
+    trialTarget: 'Para ESP32-C6, ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART. El ESP32 original solo admite UART.',
     manualReset: 'Si la placa tiene un botón BOOT, manténgalo pulsado. Pulse y suelte RESET (EN), luego suelte BOOT y seleccione Continuar. Deje el cable USB conectado.',
     bridgeBaud: 'Se detectó un {bridge}. Se usarán {baud} bps para esta conexión.',
     inspectionTimeout: 'La placa no respondió a tiempo. Comprueba la conexión y vuelve a conectar la placa.',

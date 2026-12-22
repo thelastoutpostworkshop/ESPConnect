@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
+import { USB_BRIDGE_CAPABILITIES } from '../../src/constants/usb';
 import { uartFirmware as s3UartFirmware } from '../../../ESPStub/client/src/firmware-uart';
 import { esp32UartFirmware } from '../../../ESPStub/client/src/firmware-esp32-uart';
 import { esp32UartWriterFirmware } from '../../../ESPStub/client/src/firmware-esp32-writer-uart';
@@ -117,8 +118,14 @@ function flashImage(blank = false) {
 type FlashFixture = { image: string; digest: number[] };
 
 // Only replace Web Serial. The real adapter loads the assembly image and validates every reply.
-function installSerial({ scenario, target, volumes, flash }: {
-  scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture;
+type BridgeFixture = {
+  info: { usbVendorId?: number; usbProductId?: number };
+  // Undefined means the ROM synchronizes directly at the requested speed.
+  transferRate?: number;
+};
+
+function installSerial({ scenario, target, volumes, flash, bridge }: {
+  scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture; bridge?: BridgeFixture;
 }) {
   // All three native USB targets share the same port identifiers, MAC and flash.
   let chipId = { 'ESP32': 0, 'ESP32-S3': 9, 'ESP32-H2': 16, 'ESP32-C6': 13 }[target];
@@ -741,7 +748,8 @@ function installSerial({ scenario, target, volumes, flash }: {
         throw new DOMException('Failed to open serial port.', 'NetworkError');
       }
       const info = this.getInfo();
-      const supported = info.usbProductId === 0x7523 && !scenario.startsWith('monitor-') ? [115200, 460800]
+      const supported = bridge ? [115200, bridge.transferRate ?? 921600]
+        : info.usbProductId === 0x7523 && !scenario.startsWith('monitor-') ? [115200, 460800]
         : info.usbVendorId === 0x1a86 || info.usbVendorId === 0x10c4 ? [115200, 460800, 921600, 1500000] : [115200];
       if (!supported.includes(baudRate) || this.readable || this.writable) throw Error('Unexpected open at ' + baudRate);
       if (changePending) {
@@ -772,11 +780,12 @@ function installSerial({ scenario, target, volumes, flash }: {
   };
   const cp2102 = scenario.startsWith('cp2102-');
   const ch340 = !cp2102 && target === 'ESP32' && !scenario.startsWith('classic-ch343-');
-  const transferRate = cp2102 ? 921600 : ch340 ? 460800 : undefined;
-  const uartPort = { ...nativePort, getInfo: () => cp2102
+  const transferRate = bridge ? bridge.transferRate : cp2102 ? 921600 : ch340 ? 460800 : undefined;
+  const uartInfo = bridge?.info ?? (cp2102
     ? { usbVendorId: 0x10c4, usbProductId: 0xea60 }
-    : { usbVendorId: 0x1a86, usbProductId: ch340 ? 0x7523 : 0x55d3 } };
-  let port = target === 'ESP32' || scenario === 'uart' || scenario.endsWith('-uart') ? uartPort : nativePort;
+    : { usbVendorId: 0x1a86, usbProductId: ch340 ? 0x7523 : 0x55d3 });
+  const uartPort = { ...nativePort, getInfo: () => uartInfo };
+  let port = bridge || target === 'ESP32' || scenario === 'uart' || scenario.endsWith('-uart') ? uartPort : nativePort;
   const serial = Object.assign(new EventTarget(), {
     async requestPort() {
       window.trial.requests++;
@@ -804,7 +813,7 @@ function installSerial({ scenario, target, volumes, flash }: {
   };
 }
 
-async function connect(page: Page, scenario: Scenario, baudRate?: number, target: TrialChip = 'ESP32-S3') {
+async function connect(page: Page, scenario: Scenario, baudRate?: number, target: TrialChip = 'ESP32-S3', bridge?: BridgeFixture) {
   const forbidden: string[] = [];
   page.on('request', request => {
     if (/firmware-(?:(?:esp32|h2|c6)-)?writer|\/(?:(?:esp32|h2|c6)-)?programmer\.ts|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
@@ -829,7 +838,7 @@ async function connect(page: Page, scenario: Scenario, baudRate?: number, target
     const range = blank ? image.subarray(0x1f0db) : image.subarray(0xd000, 0xe000);
     flash = { image: image.toString('base64'), digest: [...createHash('md5').update(range).digest()] };
   }
-  await page.addInitScript(installSerial, { scenario, target, volumes, flash });
+  await page.addInitScript(installSerial, { scenario, target, volumes, flash, bridge });
   await page.goto(scenario === 'classic-manual-uart' ? '/?manualReset=1' : '/');
   if (baudRate !== undefined) {
     await expect(page.getByTestId('baud-select')).toContainText('921600');
@@ -1023,6 +1032,60 @@ for (const scenario of ['classic-baud-rejected-uart', 'classic-baud-mismatch-uar
     expect(closedRates).toEqual(baudRates);
     const handshake = ch340Handshake(true);
     expect(commands).toEqual(handshake.slice(0, rejected ? handshake.indexOf(0x0f) + 1 : -1));
+    expect(uploads).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+// Exercise every UART entry in the production catalog through the real Web Serial adapter.
+// Espressif's USB Bridge forwards UART, unlike its native USB Serial/JTAG or CDC devices.
+const bridgeCases: [string, BridgeFixture][] = [];
+for (const [vid, { products }] of Object.entries(USB_BRIDGE_CAPABILITIES)) {
+  for (const [pid, { name }] of Object.entries(products)) {
+    const info = { usbVendorId: Number(vid), usbProductId: Number(pid) };
+    if (info.usbVendorId === 0x303a && info.usbProductId !== 0x1002) continue;
+    const transferRate = name === 'CH343' ? undefined : name === 'CH340' ? 460800 : 921600;
+    bridgeCases.push([name + ' ' + info.usbProductId.toString(16), { info, transferRate }]);
+  }
+}
+bridgeCases.push(
+  ['unknown vendor', { info: { usbVendorId: 0x1234, usbProductId: 0x7523 }, transferRate: 921600 }],
+  ['unknown product', { info: { usbVendorId: 0x1a86, usbProductId: 0x1234 }, transferRate: 921600 }],
+  ['no USB IDs', { info: {}, transferRate: 921600 }],
+);
+
+for (const [name, bridge] of bridgeCases) {
+  test('UART bridge ' + name + ' identifies the S3 and reads Apps at the negotiated rate', async ({ page }) => {
+    const forbidden = await connect(page, 'uart', undefined, 'ESP32-S3', bridge);
+    const rates = bridge.transferRate ? [115200, bridge.transferRate] : [921600];
+    await expect(page.getByTestId('baud-select')).toContainText(String(rates.at(-1)));
+    await openApps(page);
+    await expect(page.locator('.apps-tab')).toContainText('OTA selection: ota_1 (sequence 2)');
+    const { requests, opens, closes, baudRates, closedRates, commands, uploads } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 2, 2]);
+    expect(baudRates).toEqual([...rates, ...rates]);
+    expect(closedRates).toEqual(baudRates);
+    const handshake = [8, 0x14, 10, 10, ...(bridge.transferRate ? [0x0f, 0x14, 10, 10] : []), 13];
+    expect(commands.slice(0, handshake.length)).toEqual(handshake);
+    const segments = s3UartFirmware.segments.map(segment => [...segment.data]);
+    expect(uploads).toEqual([...segments, ...segments]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+for (const [name, info, expected] of [
+  ['rejects unknown ROM chips before changing speed', { usbVendorId: 0x1234, usbProductId: 0x55d3 }, [8, 0x14]],
+  ['excludes native Espressif USB CDC before opening', { usbVendorId: 0x303a, usbProductId: 0x0002 }, []],
+] as const) {
+  test('UART bridge fallback ' + name, async ({ page }) => {
+    const forbidden = await connect(page, 'wrong-chip', undefined, 'ESP32-S3', { info, transferRate: 921600 });
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByTestId('connect-btn')).toBeEnabled();
+    const { requests, baudRates, closedRates, commands, uploads } = await page.evaluate(() => window.trial);
+    expect(requests).toBe(1);
+    expect(baudRates).toEqual(expected.length ? [115200] : []);
+    expect(closedRates).toEqual(baudRates);
+    expect(commands).toEqual(expected);
     expect(uploads).toEqual([]);
     expect(forbidden).toEqual([]);
   });
