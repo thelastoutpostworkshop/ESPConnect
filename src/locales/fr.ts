@@ -103,7 +103,7 @@ const fr = {
     },
   },
   dialogs: {
-    trialTarget: 'Utilisez USB Serial/JTAG pour l’ESP32-H2 ou l’ESP32-S3. L’ESP32-S3 prend aussi en charge l’UART CH343.',
+    trialTarget: 'Pour l’ESP32-H2 ou l’ESP32-S3, utilisez USB Serial/JTAG ou un adaptateur UART CH343.',
     inspectionTimeout: 'La carte n’a pas répondu à temps. Vérifiez la connexion et reconnectez la carte.',
     portBusy: 'Le port série est occupé. Fermez les autres applications ou onglets qui l’utilisent et reconnectez la carte.',
     usbReading: 'Lecture de {target} via USB Serial/JTAG...',

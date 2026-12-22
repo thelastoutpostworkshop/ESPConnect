@@ -103,7 +103,7 @@ const vi = {
     },
   },
   dialogs: {
-    trialTarget: 'Dùng USB Serial/JTAG cho ESP32-H2 hoặc ESP32-S3. ESP32-S3 cũng hỗ trợ UART qua CH343.',
+    trialTarget: 'Dùng USB Serial/JTAG hoặc UART qua CH343 cho ESP32-H2 hoặc ESP32-S3.',
     inspectionTimeout: 'Bo mạch không phản hồi kịp thời. Hãy kiểm tra kết nối và kết nối lại bo mạch.',
     portBusy: 'Cổng serial đang bận. Đóng các ứng dụng hoặc thẻ khác đang dùng cổng này rồi kết nối lại bo mạch.',
     usbReading: 'Đang đọc {target} qua USB Serial/JTAG...',

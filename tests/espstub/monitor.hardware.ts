@@ -51,8 +51,8 @@ async function run(path: string, marker?: string) {
   const device = await findDevice(path);
   let bootMarkers: string[];
   if (marker) {
-    // A one-off native USB board does not need to join the default S3 hardware suite.
-    assert.equal(transportOf(device), 'usb');
+    // A one-off board does not need to join the default S3 hardware suite.
+    assert.ok(transportOf(device), 'Unsupported serial interface');
     bootMarkers = [marker];
   } else {
     const config = new URL('../../../ESPStub/boards.local.json', import.meta.url);
@@ -115,7 +115,7 @@ async function run(path: string, marker?: string) {
 }
 
 if (process.argv.length !== 3 && !(process.argv.length === 5 && process.argv[3] === '--boot-marker' && process.argv[4])) {
-  console.error('Specify a configured port or a native USB port with --boot-marker TEXT.');
+  console.error('Specify a configured port or a supported port with --boot-marker TEXT.');
   process.exitCode = 2;
 } else {
   run(process.argv[2], process.argv[4]).catch(() => {

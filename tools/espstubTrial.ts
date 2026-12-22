@@ -324,7 +324,7 @@ export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud
   }).catch(error => {
     if (error instanceof Timeout) throw new DOMException('Device inspection timed out', 'TimeoutError');
     if (error instanceof Error && (error.message === 'Unsupported ROM chip ID' ||
-        error.message === 'Unsupported ESP32-H2 serial interface' || error.message === 'Unsupported ESPStub serial interface')) {
+        error.message === 'Unsupported ESPStub serial interface')) {
       throw new DOMException(error.message, 'NotSupportedError');
     }
     throw error;

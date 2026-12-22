@@ -103,7 +103,7 @@ const de = {
     },
   },
   dialogs: {
-    trialTarget: 'Verwenden Sie USB Serial/JTAG für ESP32-H2 oder ESP32-S3. ESP32-S3 unterstützt auch UART über CH343.',
+    trialTarget: 'Verwenden Sie für ESP32-H2 oder ESP32-S3 USB Serial/JTAG oder UART über CH343.',
     inspectionTimeout: 'Das Board hat nicht rechtzeitig geantwortet. Prüfe die Verbindung und verbinde das Board erneut.',
     portBusy: 'Der serielle Port ist belegt. Schließe andere Apps oder Tabs, die ihn verwenden, und verbinde das Board erneut.',
     usbReading: '{target} wird über USB Serial/JTAG gelesen...',

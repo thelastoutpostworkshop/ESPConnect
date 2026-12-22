@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { h2Firmware } from '../../../ESPStub/client/src/firmware-h2';
+import { h2UartFirmware } from '../../../ESPStub/client/src/firmware-h2-uart';
 import { h2WriterFirmware } from '../../../ESPStub/client/src/firmware-h2-writer';
+import { h2UartWriterFirmware } from '../../../ESPStub/client/src/firmware-h2-writer-uart';
 
 type TrialChip = 'ESP32-S3' | 'ESP32-H2';
 
@@ -14,7 +16,8 @@ type Scenario =
   | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
   | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch'
-  | 'flash-program-uart' | 'flash-chip-swap' | 'flash-erase' | 'flash-protected' | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
+  | 'flash-program-uart' | 'flash-chip-swap' | 'flash-erase' | 'flash-erase-uart' | 'flash-protected'
+  | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
@@ -796,15 +799,27 @@ test('detects H2 over native USB in one upload and detects S3 on the same port a
   expect(forbidden).toEqual([]);
 });
 
-test('refuses an H2 on UART at ROM identification without fallback', async ({ page }) => {
+test('detects H2 over CH343 UART and reopens at the selected baud rate for Apps and OTA', async ({ page }) => {
   const forbidden = await connect(page, 'uart', undefined, 'ESP32-H2');
-  await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(1);
-  await expect(page.getByRole('dialog')).toContainText('USB Serial/JTAG');
-  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
-  await expect(page.getByTestId('device-summary')).toHaveCount(0);
-  const { opens, closes, commands } = await page.evaluate(() => window.trial);
-  expect([opens, closes]).toEqual([1, 1]);
-  expect(commands).toEqual([8, 0x14]);
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toContainText('ESP32-H2 (revision v0.1)');
+  await expect(summary).toContainText('32 MHz');
+  await expect(summary.locator('.detail-card__item').filter({
+    has: page.getByText('Connection Baud', { exact: true }),
+  })).toContainText('921,600 bps');
+  await expect(page.getByTestId('connection-status')).toContainText('ESP32-H2');
+  await selectBaud(page, 1500000);
+  await page.getByText('Apps', { exact: true }).click();
+  const selected = page.locator('.apps-tab__card').filter({ hasText: 'trial_b' });
+  await expect(selected).toContainText('0x40801234');
+  await expect(selected).toContainText('OTA selected');
+  const { requests, opens, closes, commands, baudRates, uploads } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 2, 2]);
+  expect(baudRates).toEqual([921600, 1500000]);
+  expect(commands.slice(0, 5)).toEqual([8, 0x14, 10, 10, 13]);
+  expect(commands.filter(op => op === 0xe9)).toHaveLength(1);
+  const inspector = [...h2UartFirmware.segments[0].data];
+  expect(uploads).toEqual([inspector, inspector]);
   expect(forbidden).toEqual([]);
 });
 
@@ -883,34 +898,41 @@ test('rejects an S3 boot image on H2 before loading a writer or reopening the po
   expect(forbidden).toEqual([]);
 });
 
-test('loads only the H2 writer after confirmation and refreshes with the H2 inspector', async ({ page }) => {
-  const { integrity, compute, forbidden } = await openFlashTools(page, 'flash-erase', 'ESP32-H2');
-  const expected = flashImage();
-  await selectFlashPartition(page, integrity);
-  await compute.click();
-  const digest = createHash('md5').update(expected.subarray(0xd000, 0xe000)).digest('hex');
-  await expect(integrity.locator('code')).toHaveText(digest);
-  const bytes = Buffer.alloc(4096, 0xc0);
-  bytes.copy(expected, 0x13000);
-  const program = await selectBinary(page, bytes, '0x13000');
-  await program.click();
-  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Flash Firmware', exact: true });
-  await expect(confirm).toBeVisible();
-  expect(forbidden).toEqual([]);
-  await confirm.click();
-  await expect(page.getByTestId('program-status')).toContainText(/Verified.*USB Serial\/JTAG/);
-  await expect(integrity.locator('code')).toHaveCount(0);
-  await checkChip(page, expected);
-  const { uploads, commands, mutations, hashes, opens, closes } = await page.evaluate(() => window.trial);
-  const inspector = [...h2Firmware.segments[0].data];
-  expect(uploads).toEqual([inspector, inspector, [...h2WriterFirmware.segments[0].data], inspector, inspector]);
-  expect(forbidden.map(url => new URL(url).pathname.split('/').at(-1)).sort())
-    .toEqual(['firmware-h2-writer.ts', 'h2-programmer.ts']);
-  expect(commands.filter(op => op === 0xe9)).toHaveLength(2);
-  expect(mutations).toEqual([[0xe5, 0x13000], [0xe7, 0x13000]]);
-  expect(hashes).toEqual([[0xd000, 4096]]);
-  expect([opens, closes]).toEqual([5, 5]);
-});
+for (const transport of ['usb', 'uart'] as const) {
+  test('loads only the H2 writer after confirmation and refreshes with the H2 inspector over ' + transport, async ({ page }) => {
+    const uart = transport === 'uart';
+    const scenario = uart ? 'flash-erase-uart' : 'flash-erase';
+    const { integrity, compute, forbidden } = await openFlashTools(page, scenario, 'ESP32-H2');
+    const expected = flashImage();
+    await selectFlashPartition(page, integrity);
+    await compute.click();
+    const digest = createHash('md5').update(expected.subarray(0xd000, 0xe000)).digest('hex');
+    await expect(integrity.locator('code')).toHaveText(digest);
+    if (uart) await selectBaud(page, 460800);
+    const bytes = Buffer.alloc(4096, 0xc0);
+    bytes.copy(expected, 0x13000);
+    const program = await selectBinary(page, bytes, '0x13000');
+    await program.click();
+    const confirm = page.getByRole('dialog').getByRole('button', { name: 'Flash Firmware', exact: true });
+    await expect(confirm).toBeVisible();
+    expect(forbidden).toEqual([]);
+    await confirm.click();
+    await expect(page.getByTestId('program-status')).toContainText(uart ? /Verified.*460,800 bps/ : /Verified.*USB Serial\/JTAG/);
+    await expect(integrity.locator('code')).toHaveCount(0);
+    await checkChip(page, expected);
+    const { uploads, commands, mutations, hashes, baudRates, opens, closes } = await page.evaluate(() => window.trial);
+    const inspector = [...(uart ? h2UartFirmware : h2Firmware).segments[0].data];
+    const writer = [...(uart ? h2UartWriterFirmware : h2WriterFirmware).segments[0].data];
+    expect(uploads).toEqual([inspector, inspector, writer, inspector, inspector]);
+    expect(baudRates).toEqual(uart ? [921600, 921600, 460800, 460800, 460800] : Array(5).fill(115200));
+    expect(forbidden.map(url => new URL(url).pathname.split('/').at(-1)).sort())
+      .toEqual(['firmware-h2-writer-uart.ts', 'firmware-h2-writer.ts', 'h2-programmer.ts']);
+    expect(commands.filter(op => op === 0xe9)).toHaveLength(2);
+    expect(mutations).toEqual([[0xe5, 0x13000], [0xe7, 0x13000]]);
+    expect(hashes).toEqual([[0xd000, 4096]]);
+    expect([opens, closes]).toEqual([5, 5]);
+  });
+}
 
 for (const phase of ['programming', 'refresh'] as const) {
   test('rejects a switch from H2 to S3 on the same port during ' + phase, async ({ page }) => {

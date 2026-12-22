@@ -103,7 +103,7 @@ const cs = {
     },
   },
   dialogs: {
-    trialTarget: 'Pro ESP32-H2 nebo ESP32-S3 použijte USB Serial/JTAG. ESP32-S3 podporuje také UART přes CH343.',
+    trialTarget: 'Pro ESP32-H2 nebo ESP32-S3 použijte USB Serial/JTAG nebo UART přes CH343.',
     inspectionTimeout: 'Deska neodpověděla včas. Zkontrolujte připojení a desku znovu připojte.',
     portBusy: 'Sériový port je obsazený. Zavřete ostatní aplikace nebo karty prohlížeče, které ho používají, a desku znovu připojte.',
     usbReading: 'Čtení {target} přes USB Serial/JTAG...',

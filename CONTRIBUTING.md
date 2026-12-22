@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for ESP32-S3 and ESP32-H2
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `9650708` or a compatible revision with automatic chip detection and separate S3 and H2 inspectors, diagnostics and programmers. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `c8add09` or a compatible revision with automatic chip detection and separate USB and UART inspectors and writers for both chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -26,7 +26,7 @@ npm run test:espstub
 npm run dev:espstub
 ```
 
-Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Choose the serial port. Both ESP32-S3 and ESP32-H2 support native USB Serial/JTAG in this trial. S3 also supports CH343 UART. The ROM chip ID selects the inspector automatically, even when the two boards use identical USB identifiers. Other chips and H2 UART stop before upload.
+Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Select either native USB Serial/JTAG or CH343 UART (`1a86:55d3`, often shown as **USB Single Serial**) for ESP32-S3 or ESP32-H2. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM chip ID selects the inspector automatically, even when two boards use identical USB identifiers. Unsupported chips and bridges stop before upload.
 
 Inspection resets the board, uploads the matching RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders. Disconnect before swapping boards. Each later session checks the original chip and identity before using target-specific operations.
 
@@ -91,13 +91,13 @@ After **Connect**, open **Serial Monitor**. For UART, set **Monitor baud rate** 
 
 **Stop** releases both streams, retains the terminal history and leaves the application running. The next inspection checks device identity again. If the port is busy, release it and try again. If the board disappears, the selection changes or the port cannot be released, reconnect and inspect again. **Disconnect** clears the monitor.
 
-Browser tests use simulated serial traffic. To check an actual board, use a valid partition table and application startup markers. For a configured board use ESPStub's ignored `boards.local.json`. For a one-off native USB board, pass `--boot-marker` with a distinctive startup message from the installed application. Run the following **from ESPStub** with the ESPConnect trial checkout path and one configured port. The test resets the board several times, compares the partition table and confirms startup without saving output, sending application commands or programming flash.
+Browser tests use simulated serial traffic. To check an actual board, use a valid partition table and application startup markers. For a configured board use ESPStub's ignored `boards.local.json`. For a one-off USB or CH343 board, pass `--boot-marker` with a distinctive startup message from the installed application. Run the following **from ESPStub** with the ESPConnect trial checkout path and one configured port. The test resets the board several times, compares the partition table and confirms startup without saving output, sending application commands or programming flash.
 
 ```sh
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts PORT
 ```
 
-For a native USB board whose firmware prints `main_task:` during startup, the alternative command is
+For a board whose firmware prints `main_task:` during startup, the alternative command is
 
 ```sh
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts PORT --boot-marker "main_task:"
