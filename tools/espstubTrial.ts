@@ -379,7 +379,7 @@ function createReader(
 }
 
 export const inspectBoard: InspectBoard = async (
-  port, signal, log, selectedBaud, promptReset, resetMode = 'manual',
+  port, signal, log, selectedBaud, promptReset, resetMode = 'manual', onErasedCheck,
 ) => {
   // Use the current preference for each transfer. Native USB ignores the UART rate.
   function selectedRate() {
@@ -405,7 +405,7 @@ export const inspectBoard: InspectBoard = async (
     : undefined;
   const snapshot = await detectDevice(port, onLog, {
     // ESPStub can support additional chips before this adapter has their metadata and tools.
-    signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true,
+    signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true, onErasedCheck,
     ...uartRates(port, selectedRate()), waitForReset, assistReset, session: connection,
   }).catch(error => {
     if (error instanceof Timeout) {

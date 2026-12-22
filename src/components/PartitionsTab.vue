@@ -186,6 +186,8 @@ function filesystemLabel(entry: FormattedPartitionRow) {
       return entry.fatBits ? t('filesystem.inspection.fatFormat', { bits: entry.fatBits }) : 'FATFS';
     case 'spiffs':
       return 'SPIFFS';
+    case 'erased':
+      return t('partitions.table.unformattedFilesystem');
     case 'unknown':
       return t('partitions.table.unknownFilesystem');
     default:

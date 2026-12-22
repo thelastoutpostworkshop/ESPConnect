@@ -6530,7 +6530,10 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     pendingInspection = controller;
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog,
-      () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure');
+      () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure',
+      (_, length) => {
+        connectDialog.message = t('dialogs.checkingErasedPartition', { size: formatBytes(length) });
+      });
     // Register the reader with disconnectTransport before cancellation or a
     // metadata error can interrupt Connect, even before applyFlashSnapshot.
     inspectionReader.value = result.reader;

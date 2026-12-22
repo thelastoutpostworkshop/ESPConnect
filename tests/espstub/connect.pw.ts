@@ -52,7 +52,7 @@ type Scenario =
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
-  | 'lfs-mxic-usb' | 'lfs-24bit-usb'
+  | 'lfs-mxic-usb' | 'lfs-24bit-usb' | 'erased-mxic-usb'
   | 'lfs-usb' | 'lfs-uart' | 'lfs-baud-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
   | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-refresh'
   | 'fat-usb' | 'fat-uart' | 'fat-format' | 'fat-pause' | 'fat-missing' | 'fat-changed' | 'fat-unplug';
@@ -67,6 +67,7 @@ declare global {
       reads: [number, number][];
       pauseAt?: number;
       hashes: [number, number][];
+      erasedChecks: [number, number][];
       mutations: [number, number][];
       volumeImage: () => string;
       changeVolumeTail: () => void;
@@ -125,7 +126,7 @@ function installSerial({ scenario, target, volumes, flash }: {
   // Exercise the fixed GET_PARTITIONS command and the alternate-table READ_FLASH guard.
   const tableAddress = scenario === 'nvs-assisted-uart' ? 0x8000 : 0xc000;
   // The same upper partitions on two 32 MiB parts. Only this MXIC supports a four-byte read.
-  const largeFlashId = scenario === 'lfs-mxic-usb' ? 0x3980c2 : scenario === 'lfs-24bit-usb' ? 0x194068 : undefined;
+  const largeFlashId = scenario.endsWith('-mxic-usb') ? 0x3980c2 : scenario === 'lfs-24bit-usb' ? 0x194068 : undefined;
   const littlefsBase = largeFlashId ? 0x1910000 : 0x320000;
   let passes = 0;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
@@ -230,7 +231,11 @@ function installSerial({ scenario, target, volumes, flash }: {
     return image;
   }
 
-  const volumesByOffset = scenario.startsWith('spi-') ? [
+  const volumesByOffset = scenario === 'erased-mxic-usb' ? [
+    // The upper S3 partition and a second volume with an identical erased prefix but one programmed byte.
+    { offset: 0x1910000, subtype: 0x82, label: 'spiffs', image: new Uint8Array(0x6c0000).fill(0xff) },
+    { offset: 0x1fd0000, subtype: 0x83, label: 'littlefs', image: new Uint8Array(0x10000).fill(0xff, 0, -1) },
+  ] : scenario.startsWith('spi-') ? [
     { offset: 0x320000, subtype: 0x83, label: 'littlefs', image: spiffsImage('First snapshot\n') },
     { offset: 0x330000, subtype: 0x81, label: 'fat', image: new Uint8Array(0x10000).fill(0xff) },
     { offset: 0x340000, subtype: 0x82, label: 'spiffs', image: new Uint8Array(0x10000) },
@@ -639,6 +644,18 @@ function installSerial({ scenario, target, volumes, flash }: {
         }
         return reply();
       }
+      case 0xeb: {
+        const [offset, length] = flashRange(frame);
+        const partition = volumesByOffset.find(p => p.offset === offset && p.image.length === length);
+        if (!started || !partition) throw Error('Unexpected IS_ERASED range');
+        window.trial.erasedChecks.push([offset, length]);
+        const result = Uint8Array.of(partition.image.every(byte => byte === 0xff) ? 1 : 0);
+        if (scenario === 'erased-mxic-usb') {
+          window.trial.resume = () => reply(result);
+          return;
+        }
+        return reply(result);
+      }
       case 0xe8:
         if (!flash) throw Error('Unexpected FLASH_MD5');
         window.trial.hashes.push(flashRange(frame));
@@ -762,7 +779,7 @@ function installSerial({ scenario, target, volumes, flash }: {
   Object.defineProperty(navigator, 'serial', { value: serial });
   window.trial = {
     commands: [], reads: [], hashes: [], mutations: [], registers: [], requests: 0, baudRates: [], closedRates: [], opens: 0, closes: 0,
-    uploads: [], classicReads: [], signals: [],
+    uploads: [], classicReads: [], signals: [], erasedChecks: [],
     volumeImage() {
       let binary = '';
       for (let pos = 0; pos < volume.length; pos += 4096) {
@@ -3066,6 +3083,27 @@ test('uses the selected UART rate per session and keeps cached files across idle
   expect(forbidden).toEqual([]);
 });
 
+test('marks only a fully erased partition Unformatted on a 32 MiB MXIC ESP32-S3', async ({ page }) => {
+  const forbidden = await connect(page, 'erased-mxic-usb');
+  for (const size of ['6.8 MB', '64 KB']) {
+    await page.waitForFunction(() => Boolean(window.trial.resume));
+    await expect(page.getByRole('dialog')).toContainText(`Checking whether the ${size} partition is erased…`);
+    await resumeRead(page);
+  }
+  await checkDetectedFilesystems(page, {
+    fatfs: '—', sealed: '—', spiffs: 'Unformatted', littlefs: 'Unknown',
+  });
+  for (const fs of ['SPIFFS', 'FATFS', 'LittleFS'] as const) {
+    await expect(filesystemMenu(page, fs)).toHaveClass(/v-list-item--disabled/);
+  }
+  // Only signatures and mapping metadata cross the wire. Both full scans run on the device.
+  await checkDiscovery(page, [0x1910000, 0x1fd0000], [[0x1fcf000, 36], [0x1fdf000, 36]]);
+  const { erasedChecks, mutations } = await page.evaluate(() => window.trial);
+  expect(erasedChecks).toEqual([[0x1910000, 0x6c0000], [0x1fd0000, 0x10000]]);
+  expect(mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
 test('reads a 32 MiB MXIC LittleFS partition at 0x1910000 on ESP32-S3 native USB without a writer', async ({ page }) => {
   const forbidden = await connect(page, 'lfs-mxic-usb');
   const summary = page.getByTestId('device-summary');
@@ -3461,11 +3499,12 @@ async function downloadBytes(page: Page, table: Locator, name: string) {
 test('reads a SPIFFS volume once for inferred folders, previews and exact downloads', async ({ page }) => {
   const forbidden = await connect(page, 'spi-usb');
   await checkDetectedFilesystems(page, {
-    fatfs: '—', sealed: '—', littlefs: 'SPIFFS', fat: 'Unknown', spiffs: 'Unknown', scratch: 'SPIFFS',
+    fatfs: '—', sealed: '—', littlefs: 'SPIFFS', fat: 'Unformatted', spiffs: 'Unknown', scratch: 'SPIFFS',
   });
   for (const fs of ['FATFS', 'LittleFS'] as const) {
     await expect(filesystemMenu(page, fs)).toHaveClass(/v-list-item--disabled/);
   }
+  expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([[0x330000, 0x10000]]);
   await checkDiscovery(page, [0x320000, 0x330000, 0x340000, 0x350000], [[0x33f000, 36], [0x34f000, 36]]);
   const { table, panel, selector } = await openFilesystem(page, 'SPIFFS');
   await checkSpiffsDetails(panel, 'littlefs', 7);
@@ -3507,10 +3546,11 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   expect(await page.evaluate(() => window.trial.opens)).toBe(3);
 });
 
-for (const target of ['ESP32', 'ESP32-S3', 'ESP32-C6'] as const) {
+for (const target of ['ESP32', 'ESP32-S3', 'ESP32-H2', 'ESP32-C6'] as const) {
   test('keeps SPIFFS and FATFS caches separate for identical paths over UART on ' + target, async ({ page }) => {
     const forbidden = await connect(page, 'spi-uart', undefined, target);
     const { table, panel } = await openFilesystem(page, 'SPIFFS', target);
+    expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([[0x330000, 0x10000]]);
     expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
     await filesystemMenu(page, 'FATFS').click();
     await expect(panel.locator('.littlefs-details')).toContainText('FAT12');

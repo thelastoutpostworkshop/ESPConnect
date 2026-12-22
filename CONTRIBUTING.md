@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3e4cfe3` or a compatible revision with all four chips, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3622ce2` or a compatible revision with `IS_ERASED` in all four inspectors, `onErasedCheck`, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -51,7 +51,7 @@ CH340 and CP2102 flash sessions start at 115200 baud for ROM synchronization and
 
 CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
 
-In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. The detected format comes from the volume itself. The trial displays the LittleFS disk version or FAT width when known. **Unknown** means the probe found no reliable match, including erased data. A dash marks a skipped row, such as an application or encrypted partition. The directory tree is validated when the filesystem tab loads the selected partition.
+In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. The detected format comes from the volume itself. The trial displays the LittleFS disk version or FAT width when known. If the signature samples contain only `0xFF`, the inspector checks the whole partition on the device with `IS_ERASED`. The Connect dialog shows the size of each partition while the check runs. **Unformatted** means every byte is `0xFF`. **Unknown** means the probe found no reliable format and could not confirm an erased partition. Neither appears in a filesystem menu. **Flash Tools** can still download the raw partition. A formatted volume with no files keeps its detected format. A dash marks a skipped row, such as an application or encrypted partition. The directory tree is validated when the filesystem tab loads the selected partition.
 
 Open **Apps** to inspect application headers and the recorded OTA selection. The trial verifies the device and partition table, then reads all eligible headers and OTA records together. Returning to **Apps** uses the cached result. Disconnect and reconnect to refresh. The selected slot comes from the OTA records and may differ from the running image.
 
@@ -83,7 +83,7 @@ FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bu
 
 On ESP32-S3 with Macronix flash ID `0x3980C2` (wire order `C2 80 39`), the assembly inspector can read all 32 MiB. The trial uses the detected chip and flash ID to select the address limit. Other combinations retain the first 16 MiB limit. Programming, erasing, restoring and filesystem edits stay disabled on devices larger than 16 MiB.
 
-Native USB tests on the 32 MiB S3 verified all six partition entries, Apps and OTA, NVS, reads across 16 MiB and checksums through the last byte. The physical filesystem partition at `0x1910000` matched erased flash. Browser tests use a populated LittleFS image at that offset to check preview and download.
+Native USB tests on the 32 MiB S3 verified all six partition entries, Apps and OTA, NVS, reads across 16 MiB and checksums through the last byte. On the test board `IS_ERASED` confirmed all 6.75 MiB at `0x1910000` were erased in 13.38 seconds. Browser tests use a populated LittleFS image at that offset to check preview and download.
 
 In **Flash Tools**, downloads and checksums use the read-only inspector. The progress dialog and result show the UART rate in use or **USB Serial/JTAG**. Changing the rate later leaves earlier results intact. Keep downloaded binaries private. They may contain credentials.
 

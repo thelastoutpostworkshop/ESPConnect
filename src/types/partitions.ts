@@ -1,5 +1,5 @@
 export type PartitionFilesystem = {
-  detectedFilesystem?: 'littlefs' | 'fatfs' | 'spiffs' | 'unknown';
+  detectedFilesystem?: 'littlefs' | 'fatfs' | 'spiffs' | 'erased' | 'unknown';
   diskVersion?: '2.0' | '2.1';
   fatBits?: 12 | 16 | 32;
 };
