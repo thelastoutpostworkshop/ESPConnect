@@ -359,7 +359,7 @@ const zh = {
       downloadAllPartitions: '下载所有分区',
       downloadFlashBackup: '下载闪存备份',
       downloadEntireFlash: '下载整个闪存',
-      inspectionHint: '每次操作都会使开发板复位。修改闪存前请保存完整备份。写入或擦除可能导致开发板无法启动。',
+      inspectionHint: '闪存操作可能会使开发板复位。修改闪存前请保存完整备份。写入或擦除可能导致开发板无法启动。',
       scopeHint: '“{used}”仅包含已用范围。“{full}”还包含未使用的空间，并在保存前比对两次读取的结果。',
       startOffset: '起始偏移',
       lengthBytes: '长度（字节）',
@@ -424,7 +424,7 @@ const zh = {
     },
     registerAccess: {
       title: '寄存器访问',
-      hint: '每次操作都会使开发板复位，并在 ROM 下载模式下读取寄存器。',
+      hint: '访问寄存器可能会使开发板复位。寄存器值在 ROM 下载模式下读取。',
       readOnly: '只读',
       allowedMask: '允许的掩码 {mask}',
       maskLabel: '测试掩码',

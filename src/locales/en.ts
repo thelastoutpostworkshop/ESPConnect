@@ -361,7 +361,7 @@ const en = {
       downloadAllPartitions: 'Download All Partitions',
       downloadFlashBackup: 'Download Flash Backup',
       downloadEntireFlash: 'Download Entire Flash',
-      inspectionHint: 'Each operation resets the board. Save a full backup before changing flash. Writing or erasing can make the board unbootable.',
+      inspectionHint: 'Flash operations can reset the board. Save a full backup before changing flash. Writing or erasing can make the board unbootable.',
       scopeHint: '“{used}” covers the used range. “{full}” includes unused space and compares two reads before saving.',
       startOffset: 'Start offset',
       lengthBytes: 'Length (bytes)',
@@ -426,7 +426,7 @@ const en = {
     },
     registerAccess: {
       title: 'Register Access',
-      hint: 'Each operation resets the board and samples registers in ROM download mode.',
+      hint: 'Register access can reset the board. Values are read in ROM download mode.',
       readOnly: 'Read only',
       allowedMask: 'Allowed mask {mask}',
       maskLabel: 'Test mask',

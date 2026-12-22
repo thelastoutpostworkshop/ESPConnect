@@ -4823,7 +4823,7 @@ watch(selectedBaud, async (value, oldValue) => {
     return;
   }
   if (espstubTrial && connected.value && chipDetails.value) {
-    // The port is closed between inspections. Only the next session uses the new rate.
+    // The selected transfer rate takes effect on the next device operation.
     const facts = chipDetails.value.facts.map(fact => fact.label === 'Connection Baud'
       ? { ...fact, value: `${parsed.toLocaleString()} bps` } : fact);
     chipDetails.value = { ...chipDetails.value, facts, factGroups: buildFactGroups(facts) };
@@ -6523,8 +6523,7 @@ async function disconnectTransport() {
   }
 }
 
-// The trial releases the port before returning. Keep its result independent of
-// the live loader/transport used by the normal maintenance workflow.
+// The trial reader owns its port independently of the normal loader and transport.
 async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
   if (deviceBackend.kind === 'espstub') {
     const controller = new AbortController();
@@ -6532,6 +6531,9 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog,
       () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure');
+    // Register the reader with disconnectTransport before cancellation or a
+    // metadata error can interrupt Connect, even before applyFlashSnapshot.
+    inspectionReader.value = result.reader;
     controller.signal.throwIfAborted();
     trialNativeUsb.value = result.transport === 'usb';
     lastConnectionWasH2Uart = result.esp.chipId === 16 && result.transport === 'uart';

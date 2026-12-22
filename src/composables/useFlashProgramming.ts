@@ -135,7 +135,11 @@ export function useFlashProgramming(context: ProgrammingContext) {
           });
         dialog.label = label + ' · ' + connection;
       });
-      if (reader.value !== current) return;
+      if (reader.value !== current) {
+        // Disconnect may have closed the old reader while refresh was in flight.
+        await snapshot.reader?.close();
+        return;
+      }
       context.refresh(snapshot);
       resultType.value = 'success';
       result.value = t('flashFirmware.programming.verified', { size: verifiedBytes.toLocaleString() }) + ' · ' + connection;

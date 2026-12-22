@@ -361,7 +361,7 @@ const de = {
       downloadAllPartitions: 'Alle Partitionen herunterladen',
       downloadFlashBackup: 'Flash-Backup herunterladen',
       downloadEntireFlash: 'Gesamten Flash herunterladen',
-      inspectionHint: 'Jeder Vorgang setzt das Board zurück. Erstelle eine vollständige Sicherung, bevor du den Flash-Speicher änderst. Nach dem Schreiben oder Löschen startet das Board möglicherweise nicht mehr.',
+      inspectionHint: 'Flash-Vorgänge können das Board zurücksetzen. Erstelle eine vollständige Sicherung, bevor du den Flash-Speicher änderst. Nach dem Schreiben oder Löschen startet das Board möglicherweise nicht mehr.',
       scopeHint: '„{used}“ sichert den belegten Bereich. „{full}“ umfasst auch den ungenutzten Speicher und vergleicht vor dem Speichern zwei Lesevorgänge.',
       startOffset: 'Start-Offset',
       lengthBytes: 'Länge (Bytes)',
@@ -426,7 +426,7 @@ const de = {
     },
     registerAccess: {
       title: 'Registerzugriff',
-      hint: 'Jeder Vorgang setzt das Board zurück und liest Register im ROM-Downloadmodus aus.',
+      hint: 'Der Registerzugriff kann das Board zurücksetzen. Die Register werden im ROM-Downloadmodus ausgelesen.',
       readOnly: 'Nur lesbar',
       allowedMask: 'Zulässige Maske {mask}',
       maskLabel: 'Testmaske',

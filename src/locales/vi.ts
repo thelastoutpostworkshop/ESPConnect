@@ -361,7 +361,7 @@ const vi = {
       downloadAllPartitions: 'Tải xuống Tất cả Phân vùng',
       downloadFlashBackup: 'Tải xuống Sao lưu Flash',
       downloadEntireFlash: 'Tải xuống toàn bộ Flash',
-      inspectionHint: 'Mỗi thao tác đều đặt lại bo mạch. Hãy tạo bản sao lưu đầy đủ trước khi thay đổi bộ nhớ flash. Việc ghi hoặc xóa có thể khiến bo mạch không khởi động được.',
+      inspectionHint: 'Các thao tác với bộ nhớ flash có thể đặt lại bo mạch. Hãy tạo bản sao lưu đầy đủ trước khi thay đổi bộ nhớ flash. Việc ghi hoặc xóa có thể khiến bo mạch không khởi động được.',
       scopeHint: '“{used}” lưu vùng đã sử dụng. “{full}” bao gồm cả vùng chưa sử dụng và so sánh hai lần đọc trước khi lưu.',
       startOffset: 'Offset bắt đầu',
       lengthBytes: 'Độ dài (byte)',
@@ -426,7 +426,7 @@ const vi = {
     },
     registerAccess: {
       title: 'Truy cập Thanh ghi',
-      hint: 'Mỗi thao tác sẽ đặt lại bo mạch và đọc các thanh ghi ở chế độ tải xuống của ROM.',
+      hint: 'Việc truy cập thanh ghi có thể đặt lại bo mạch. Các giá trị được đọc ở chế độ tải xuống của ROM.',
       readOnly: 'Chỉ đọc',
       allowedMask: 'Mặt nạ cho phép {mask}',
       maskLabel: 'Mặt nạ thử nghiệm',

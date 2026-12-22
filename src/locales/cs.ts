@@ -361,7 +361,7 @@ const cs = {
       downloadAllPartitions: 'Stáhnout všechny oddíly',
       downloadFlashBackup: 'Stáhnout zálohu Flash',
       downloadEntireFlash: 'Stáhnout celou paměť Flash',
-      inspectionHint: 'Každá operace resetuje desku. Před změnou obsahu paměti flash uložte úplnou zálohu. Po zápisu nebo vymazání se deska nemusí spustit.',
+      inspectionHint: 'Operace s pamětí flash mohou resetovat desku. Před změnou obsahu paměti flash uložte úplnou zálohu. Po zápisu nebo vymazání se deska nemusí spustit.',
       scopeHint: '„{used}“ zahrnuje použitý rozsah. „{full}“ zahrnuje i nevyužité místo a před uložením porovná dvě čtení.',
       startOffset: 'Počáteční offset',
       lengthBytes: 'Délka (bajty)',
@@ -426,7 +426,7 @@ const cs = {
     },
     registerAccess: {
       title: 'Přístup k registrům',
-      hint: 'Každá operace resetuje desku a přečte registry v režimu stahování ROM.',
+      hint: 'Přístup k registrům může resetovat desku. Registry se čtou v režimu stahování ROM.',
       readOnly: 'Pouze pro čtení',
       allowedMask: 'Povolená maska {mask}',
       maskLabel: 'Testovací maska',

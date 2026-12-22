@@ -363,7 +363,7 @@ const es = {
       downloadAllPartitions: 'Descargar todas las particiones',
       downloadFlashBackup: 'Descargar copia de seguridad de flash',
       downloadEntireFlash: 'Descargar toda la memoria flash',
-      inspectionHint: 'Cada operación reinicia la placa. Guarda una copia de seguridad completa antes de modificar la memoria flash. Escribir o borrar datos puede impedir que la placa arranque.',
+      inspectionHint: 'Las operaciones de memoria flash pueden reiniciar la placa. Guarda una copia de seguridad completa antes de modificar la memoria flash. Escribir o borrar datos puede impedir que la placa arranque.',
       scopeHint: '«{used}» abarca el rango utilizado. «{full}» incluye el espacio libre y compara dos lecturas antes de guardar.',
       startOffset: 'Offset de inicio',
       lengthBytes: 'Longitud (bytes)',
@@ -431,7 +431,7 @@ const es = {
     },
     registerAccess: {
       title: 'Acceso a registros',
-      hint: 'Cada operación reinicia la placa y lee los registros en el modo de descarga de la ROM.',
+      hint: 'El acceso a los registros puede reiniciar la placa. Los valores se leen en el modo de descarga de la ROM.',
       readOnly: 'Solo lectura',
       allowedMask: 'Máscara permitida {mask}',
       maskLabel: 'Máscara de prueba',

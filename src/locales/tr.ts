@@ -361,7 +361,7 @@ const tr = {
       downloadAllPartitions: 'Tüm Bölümleri İndir',
       downloadFlashBackup: 'Flaş Yedeğini İndir',
       downloadEntireFlash: 'Tüm Flaşı İndir',
-      inspectionHint: 'Her işlem kartı sıfırlar. Flaş belleği değiştirmeden önce tam bir yedek alın. Yazma veya silme işlemi kartın açılmasını engelleyebilir.',
+      inspectionHint: 'Flaş bellek işlemleri kartı sıfırlayabilir. Flaş belleği değiştirmeden önce tam bir yedek alın. Yazma veya silme işlemi kartın açılmasını engelleyebilir.',
       scopeHint: '“{used}” kullanılan aralığı kapsar. “{full}” kullanılmayan alanı da kapsar ve kaydetmeden önce iki okumanın sonuçlarını karşılaştırır.',
       startOffset: 'Başlangıç ofseti',
       lengthBytes: 'Uzunluk (bayt)',
@@ -426,7 +426,7 @@ const tr = {
     },
     registerAccess: {
       title: 'Kayıt Erişimi',
-      hint: 'Her işlem kartı sıfırlar ve ROM indirme modunda kayıtları okur.',
+      hint: 'Kayıtlara erişim kartı sıfırlayabilir. Değerler ROM indirme modunda okunur.',
       readOnly: 'Salt okunur',
       allowedMask: 'İzin verilen maske {mask}',
       maskLabel: 'Test maskesi',

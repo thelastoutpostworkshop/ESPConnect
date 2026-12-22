@@ -32,6 +32,8 @@ const classicChip = {
 const additionalChips = [...riscvChips, classicChip] as const;
 
 type Scenario =
+  | 'nvs-assisted-uart' | 'lfs-assisted-uart' | 'flash-assisted-uart' | 'classic-stale-assisted-uart'
+  | 'flash-swap-assisted-uart' | 'monitor-assisted-uart'
   | 'classic-baud-rejected-uart' | 'classic-baud-mismatch-uart'
   | 'classic-ch343-assisted-uart' | 'classic-later-timeout-uart'
   | 'classic-assisted-uart' | 'classic-silent-uart' | 'connect-timeout-usb' | 'security-timeout-uart'
@@ -117,6 +119,8 @@ function installSerial({ scenario, target, volumes, flash }: {
   let chipId = { 'ESP32': 0, 'ESP32-S3': 9, 'ESP32-H2': 16, 'ESP32-C6': 13 }[target];
   const riscv = () => chipId === 16 || chipId === 13;
   const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
+  // Exercise the fixed GET_PARTITIONS command and the alternate-table READ_FLASH guard.
+  const tableAddress = scenario === 'nvs-assisted-uart' ? 0x8000 : 0xc000;
   let passes = 0;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
   localStorage.setItem('espconnect-language', 'en');
@@ -391,7 +395,7 @@ function installSerial({ scenario, target, volumes, flash }: {
       if (scenario === 'flash-mismatch' && offset === 0 && ++passes === 2) bytes[0] ^= 1;
       return bytes;
     }
-    if (offset === 0xc000 && length === 3072) return partitionTable();
+    if (offset === tableAddress && length === 3072) return partitionTable();
     const base = offset & ~0xfff;
     if (scenario.startsWith('nvs-') && (base === 0x312000 || base === 0x313000)) {
       if (scenario === 'nvs-unplug') window.trial.unplug();
@@ -480,6 +484,9 @@ function installSerial({ scenario, target, volumes, flash }: {
     const op = frame[2];
     window.trial.commands.push(op);
     if (changePending) throw Error('Command before switching the Web Serial rate');
+    if (window.trial.commands.at(-2) === 0xea && (started || op !== 8)) {
+      throw Error('Expected a fresh ROM SYNC on a reopened port');
+    }
     if (recheck?.length && (op !== 10 || commandWords(frame, 1)[0] !== recheck.shift())) {
       throw Error('Expected classic identity checks after reopening');
     }
@@ -491,8 +498,7 @@ function installSerial({ scenario, target, volumes, flash }: {
     switch (op) {
       case 8:
         if (ch340 && window.trial.baudRates.at(-1) !== 115200) throw Error('CH340 SYNC must use 115200');
-        if (scenario === 'classic-assisted-uart' && window.trial.commands.length <= 5) return;
-        if (scenario === 'classic-ch343-assisted-uart' && window.trial.commands.length <= 5) return;
+        if (scenario.endsWith('-assisted-uart') && window.trial.commands.length <= 5) return;
         if (scenario === 'classic-later-timeout-uart' && window.trial.opens > 1) return;
         if (scenario === 'classic-silent-uart' || scenario === 'connect-timeout-usb') return;
         if (scenario === 'monitor-connect-timeout-uart' && window.trial.opens === 1) return;
@@ -547,6 +553,7 @@ function installSerial({ scenario, target, volumes, flash }: {
         const changed = (scenario === 'classic-baud-mismatch-uart' && window.trial.baudRates.at(-1) === 460800) ||
           (scenario === 'changed-board' && window.trial.opens > 1) ||
           (scenario === 'flash-swap' && window.trial.opens > 2) ||
+          (scenario === 'flash-swap-assisted-uart' && window.trial.opens > 1) ||
           (scenario === 'monitor-swap' && window.trial.opens === 3);
         if (address === mac + 4) return reply(undefined, changed ? 0xaabc : 0xaabb);
         window.trial.registers.push([address]);
@@ -569,8 +576,15 @@ function installSerial({ scenario, target, volumes, flash }: {
         send(new TextEncoder().encode('OHAI'));
         started = true;
         return;
+      case 0xea:
+        if (chipId !== 0 || !started || commandBody(frame).length) throw Error('Unexpected RETURN_TO_ROM');
+        return reply(); // Keep the stub status format until the host closes this handle.
+      case 0xe1:
+        if (!started || tableAddress !== 0x8000 || commandBody(frame).length) throw Error('Unexpected table request');
+        return reply(partitionTable());
       case 0xe2: {
-        const changed = scenario === 'changed-flash' && window.trial.opens > 1;
+        const changed = (scenario === 'changed-flash' && window.trial.opens > 1) ||
+          (scenario === 'classic-stale-assisted-uart' && window.trial.commands.includes(0xe9));
         const flashId = chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068;
         if (chipId === 0) return reply(words(changed ? 0x164069 : flashId, 0, 1, 0x8000,
           0xa000, 0x01100000, 0x80000000, 0)); // Dual-core ESP32 rev 3.1
@@ -585,7 +599,7 @@ function installSerial({ scenario, target, volumes, flash }: {
         if (scenario === 'native-unplug-uart') {
           serial.dispatchEvent(Object.assign(new Event('disconnect'), { port: nativePort }));
         }
-        return scenario === 'blank' || (chip && chip[0xc000] !== 0xaa) ? reply() : reply(words(0xc000));
+        return scenario === 'blank' || (chip && chip[tableAddress] !== 0xaa) ? reply() : reply(words(tableAddress));
       case 0xe5: case 0xe6: case 0xe7: {
         const body = commandBody(frame, true);
         const offset = new DataView(body.buffer).getUint32(0, true);
@@ -922,14 +936,17 @@ function ch340Handshake(discover: boolean) {
   return [8, ...before, 0x0f, ...classicIdentity.map(() => 10), 13];
 }
 
-function checkCh340Discovery(trial: Window['trial'], assisted = false) {
+function checkCh340Discovery(trial: Window['trial'], mode: 'automatic' | 'opt-in' | 'guided' = 'automatic') {
   const { requests, opens, closes, commands, baudRates, closedRates, signals, classicReads, uploads } = trial;
-  expect([requests, opens, closes]).toEqual([1, 1, 1]);
+  const retained = mode !== 'automatic';
+  expect([requests, opens, closes]).toEqual([1, 1, retained ? 0 : 1]);
   expect(baudRates).toEqual(ch340Rates);
-  expect(closedRates).toEqual(baudRates);
-  expect(signals).toEqual([...(assisted ? ch340Entry : []), ...ch340Entry, ...ch340Reset]);
+  expect(closedRates).toEqual(retained ? [115200] : baudRates);
+  expect(signals).toEqual([
+    ...(mode === 'guided' ? ch340Entry : []), ...ch340Entry, ...(retained ? [] : ch340Reset),
+  ]);
   expect(classicReads).toEqual([...classicDiscovery, ...classicIdentity]);
-  const handshake = [...(assisted ? unansweredSync : []), ...ch340Handshake(true)];
+  const handshake = [...(mode === 'guided' ? unansweredSync : []), ...ch340Handshake(true)];
   expect(commands.slice(0, handshake.length)).toEqual(handshake);
   expect(commands.slice(-4)).toEqual([6, 0xe2, 0xe9, 0xe3]);
   expect(uploads).toEqual(esp32UartFirmware.segments.map(segment => [...segment.data]));
@@ -1028,6 +1045,44 @@ async function waitForUartReset(page: Page, expected: number[], syncRate = 11520
   return prompt;
 }
 
+// On assisted classic boards every read rechecks the inspector identity and the
+// original table on the same link. Only the default table can use GET_PARTITIONS.
+async function checkRetainedRead(page: Page, before: Window['trial'], payload: number[]) {
+  await expect(resetPrompt(page)).toBeHidden();
+  const after = await page.evaluate(() => window.trial);
+  expect([after.requests, after.opens, after.closes]).toEqual([1, before.opens, before.closes]);
+  expect(after.baudRates).toEqual(before.baudRates);
+  expect(after.closedRates).toEqual(before.closedRates);
+  expect(after.signals).toEqual(before.signals);
+  const table = before.reads[0][0];
+  expect(after.commands.slice(before.commands.length)).toEqual([0xe2, table === 0x8000 ? 0xe1 : 0xe3, ...payload]);
+  if (table !== 0x8000) expect(after.reads[before.reads.length]).toEqual([table, 3072]);
+  return after;
+}
+
+async function releaseClassic(page: Page, before: Window['trial'], unplug = false) {
+  if (unplug) await page.evaluate(() => window.trial.unplug());
+  else await page.getByTestId('disconnect-btn').click();
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(before.closes + 1);
+  const after = await page.evaluate(() => window.trial);
+  expect([after.requests, after.opens, after.closes]).toEqual([1, before.opens, before.opens]);
+  expect(after.closedRates).toEqual(before.baudRates);
+  expect(after.commands).toEqual(before.commands);
+  if (!unplug) expect(after.signals).toEqual([...before.signals, ...ch340Reset]);
+  await expect(resetPrompt(page)).toBeHidden();
+}
+
+async function readClassicApps(page: Page, before: Window['trial']) {
+  await page.getByText('Apps', { exact: true }).click();
+  await expect(page.locator('.apps-tab')).toContainText('OTA selection: ota_1 (sequence 2)');
+  const after = await checkRetainedRead(page, before, Array(5).fill(0xe3));
+  expect(after.reads.slice(-5)).toEqual([
+    [0x10000, 176], [0x110000, 176], [0x210000, 176], [0xd000, 32], [0xe000, 32],
+  ]);
+  return after;
+}
+
 for (const [mode, action] of [
   ['opt-in', 'Continue'], ['opt-in', 'Cancel'],
   ['guided', 'Continue'], ['guided', 'Cancel'],
@@ -1039,35 +1094,19 @@ for (const [mode, action] of [
     const prompt = await waitForUartReset(page, initial);
     await prompt.getByRole('button', { name: action, exact: true }).click();
     await expect(prompt).toBeHidden();
-    await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(1);
-    const released = await page.evaluate(() => window.trial);
     if (action === 'Continue') {
       const summary = page.getByTestId('device-summary');
       await expect(summary).toContainText('ESP32-D0WDQ6-V3');
       await expect(summary).toContainText('460,800 bps');
       await expect(summary).toContainText('40 MHz'); // UART_CLKDIV was sampled at 115200.
       await expect(page.getByTestId('baud-select')).toContainText('460800');
-      checkCh340Discovery(released, guided);
-      // A later read enters the ROM again and requires a fresh button press.
-      await page.getByText('Apps', { exact: true }).click();
-      await expect(prompt).toBeVisible();
-      const followup = await page.evaluate(() => window.trial);
-      expect([followup.requests, followup.opens, followup.closes]).toEqual([1, 2, 1]);
-      expect(followup.baudRates).toEqual([...ch340Rates, 115200]);
-      expect(followup.closedRates).toEqual(ch340Rates);
-      expect(followup.signals.at(-1)).toEqual([true, false]);
-      expect(followup.commands).toEqual(released.commands);
-      await prompt.getByRole('button', { name: 'Continue', exact: true }).click();
-      await expect(page.locator('.apps-tab__card')).toHaveCount(3);
-      const finished = await page.evaluate(() => window.trial);
-      const handshake = ch340Handshake(false);
-      expect(finished.commands.slice(released.commands.length, released.commands.length + handshake.length)).toEqual(handshake);
-      expect(finished.signals.slice(released.signals.length)).toEqual([...ch340Entry, ...ch340Reset]);
-      expect(finished.closes).toBe(2);
-      expect(finished.baudRates).toEqual([...ch340Rates, ...ch340Rates]);
-      expect(finished.closedRates).toEqual(finished.baudRates);
-      await page.evaluate(() => window.trial.unplug());
+      const connected = await page.evaluate(() => window.trial);
+      checkCh340Discovery(connected, mode);
+      const after = await readClassicApps(page, connected);
+      await releaseClassic(page, after);
     } else {
+      await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(1);
+      const released = await page.evaluate(() => window.trial);
       expect(released.baudRates).toEqual([115200]);
       expect(released.closedRates).toEqual([115200]);
       expect(released.signals.slice(-2)).toEqual(ch340Reset);
@@ -1092,14 +1131,201 @@ for (const [scenario, bridge, rate] of [
     await expect(summary).toContainText('ESP32-D0WDQ6-V3');
     await expect(summary).toContainText('40 MHz');
     await expect(summary).toContainText(rate === 115200 ? '115,200 bps' : '1,500,000 bps');
-    const { requests, opens, closes, commands, baudRates } = await page.evaluate(() => window.trial);
-    expect([requests, opens, closes]).toEqual([1, 1, 1]);
-    expect(baudRates).toEqual([rate]);
-    expect(commands).not.toContain(0x0f);
-    expect(commands.slice(0, 7)).toEqual([...unansweredSync, 8, 0x14]);
+    const connected = await page.evaluate(() => window.trial);
+    expect([connected.requests, connected.opens, connected.closes]).toEqual([1, 1, 0]);
+    expect(connected.baudRates).toEqual([rate]);
+    expect(connected.closedRates).toEqual([]);
+    expect(connected.commands).not.toContain(0x0f);
+    expect(connected.commands.slice(0, 7)).toEqual([...unansweredSync, 8, 0x14]);
+    expect(connected.signals).toEqual([...ch340Entry, ...ch340Entry]);
+    const after = await readClassicApps(page, connected);
+    await releaseClassic(page, after);
     expect(forbidden).toEqual([]);
   });
 }
+
+async function retainedClassic(page: Page, scenario: Scenario) {
+  const forbidden = await connect(page, scenario, undefined, 'ESP32');
+  const prompt = await waitForUartReset(page, unansweredSync);
+  await prompt.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-D0WDQ6-V3');
+  const connected = await page.evaluate(() => window.trial);
+  expect([connected.requests, connected.opens, connected.closes]).toEqual([1, 1, 0]);
+  expect(connected.baudRates).toEqual(ch340Rates);
+  expect(connected.closedRates).toEqual([115200]);
+  expect(connected.signals).toEqual([...ch340Entry, ...ch340Entry]);
+  return { connected, forbidden };
+}
+
+test('retains the guided classic ESP32 inspector across NVS, Apps and OTA with a default table', async ({ page }) => {
+  const { connected, forbidden } = await retainedClassic(page, 'nvs-assisted-uart');
+  expect(connected.reads).toEqual([[0x8000, 3072]]);
+  await nvsMenu(page).click();
+  const rows = page.locator('.nvs-inspector__table');
+  await expect(rows).toContainText('sample_title');
+  await expect(rows).toContainText('lab_station');
+  const nvs = await checkRetainedRead(page, connected, [0xe3, 0xe3]);
+  expect(nvs.reads.slice(-2)).toEqual([[0x312000, 3072], [0x312c00, 1024]]);
+  const apps = await readClassicApps(page, nvs);
+  await releaseClassic(page, apps);
+  expect(forbidden).toEqual([]);
+});
+
+test('loads and previews LittleFS on the retained guided classic ESP32 inspector', async ({ page }) => {
+  const { connected, forbidden } = await retainedClassic(page, 'lfs-assisted-uart');
+  await filesystemMenu(page, 'LittleFS').click();
+  const table = page.locator('.v-window-item--active .filesystem-table');
+  await expect(table).toContainText('hello.txt');
+  await checkFilesystemReads(page, 16);
+  await previewHello(page, table);
+  // Each 4 KiB block uses two bounded reads. Preview comes from the complete snapshot.
+  const after = await checkRetainedRead(page, connected, Array(16 * 2).fill(0xe3));
+  await releaseClassic(page, after);
+  expect(forbidden).toEqual([]);
+});
+
+test('downloads and hashes a partition on the retained guided classic ESP32 inspector', async ({ page }) => {
+  const { connected, forbidden } = await retainedClassic(page, 'flash-assisted-uart');
+  await page.getByText('Flash Tools', { exact: true }).click();
+  const backup = page.getByTestId('tool-backup-card');
+  const integrity = page.getByTestId('tool-integrity-card');
+  const bytes = flashImage().subarray(0xd000, 0xe000);
+  await selectFlashPartition(page, backup);
+  const download = page.waitForEvent('download');
+  await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+  await checkBinary(await download, 'settings_0xD000.bin', bytes);
+  const saved = await checkRetainedRead(page, connected, [0xe3, 0xe3]);
+  expect(saved.reads.slice(-2)).toEqual([[0xd000, 3072], [0xdc00, 1024]]);
+  await selectFlashPartition(page, integrity);
+  await integrity.getByTestId('tool-integrity-run').click();
+  await expect(integrity.locator('code')).toHaveText(createHash('md5').update(bytes).digest('hex'));
+  const hashed = await checkRetainedRead(page, saved, [0xe8]);
+  expect(hashed.hashes).toEqual([[0xd000, 4096]]);
+  await releaseClassic(page, hashed);
+  expect(forbidden).toEqual([]);
+});
+
+for (const changed of [false, true]) {
+  test('guided classic ESP32 ' + (changed ? 'refuses a changed MAC before writer upload' : 'returns to inspection after writing'), async ({ page }) => {
+    const { connected, forbidden } = await retainedClassic(page, changed ? 'flash-swap-assisted-uart' : 'flash-assisted-uart');
+    await page.getByText('Flash Tools', { exact: true }).click();
+    const bytes = Buffer.alloc(4096, 0xc0);
+    const program = await selectBinary(page, bytes, '0xD000');
+    await program.click();
+    const confirm = page.getByRole('dialog').getByRole('button', { name: 'Flash Firmware', exact: true });
+    await expect(confirm).toBeVisible();
+    expect(forbidden).toEqual([]);
+    expect(await page.evaluate(() => window.trial.commands)).toEqual(connected.commands);
+    await confirm.click();
+    if (changed) {
+      await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+      const failed = await page.evaluate(() => window.trial);
+      expect(failed.commands.slice(connected.commands.length)).toEqual([0xea, 8, ...classicIdentity.map(() => 10)]);
+      expect(failed.uploads).toEqual(connected.uploads);
+      expect(failed.mutations).toEqual([]);
+      expect(failed.baudRates).toEqual([...ch340Rates, 115200]);
+      expect(failed.closedRates).toEqual(failed.baudRates);
+      return;
+    }
+    // The first confirmed write also loads the writer modules and refreshes the inspector.
+    await expect(page.getByTestId('program-status')).toContainText(/Verified.*460,800 bps/, { timeout: 15000 });
+    const refreshed = await page.evaluate(() => window.trial);
+    expect(refreshed.signals).toEqual(connected.signals);
+    expect(refreshed.baudRates).toEqual([...ch340Rates, ...ch340Rates, ...ch340Rates]);
+    expect(refreshed.closedRates).toEqual(refreshed.baudRates.slice(0, -1));
+    const writer = esp32UartWriterFirmware.segments.map(segment => [...segment.data]);
+    expect(refreshed.uploads).toEqual([...connected.uploads, ...writer, ...connected.uploads]);
+    const handoff = [0xea, ...ch340Handshake(false), 6, 0xe2];
+    expect(refreshed.commands.slice(connected.commands.length).filter(op => op !== 5 && op !== 7)).toEqual([
+      ...handoff, 0xe3, 0xe5, 0xe7, 0xe3, 0xe3, ...handoff, 0xe9, 0xe3,
+    ]);
+    expect(refreshed.mutations).toEqual([[0xe5, 0xd000], [0xe7, 0xd000]]);
+    const backup = page.getByTestId('tool-backup-card');
+    await selectFlashPartition(page, backup);
+    const file = page.waitForEvent('download');
+    await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+    await checkBinary(await file, 'settings_0xD000.bin', bytes);
+    await releaseClassic(page, await checkRetainedRead(page, refreshed, [0xe3, 0xe3]));
+  });
+}
+
+for (const mode of ['ROM diagnostics', 'a baud change'] as const) {
+  test('guided classic ESP32 resumes Apps after ' + mode + ' without another reset', async ({ page }) => {
+    const { connected, forbidden } = await retainedClassic(page, 'classic-assisted-uart');
+    const diagnostic = mode === 'ROM diagnostics';
+    const pinned = [8, ...classicIdentity.map(() => 10)];
+    if (diagnostic) {
+      await page.getByText('Flash Tools', { exact: true }).click();
+      const card = page.getByTestId('tool-register-card');
+      await card.getByTestId('register-address-input').locator('input').fill('0x3FF44004');
+      await card.getByTestId('register-read-btn').click();
+      await expect(card).toContainText(/Read 0x3FF44004 = 0x0*80/i);
+      const rom = await page.evaluate(() => window.trial);
+      expect(rom.baudRates).toEqual([...ch340Rates, 115200]);
+      expect(rom.closedRates).toEqual(ch340Rates);
+      expect(rom.commands.slice(connected.commands.length)).toEqual([0xea, ...pinned, 10]);
+      expect(rom.classicReads.slice(-8)).toEqual([...classicIdentity, 0x3ff44004]);
+    } else {
+      await selectBaud(page, 115200, [115200, 460800]);
+    }
+    await page.getByText('Apps', { exact: true }).click();
+    await expect(page.locator('.apps-tab')).toContainText('OTA selection: ota_1 (sequence 2)');
+    const after = await page.evaluate(() => window.trial);
+    // Diagnostics leave the ROM listening at 115200. SYNC it in place before changing rate.
+    const entry = diagnostic ? [...pinned, 10, ...ch340Handshake(false)] : [...pinned, 13];
+    expect(after.commands.slice(connected.commands.length).filter(op => op !== 5 && op !== 7)).toEqual([
+      0xea, ...entry, 6, 0xe2, ...Array(6).fill(0xe3),
+    ]);
+    expect(after.baudRates).toEqual([...ch340Rates, ...(diagnostic ? ch340Rates : [115200])]);
+    expect(after.closedRates).toEqual(after.baudRates.slice(0, -1));
+    expect(after.signals).toEqual(connected.signals);
+    await releaseClassic(page, after);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('releases the guided classic ESP32 inspector before starting Serial Monitor', async ({ page }) => {
+  const { connected, forbidden } = await retainedClassic(page, 'monitor-assisted-uart');
+  const { output, start, stop } = await selectMonitor(page, 'ESP32');
+  await start.click();
+  await expect(output).toContainText('Boot 1');
+  const live = await page.evaluate(() => window.trial);
+  expect(live.baudRates).toEqual([...ch340Rates, 115200]);
+  expect(live.closedRates).toEqual(ch340Rates);
+  expect(live.commands).toEqual(connected.commands);
+  expect(live.signals.slice(connected.signals.length)).toEqual([[false, true], [false, false]]);
+  await stop.click();
+  await expect(start).toBeEnabled();
+  expect(await page.evaluate(() => window.trial.closedRates)).toEqual(live.baudRates);
+  expect(forbidden).toEqual([]);
+});
+
+for (const action of ['Disconnect', 'unplug'] as const) {
+  test('drops a pending guided classic ESP32 read on ' + action + ' without waiting for more bytes', async ({ page }) => {
+    const { connected, forbidden } = await retainedClassic(page, 'classic-assisted-uart');
+    await pauseReadAt(page, 0x10000);
+    await page.getByText('Apps', { exact: true }).click();
+    await page.waitForFunction(() => Boolean(window.trial.resume));
+    const paused = await checkRetainedRead(page, connected, [0xe3]);
+    // Deliberately withhold the pending reply. A cancelled stream cannot be reused.
+    await releaseClassic(page, paused, action === 'unplug');
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    await expect(page.locator('.apps-tab__card')).toHaveCount(0);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('discards a retained guided classic ESP32 session if the flash identity changes', async ({ page }) => {
+  const { connected, forbidden } = await retainedClassic(page, 'classic-stale-assisted-uart');
+  await page.getByText('Apps', { exact: true }).click();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(page.locator('.apps-tab__card')).toHaveCount(0);
+  const after = await page.evaluate(() => window.trial);
+  expect([after.requests, after.opens, after.closes]).toEqual([1, 1, 1]);
+  expect(after.commands.slice(connected.commands.length)).toEqual([0xe2]);
+  expect(after.closedRates).toEqual(ch340Rates);
+  expect(forbidden).toEqual([]);
+});
 
 test('skips the CH340 baud change for classic ESP32 Apps when the user selects 115200', async ({ page }) => {
   const forbidden = await connect(page, 'uart', 460800, 'ESP32');

@@ -1,6 +1,6 @@
 // Linked only by the ESPStub development server. The application owns the port
-// selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
-import { inspectDevice as detectDevice, type DeviceInspection } from '../../ESPStub/client/src/auto';
+// selection. Assisted classic connections transfer UART ownership to the reader.
+import { createEsp32Session, inspectDevice as detectDevice, type DeviceInspection, type Esp32Session } from '../../ESPStub/client/src/auto';
 import * as esp32 from '../../ESPStub/client/src/esp32';
 import * as esp32Diagnostics from '../../ESPStub/client/src/esp32-diagnostics';
 import * as s3 from '../../ESPStub/client/src/assembly';
@@ -125,7 +125,9 @@ function createReader(
   log: Log,
   selectedRate: () => (typeof uartBaudRates)[number],
   waitForReset?: ScanOptions['waitForReset'],
+  connection?: Esp32Session,
 ): InspectionReader {
+  const portState = () => connection?.active ? 'Session retained.' : 'Port released.';
   const { table, mac, jedec } = device;
   const { inspector, diagnostics, registers, loadWriter } = targets[device.metadata.chipId];
   const layout = table.status === 'ok'
@@ -172,15 +174,19 @@ function createReader(
     fromTable: boolean,
     cancel: AbortSignal | undefined,
     run: (options: Pick<ScanOptions, 'expectedMac' | 'expectedJedec' | 'tableOffset' | 'expectedTable' |
-      'signal' | 'uartSyncBaudRate' | 'uartBaudRate' | 'waitForReset'>) => Promise<T>,
+      'signal' | 'uartSyncBaudRate' | 'uartBaudRate' | 'waitForReset' | 'session'>) => Promise<T>,
   ): Promise<T> {
     return exclusive(async () => {
       const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
       active.throwIfAborted();
       if (fromTable && !layout) throw new Error('Partition table unavailable');
       const rates = uartRates(port, selectedRate());
-      log('info', device.transport === 'uart' ? `Opening UART at ${rates.uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
-      const result = await run({ ...identity, ...(fromTable && layout), signal: active, ...rates, waitForReset });
+      if (!connection?.active) {
+        log('info', device.transport === 'uart' ? `Opening UART at ${rates.uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
+      }
+      const result = await run({
+        ...identity, ...(fromTable && layout), signal: active, ...rates, waitForReset, session: connection,
+      });
       active.throwIfAborted();
       return result;
     });
@@ -214,7 +220,8 @@ function createReader(
           onProgress({ phase: 'refresh', completed: verifiedBytes, total: verifiedBytes });
           log('info', 'Flash verified. Inspecting the updated partition table.');
           const updated = await inspector.inspectDevice(port, log, {
-            signal, expectedMac: mac, uartSyncBaudRate, uartBaudRate, waitForReset, detectFilesystems: true,
+            signal, expectedMac: mac, uartSyncBaudRate, uartBaudRate, waitForReset,
+            detectFilesystems: true, session: connection,
           });
           requireTrialTarget(updated);
           if (updated.metadata.chipId !== device.metadata.chipId || updated.jedec !== jedec ||
@@ -224,7 +231,7 @@ function createReader(
           return {
             verifiedBytes,
             snapshot: {
-              reader: createReader(port, updated, log, selectedRate, waitForReset),
+              reader: createReader(port, updated, log, selectedRate, waitForReset, connection),
               flashBytes: updated.metadata.flashBytes,
               table: updated.table,
             },
@@ -236,6 +243,10 @@ function createReader(
   return {
     monitor(request) {
       return exclusive(async () => {
+        signal.throwIfAborted();
+        if (request.signal.aborted) return 'stopped';
+        await connection?.close('monitor');
+        signal.throwIfAborted();
         const exit = await monitorSerialPort(port, {
           ...request,
           baudRate: device.transport === 'usb' ? 115200 : request.baudRate,
@@ -251,12 +262,14 @@ function createReader(
       registers,
       read(address) {
         return session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-          diagnostics.readRegister(port, address, { expectedMac: mac, signal, uartSyncBaudRate, waitForReset }));
+          diagnostics.readRegister(port, address, {
+            expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection,
+          }));
       },
       async test(address, value, mask) {
         try {
           const result = await session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-            diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate, waitForReset }));
+            diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection }));
           return { status: 'ok', ...result };
         } catch (error) {
           if (error instanceof RegisterTestRefusedError) return { status: 'refused' };
@@ -282,20 +295,20 @@ function createReader(
         }
         return reads.map(({ bytes }) => bytes);
       });
-      log('info', `Flash read complete. ${files.length} region(s). Port released.`);
+      log('info', `Flash read complete. ${files.length} region(s). ${portState()}`);
       return files;
     },
     async flashMd5({ offset, length }, fromTable, cancel) {
       log('info', `Computing flash MD5 on the device for ${length} bytes.`);
       const digest = await session(fromTable, cancel, settings => inspector.flashMd5(port, offset, length, settings));
-      log('info', 'Flash MD5 complete. Port released.');
+      log('info', `Flash MD5 complete. ${portState()}`);
       return digest;
     },
     async readApplications() {
       log('info', 'Reading application headers and OTA selection.');
       const scan = await read({ firmware: true });
       const result = appDetails(scan);
-      log('info', `Read ${result.apps.length} application partitions. OTA: ${scan.ota?.status}. Port released.`);
+      log('info', `Read ${result.apps.length} application partitions. OTA: ${scan.ota?.status}. ${portState()}`);
       return result;
     },
     canReadNvs: offset => nvsOffsets.has(offset),
@@ -306,7 +319,7 @@ function createReader(
         nvs: { partitionOffset: offset, includeValues: true, includeLayout: true },
       });
       if (nvs?.length !== 1 || nvs[0].offset !== offset) throw new Error('Unexpected NVS partition response');
-      log('info', `NVS inspection: ${nvs[0].status}. Port released.`);
+      log('info', `NVS inspection: ${nvs[0].status}. ${portState()}`);
       return nvsDetails(nvs[0]);
     },
     canReadFilesystem: (offset, format) => formats.get(offset) === format,
@@ -320,7 +333,7 @@ function createReader(
       }, cancel);
       if (volumes?.length !== 1 || volumes[0].offset !== offset) throw new Error('Unexpected filesystem response');
       const { format, status, bytesRead, size, image } = volumes[0];
-      log('info', `${name} inspection: ${status}, ${bytesRead} bytes. Port released.`);
+      log('info', `${name} inspection: ${status}, ${bytesRead} bytes. ${portState()}`);
       if (status === 'detected' && format !== 'unknown' && format !== expectedFormat) {
         return { status: 'otherFormat', format: formatNames[format] };
       }
@@ -346,7 +359,7 @@ function createReader(
               },
             });
             if (result.verifiedBytes !== writes.length * sectorSize) throw new Error('Incomplete filesystem write');
-            log('info', `${name}: verified ${result.verifiedBytes} bytes in changed sectors. Port released.`);
+            log('info', `${name}: verified ${result.verifiedBytes} bytes in changed sectors. ${portState()}`);
             return 'saved' as const;
           } catch (error) {
             if (error instanceof FlashRegionChangedError) return 'changed' as const;
@@ -361,6 +374,7 @@ function createReader(
       controller.abort();
       // Wait for any active operation and port cleanup before allowing reconnect.
       await pending?.catch(() => {});
+      await connection?.close();
     },
   };
 }
@@ -368,7 +382,7 @@ function createReader(
 export const inspectBoard: InspectBoard = async (
   port, signal, log, selectedBaud, promptReset, resetMode = 'manual',
 ) => {
-  // Each short session opens at the current preference. Native USB ignores the UART rate.
+  // Use the current preference for each transfer. Native USB ignores the UART rate.
   function selectedRate() {
     const value = selectedBaud();
     const rate = uartBaudRates.find(candidate => candidate === value);
@@ -381,7 +395,8 @@ export const inspectBoard: InspectBoard = async (
     if (direction === 'info') log(message);
     if (direction === 'tx') lastCommand = message.split(' · ')[0];
   };
-  // Remember assistance for this reader only. Each later operation starts a fresh ROM session.
+  // Only classic ESP32 connections that used the BOOT dialog retain the inspector.
+  const connection = promptReset ? createEsp32Session(port) : undefined;
   let waitForReset = resetMode === 'manual' ? promptReset : undefined;
   const assistReset = resetMode === 'on-failure' && promptReset
     ? async (abort?: AbortSignal) => {
@@ -392,7 +407,7 @@ export const inspectBoard: InspectBoard = async (
   const snapshot = await detectDevice(port, onLog, {
     // ESPStub can support additional chips before this adapter has their metadata and tools.
     signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true,
-    ...uartRates(port, selectedRate()), waitForReset, assistReset,
+    ...uartRates(port, selectedRate()), waitForReset, assistReset, session: connection,
   }).catch(error => {
     if (error instanceof Timeout) {
       log(`Device inspection timed out during ${lastCommand}.`);
@@ -404,37 +419,45 @@ export const inspectBoard: InspectBoard = async (
     }
     throw error;
   });
-  signal.throwIfAborted();
-  requireTrialTarget(snapshot);
-  const { metadata, mac, security, jedec, table } = snapshot;
-  const { chipName, flashBytes } = metadata;
-  const flashSize = flashBytes === undefined ? null : flashBytes >= 1024 * 1024
-    ? `${flashBytes / (1024 * 1024)}MB`
-    : `${flashBytes / 1024}KB`;
+  try {
+    signal.throwIfAborted();
+    requireTrialTarget(snapshot);
+    const { metadata, mac, security, jedec, table } = snapshot;
+    const { chipName, flashBytes } = metadata;
+    const flashSize = flashBytes === undefined ? null : flashBytes >= 1024 * 1024
+      ? `${flashBytes / (1024 * 1024)}MB`
+      : `${flashBytes / 1024}KB`;
 
-  log(`ESPStub ${chipName} ${snapshot.transport} inspection complete. Port released.`);
-  if (table.status === 'ok') {
-    log(`Partition table at 0x${table.tableOffset.toString(16)}, ${table.entries.length} entries, checksum ${table.checksum}.`);
-  } else {
-    log(`Partition table unavailable (${table.reason}). Device identity verified.`);
+    const owner = connection?.active ? connection : undefined;
+    log(`ESPStub ${chipName} ${snapshot.transport} inspection complete. ${owner
+      ? 'Inspector connected. The application is paused until disconnect or Serial Monitor.'
+      : 'Port released.'}`);
+    if (table.status === 'ok') {
+      log(`Partition table at 0x${table.tableOffset.toString(16)}, ${table.entries.length} entries, checksum ${table.checksum}.`);
+    } else {
+      log(`Partition table unavailable (${table.reason}). Device identity verified.`);
+    }
+    return {
+      esp: {
+        chipName,
+        chipId: metadata.chipId,
+        macAddress: mac,
+        flashSize,
+        securityFacts: security.chipId === ESP32
+          ? buildEsp32SecurityFacts(security)
+          : buildSecurityFacts(security, chipName),
+      },
+      metadata: describeDevice(snapshot),
+      transport: snapshot.transport,
+      reader: createReader(port, snapshot, onLog, selectedRate, waitForReset, owner),
+      flashId: jedec,
+      flashBytes,
+      table,
+    };
+  } catch (error) {
+    await connection?.close();
+    throw error;
   }
-  return {
-    esp: {
-      chipName,
-      chipId: metadata.chipId,
-      macAddress: mac,
-      flashSize,
-      securityFacts: security.chipId === ESP32
-        ? buildEsp32SecurityFacts(security)
-        : buildSecurityFacts(security, chipName),
-    },
-    metadata: describeDevice(snapshot),
-    transport: snapshot.transport,
-    reader: createReader(port, snapshot, onLog, selectedRate, waitForReset),
-    flashId: jedec,
-    flashBytes,
-    table,
-  };
 };
 
 export const deviceBackend: DeviceBackend = {

@@ -361,7 +361,7 @@ const fr = {
       downloadAllPartitions: 'Télécharger toutes les partitions',
       downloadFlashBackup: 'Télécharger la plage utilisée',
       downloadEntireFlash: 'Télécharger toute la mémoire Flash',
-      inspectionHint: 'Chaque opération réinitialise la carte. Enregistrez une sauvegarde complète avant de modifier la mémoire Flash. Une écriture ou un effacement peut empêcher la carte de démarrer.',
+      inspectionHint: 'Les opérations sur la mémoire Flash peuvent réinitialiser la carte. Enregistrez une sauvegarde complète avant de modifier la mémoire Flash. Une écriture ou un effacement peut empêcher la carte de démarrer.',
       scopeHint: '« {used} » couvre la plage utilisée. « {full} » inclut l’espace inutilisé et compare deux lectures avant l’enregistrement.',
       startOffset: 'Adresse de départ',
       lengthBytes: 'Longueur (octets)',
@@ -426,7 +426,7 @@ const fr = {
     },
     registerAccess: {
       title: 'Accès aux registres',
-      hint: 'Chaque opération réinitialise la carte et lit les registres en mode de téléchargement ROM.',
+      hint: 'L’accès aux registres peut réinitialiser la carte. Les valeurs sont lues en mode de téléchargement ROM.',
       readOnly: 'Lecture seule',
       allowedMask: 'Masque autorisé {mask}',
       maskLabel: 'Masque de test',

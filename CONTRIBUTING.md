@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3558f10` or a compatible revision with all four chips, `includeEsp32Details`, `waitForReset`, `assistReset` and the CH340 Web Serial rate change. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `cb97f45` or a compatible revision with all four chips, `includeEsp32Details`, `waitForReset`, `assistReset`, the CH340 Web Serial rate change and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -29,7 +29,11 @@ npm run dev:espstub
 
 Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Use a CH340 (`1a86:7523`) or CH343 (`1a86:55d3`) UART bridge for classic ESP32. ESP32-S3, ESP32-H2 and ESP32-C6 also support native USB Serial/JTAG. C6 has been tested on hardware over native USB and in simulation over CH343 UART. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM response selects the inspector automatically, even when two boards use identical USB identifiers. For classic ESP32 the adapter verifies the ROM signature and eFuse security settings before upload. Unsupported chips and bridges stop before upload.
 
-If automatic UART entry fails, leave the port open. When prompted, hold **BOOT** if present, tap **RESET** (EN), release **BOOT**, then select **Continue**. On a D1 R32 with only a RESET button, tap RESET and select **Continue**. The trial retries synchronization once on the same port. Later operations that enter the bootloader prompt again until you disconnect, including the refresh after programming.
+If automatic UART entry fails, leave the port open. When prompted, hold **BOOT** if present, tap **RESET** (EN), release **BOOT**, then select **Continue**. On a D1 R32 with only a RESET button, tap RESET and select **Continue**. The trial retries synchronization once on the same port. After assisted entry on **classic ESP32**, leave the cable connected. The trial keeps the UART open and the application paused. At the same baud rate, Apps, OTA, NVS, filesystem reads, backups and checksums reuse the running inspector without another button press or upload.
+
+Register Access, a baud change and programming can switch through the ROM downloader using the classic stub’s software reset. The trial checks the ROM and device identity again before continuing. If the ROM stays silent, assisted entry may be needed again. The writer is separate and is never left running between operations. The trial never repeats a failed flash change automatically.
+
+**Disconnect** releases the port and requests an application reset. Starting **Serial Monitor** releases the inspector and lets the monitor reset the board. If the application does not start, tap RESET with BOOT released. After monitoring, a cancelled operation or a connection failure, the next inspection may require a new BOOT sequence.
 
 Use [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1) to go directly to the prompt. Cancel or a two-minute timeout releases the port. Serial Monitor and native USB connections skip this prompt.
 
@@ -41,7 +45,7 @@ To test immediate port switching on a real H2, run the following from ESPStub. S
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/dual-port.hardware.ts UART_PORT USB_PORT
 ```
 
-Inspection resets the board, uploads the matching RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders. Disconnect before swapping boards. Each later session checks the original chip and identity before using target-specific operations.
+Inspection resets the board, uploads the matching RAM inspector, collects Device Info and Partitions, and probes eligible filesystem signatures in the same session. Except for assisted classic ESP32 connections, the trial then resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders. Disconnect before swapping boards. Each later session checks the original chip and identity before using target-specific operations.
 
 CH340 flash sessions start at 115200 baud for ROM synchronization and identification. Leave **460800** selected for faster transfers. The trial asks the ROM to switch, reopens the same port without another reset and verifies the chip, security and MAC before uploading the assembly stub. The rate change needs no extra button press. At **115200** the original port stays open through the transfer. Register Access stays at 115200 on CH340. Disconnect restores any higher preference.
 
@@ -49,13 +53,13 @@ CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while
 
 In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. The detected format comes from the volume itself. The trial displays the LittleFS disk version or FAT width when known. **Unknown** means the probe found no reliable match, including erased data. A dash marks a skipped row, such as an application or encrypted partition. The directory tree is validated when the filesystem tab loads the selected partition.
 
-Open **Apps** to inspect application headers and the recorded OTA selection. This reopens the same port, checks the MAC, flash ID and partition table, and reads all eligible headers and OTA records in one additional reset cycle. Returning to **Apps** uses the cached result. Disconnect and reconnect to refresh. The selected slot comes from the OTA records and may differ from the running image.
+Open **Apps** to inspect application headers and the recorded OTA selection. The trial verifies the device and partition table, then reads all eligible headers and OTA records together. Returning to **Apps** uses the cached result. Disconnect and reconnect to refresh. The selected slot comes from the OTA records and may differ from the running image.
 
-Opening **NVS Inspector** automatically loads the first eligible partition. Choosing a different partition loads it immediately. The trial checks the device and layout, reads only that partition, resets to the installed application and releases the port. Browsing Keys, Pages or other tabs uses the current result. Choose **Read NVS** to refresh or retry. Changing the partition or disconnecting clears the result.
+Opening **NVS Inspector** automatically loads the first eligible partition. Choosing a different partition loads it immediately. The trial checks the device and layout, then reads only that partition. Browsing Keys, Pages or other tabs uses the current result. Choose **Read NVS** to refresh or retry. Changing the partition or disconnecting clears the result.
 
 NVS contents may be sensitive. The host decodes them locally. The trial excludes encrypted partitions and key storage and withholds entries if validation fails. Use synthetic data in screenshots, traces and test fixtures.
 
-Opening **LittleFS Tools**, **FATFS Tools** or **SPIFFS Tools** automatically loads the first matching partition. Choosing another partition starts a new read. ESPStub verifies the device, partition table and format, then finishes reading the entire selected partition in the same session. The TypeScript decoders validate the directory tree and extract all live files into browser memory. The progress dialog shows `LittleFS` or the selected FATFS or SPIFFS partition label, the baud rate and the bytes read out of the full physical partition size. The board restarts and the port is released after the read.
+Opening **LittleFS Tools**, **FATFS Tools** or **SPIFFS Tools** automatically loads the first matching partition. Choosing another partition starts a new read. ESPStub verifies the device, partition table and format, then finishes reading the entire selected partition in the same session. The TypeScript decoders validate the directory tree and extract all live files into browser memory. The progress dialog shows `LittleFS` or the selected FATFS or SPIFFS partition label, the baud rate and the bytes read out of the full physical partition size.
 
 **LittleFS Tools** can open a LittleFS volume even if the label says `spiffs`. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. The Files card shows the partition label separately from the detected disk format, along with block size, block count, the filename limit in bytes, capacity, and allocated and free space. A formatted empty volume still uses two blocks for its root directory. LittleFS includes metadata and file pointers in its allocation, so the free space is an upper bound for a new file.
 
@@ -77,7 +81,7 @@ Download a backup once per filesystem partition to enable **Format** and **Save 
 
 FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bundled WebAssembly engine on demand for file operations. Its formatter and the shared validation of staged images use TypeScript.
 
-In **Flash Tools**, each download or checksum uses a single read-only session and resets the board. The progress dialog and result show the UART rate in use or **USB Serial/JTAG**. Changing the rate later leaves earlier results intact. Keep downloaded binaries private. They may contain credentials.
+In **Flash Tools**, downloads and checksums use the read-only inspector. The progress dialog and result show the UART rate in use or **USB Serial/JTAG**. Changing the rate later leaves earlier results intact. Keep downloaded binaries private. They may contain credentials.
 
 - **Download Selected Partition** reads one entry. **Download All Partitions** requests a separate file for each listed entry, including the bootloader and partition table, after all reads succeed. Allow multiple downloads in the browser if prompted.
 - **Download Flash Backup** covers the span from the first reserved or partition byte through the end of the last partition, including gaps.
@@ -96,13 +100,13 @@ Without a valid partition table, the trial still supports raw regions, full back
 
 For a full restore, a write at offset zero or a write at the start of an application partition, the trial checks the chip ID in a recognizable ESP firmware header. It rejects a conflicting ID before loading the writer. Raw data and files without a recognizable header carry no such check. Always verify the file and destination.
 
-The trial opens the separate writer for the detected chip only after confirmation. It rechecks security, the chip MAC, flash ID, bounds and any previously read table before erasing. Progress counts whole sectors verified by readback. A successful operation starts one new inspection on the same port to rediscover partitions and filesystems. Apps, OTA, NVS, filesystem and checksum results are cleared. The board resets after each session.
+The trial opens the separate writer for the detected chip only after confirmation. It rechecks security, the chip MAC, flash ID, bounds and any previously read table before erasing. Progress counts whole sectors verified by readback. A successful operation starts one new inspection on the same port to rediscover partitions and filesystems. Apps, OTA, NVS, filesystem and checksum results are cleared.
 
 **Stop** lets the active sector finish. Earlier changes remain. On cancellation or failure, reconnect and inspect the device. Use the trusted full backup for recovery if needed. The trial never repeats a failed write or erase automatically.
 
 #### Register diagnostics
 
-Under **Flash Tools → Register Access**, select a register by name or enter its address in decimal or hexadecimal. **Read Register** opens the ROM directly without uploading an inspector. Each operation resets the board. Values reflect download mode after reset. The client checks the connected chip, security settings and MAC before accessing the selected register.
+Under **Flash Tools → Register Access**, select a register by name or enter its address in decimal or hexadecimal. **Read Register** opens the ROM directly without uploading an inspector. Values reflect ROM download mode. The client checks the connected chip, security settings and MAC before accessing the selected register.
 
 **Test Write** requires a value, a nonzero mask within the displayed allowed mask, and confirmation. For a reversible test, read `GPIO_DATE_REG` and enter a mask of `0x1`. Choose value `1` if the low bit was clear or `0` if it was set. Keep the board connected until the original value has been restored and verified. The result shows all three values. If restoration cannot be verified, reset the board before reconnecting.
 
