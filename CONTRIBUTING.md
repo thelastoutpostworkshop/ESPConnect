@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `9c74f59` or a compatible revision with all four chips, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3e4cfe3` or a compatible revision with all four chips, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -81,12 +81,16 @@ Download a backup once per filesystem partition to enable **Format** and **Save 
 
 FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bundled WebAssembly engine on demand for file operations. Its formatter and the shared validation of staged images use TypeScript.
 
+On ESP32-S3 with Macronix flash ID `0x3980C2` (wire order `C2 80 39`), the assembly inspector can read all 32 MiB. The trial uses the detected chip and flash ID to select the address limit. Other combinations retain the first 16 MiB limit. Programming, erasing, restoring and filesystem edits stay disabled on devices larger than 16 MiB.
+
+Native USB tests on the 32 MiB S3 verified all six partition entries, Apps and OTA, NVS, reads across 16 MiB and checksums through the last byte. The physical filesystem partition at `0x1910000` matched erased flash. Browser tests use a populated LittleFS image at that offset to check preview and download.
+
 In **Flash Tools**, downloads and checksums use the read-only inspector. The progress dialog and result show the UART rate in use or **USB Serial/JTAG**. Changing the rate later leaves earlier results intact. Keep downloaded binaries private. They may contain credentials.
 
 - **Download Selected Partition** reads one entry. **Download All Partitions** requests a separate file for each listed entry, including the bootloader and partition table, after all reads succeed. Allow multiple downloads in the browser if prompted.
 - **Download Flash Backup** covers the span from the first reserved or partition byte through the end of the last partition, including gaps.
-- **Download Flash Region** and **Compute MD5** accept decimal or hexadecimal offsets and positive lengths. The inspector computes MD5 on the board. The range must fit in the detected flash and the first 16 MiB.
-- **Download Entire Flash** includes unused space. It compares two full reads in one session before offering a single binary. Progress counts bytes across both passes. Full backups support chips up to 16 MiB.
+- **Download Flash Region** and **Compute MD5** accept decimal or hexadecimal offsets and positive lengths. The inspector computes MD5 on the board. The range must fit within both the detected flash capacity and the inspector's read limit.
+- **Download Entire Flash** includes unused space. It compares two full reads in one session before offering a single binary. Progress counts bytes across both passes. Full backups require the entire flash to fit within the inspector's read limit.
 
 Without a valid partition table, the trial still supports raw regions, full backups and MD5 by offset. **Stop** cancels a pending read or checksum. No partial files are offered. A change in device identity, a changed table for a partition-based request or a failed transfer discards the session.
 

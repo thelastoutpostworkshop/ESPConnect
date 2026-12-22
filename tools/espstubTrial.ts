@@ -11,7 +11,7 @@ import * as h2Diagnostics from '../../ESPStub/client/src/h2-diagnostics';
 import * as c6Diagnostics from '../../ESPStub/client/src/c6-diagnostics';
 import { RegisterTestRefusedError, RegisterRestoreError } from '../../ESPStub/client/src/diagnostics';
 import {
-  isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
+  flashReadLimit, isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
   type Log, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
 import { Timeout } from '../../ESPStub/client/src/serial';
@@ -126,6 +126,7 @@ function createReader(
 ): InspectionReader {
   const portState = () => connection?.active ? 'Session retained.' : 'Port released.';
   const { table, mac, jedec } = device;
+  const readLimit = flashReadLimit(device.metadata.chipId, jedec);
   const { inspector, diagnostics, registers, loadWriter } = targets[device.metadata.chipId];
   const layout = table.status === 'ok'
     ? { tableOffset: table.tableOffset, expectedTable: table.bytes.slice() }
@@ -137,13 +138,13 @@ function createReader(
   const { signal } = controller;
   const identity = { expectedMac: mac, expectedJedec: jedec };
   const nvsOffsets = new Set(entries
-    .filter(entry => layout && isReadableNvsPartition(entry, layout.tableOffset))
+    .filter(entry => layout && isReadableNvsPartition(entry, layout.tableOffset, readLimit))
     .map(entry => entry.offset));
   // Use the same Connect snapshot for the menus and the read guard. A label or
   // subtype alone cannot establish the format, and FAT32 is not readable here.
   const formats = new Map<number, FilesystemRequest['expectedFormat']>();
   for (const entry of entries) {
-    if (!layout || !isReadableFilesystemPartition(entry, layout.tableOffset)) continue;
+    if (!layout || !isReadableFilesystemPartition(entry, layout.tableOffset, readLimit)) continue;
     const format = entry.detectedFilesystem;
     if (format === 'spiffs' || format === 'littlefs' ||
         (format === 'fatfs' && (entry.fatBits === 12 || entry.fatBits === 16))) {
@@ -253,6 +254,7 @@ function createReader(
         return exit;
       });
     },
+    flashReadLimit: readLimit,
     programmer,
     // These sessions use the ROM directly. No flash layout or RAM upload is needed.
     diagnostics: {
@@ -340,7 +342,7 @@ function createReader(
       const view = filesystemView(volumes[0], size);
       const partition = entries.find(p => p.offset === offset);
       if (!image || !programmer || !layout || !partition || size !== partition.size || image.length !== size ||
-          offset + size > programmer.capacity || !isReadableFilesystemPartition(partition, layout.tableOffset)) {
+          offset + size > programmer.capacity || !isReadableFilesystemPartition(partition, layout.tableOffset, readLimit)) {
         return { status: 'ok', ...view };
       }
       const editor = filesystemEditor(format, offset, image, view, (original, writes, progress) =>

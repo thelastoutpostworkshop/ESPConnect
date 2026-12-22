@@ -15,7 +15,7 @@ interface FlashFile extends FlashRange {
   label: string;
 }
 
-const addressSpace = 0x1000000; // ESPStub's 24-bit flash addressing.
+const defaultReadLimit = 0x1000000; // 24-bit flash addressing.
 const hex = (value: number) => '0x' + value.toString(16).toUpperCase();
 
 function parseBytes(input: string) {
@@ -87,8 +87,9 @@ export function useFlashInspection(
     statusType.value = 'warning';
 
     const size = capacity.value ?? 0;
+    const readLimit = device.flashReadLimit ?? defaultReadLimit;
     const files = flashTargets(request, size);
-    if (!size || (size > addressSpace && files.some(({ offset, length }) => offset + length > addressSpace))) {
+    if (!size || (size > readLimit && files.some(({ offset, length }) => offset + length > readLimit))) {
       status.value = t('flashFirmware.inspection.unsupported');
       return;
     }

@@ -6874,7 +6874,7 @@ async function connect() {
         .toUpperCase()}`;
       const manufacturerName = JEDEC_MANUFACTURERS[manufacturerCode];
       const deviceName = JEDEC_FLASH_PARTS[manufacturerCode]?.[deviceCode];
-      const capacityBytes = JEDEC_CAPACITY_CODES[capacityCode] ?? null;
+      const capacityBytes = (client ? JEDEC_CAPACITY_CODES[capacityCode] : device.flashBytes) ?? null;
 
       const formattedCapacity = capacityBytes !== null ? formatBytes(capacityBytes) : null;
 

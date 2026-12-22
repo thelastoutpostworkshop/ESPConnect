@@ -52,6 +52,7 @@ type Scenario =
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
+  | 'lfs-mxic-usb' | 'lfs-24bit-usb'
   | 'lfs-usb' | 'lfs-uart' | 'lfs-baud-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
   | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-refresh'
   | 'fat-usb' | 'fat-uart' | 'fat-format' | 'fat-pause' | 'fat-missing' | 'fat-changed' | 'fat-unplug';
@@ -123,6 +124,9 @@ function installSerial({ scenario, target, volumes, flash }: {
   const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
   // Exercise the fixed GET_PARTITIONS command and the alternate-table READ_FLASH guard.
   const tableAddress = scenario === 'nvs-assisted-uart' ? 0x8000 : 0xc000;
+  // The same upper partitions on two 32 MiB parts. Only this MXIC supports a four-byte read.
+  const largeFlashId = scenario === 'lfs-mxic-usb' ? 0x3980c2 : scenario === 'lfs-24bit-usb' ? 0x194068 : undefined;
+  const littlefsBase = largeFlashId ? 0x1910000 : 0x320000;
   let passes = 0;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
   localStorage.setItem('espconnect-language', 'en');
@@ -275,8 +279,8 @@ function installSerial({ scenario, target, volumes, flash }: {
       if (scenario !== 'lfs-protected') {
         const changed = scenario === 'lfs-changed' && window.trial.opens > 2;
         // A LittleFS image in an ESP32 partition marked as SPIFFS.
-        entry(192, 1, 0x82, 0x320000, demo.length, changed ? 'replaced' : 'spiffs');
-        entry(224, 1, 0x83, 0x320000 + demo.length, empty.length, 'scratch');
+        entry(192, 1, 0x82, littlefsBase, demo.length, changed ? 'replaced' : 'spiffs');
+        entry(224, 1, 0x83, littlefsBase + demo.length, empty.length, 'scratch');
       }
     }
     if (volumesByOffset.length) {
@@ -404,10 +408,10 @@ function installSerial({ scenario, target, volumes, flash }: {
       const value = base === 0x313000 ? 'Factory fixture' : window.trial.opens === 2 ? 'North fixture' : 'South fixture';
       return nvsPage(value).slice(offset - base, offset - base + length);
     }
-    if (scenario.startsWith('lfs-') && offset >= 0x320000) {
+    if (scenario.startsWith('lfs-') && offset >= littlefsBase) {
       const opens = window.trial.opens;
-      const scratch = offset >= 0x320000 + demo.length;
-      const start = offset - (scratch ? 0x320000 + demo.length : 0x320000);
+      const scratch = offset >= littlefsBase + demo.length;
+      const start = offset - littlefsBase - (scratch ? demo.length : 0);
       const image = scratch ? empty : demo;
       if (start + length > image.length) throw Error('Out of bounds filesystem read');
       if (scenario === 'lfs-unplug' && opens === 3) window.trial.unplug();
@@ -590,7 +594,7 @@ function installSerial({ scenario, target, volumes, flash }: {
       case 0xe2: {
         const changed = (scenario === 'changed-flash' && window.trial.opens > 1) ||
           (scenario === 'classic-stale-assisted-uart' && window.trial.commands.includes(0xe9));
-        const flashId = chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068;
+        const flashId = largeFlashId ?? (chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068);
         if (chipId === 0) return reply(words(changed ? 0x164069 : flashId, 0, 1, 0x8000,
           0xa000, 0x01100000, 0x80000000, 0)); // Dual-core ESP32 rev 3.1
         // H2 uses BLK1 W3 for flash capacity. On C6 bits 24..26 select the package instead.
@@ -2198,7 +2202,11 @@ async function openFlashTools(page: Page, scenario: Scenario, target: TrialChip 
 
 async function selectFlashPartition(page: Page, card: Locator, name = 'settings') {
   await card.locator('.v-select').click();
-  await page.getByRole('option', { name }).click();
+  const menu = page.getByRole('listbox', { name: 'Partition', exact: true });
+  await expect(menu).toBeVisible();
+  // The large-flash fixture's last partition starts beyond the virtualized list.
+  if (name === 'spiffs') await page.keyboard.press('End');
+  await menu.getByRole('option', { name }).click();
 }
 
 async function checkBinary(file: Download, name: string, bytes: Buffer) {
@@ -3055,6 +3063,58 @@ test('uses the selected UART rate per session and keeps cached files across idle
   expect([requests, opens, closes]).toEqual([1, 3, 3]);
   expect(baudRates).toEqual([460800, 1500000, 115200]);
   expect(commands).not.toContain(0x0f); // Web Serial opens directly at the chosen rate.
+  expect(forbidden).toEqual([]);
+});
+
+test('reads a 32 MiB MXIC LittleFS partition at 0x1910000 on ESP32-S3 native USB without a writer', async ({ page }) => {
+  const forbidden = await connect(page, 'lfs-mxic-usb');
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toContainText('ESP32-S3');
+  await expect(summary).toContainText('USB Serial/JTAG');
+  await expect(summary).toContainText('0x3980C2');
+  await expect(summary.locator('.summary-value').first()).toHaveText('32MB');
+  await expect(summary.locator('.detail-card__item').filter({ hasText: 'Flash Device' })).toContainText('32 MB');
+  await checkDetectedFilesystems(page, { spiffs: 'LittleFS v2.0' });
+  await expect(page.getByRole('row', { name: /spiffs/i })).toContainText('0x1910000');
+  await checkDiscovery(page, [0x1910000, 0x1920000]);
+
+  const { panel, table } = await openFilesystem(page, 'LittleFS');
+  await expect(table).toContainText('hello.txt');
+  await expect(panel).toContainText('LittleFS is in read-only mode.');
+  for (const name of ['Restore Image', 'Format', 'Save to Flash']) await expect(fsButton(panel, name)).toBeDisabled();
+  await previewHello(page, table);
+  await checkFilesystemReads(page, 16, 0x1910000);
+
+  await page.getByText('Flash Tools', { exact: true }).click();
+  const backup = page.getByTestId('tool-backup-card');
+  await selectFlashPartition(page, backup, 'spiffs');
+  await expect(backup.getByPlaceholder('0x0', { exact: true })).toHaveValue('0x1910000');
+  for (const name of ['Erase Selected Partition', 'Erase Flash Region', 'Erase Entire Flash']) {
+    await expect(backup.getByRole('button', { name, exact: true })).toBeDisabled();
+  }
+  await expect(page.getByTestId('firmware-input').locator('input[type=file]')).toBeDisabled();
+  const original = await volumeBytes(page);
+  const file = page.waitForEvent('download');
+  await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+  await checkBinary(await file, 'spiffs_0x1910000.bin', original);
+  await checkFilesystemReads(page, 16, 0x1910000);
+  const { requests, opens, closes, mutations } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 3, 3]);
+  expect(mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
+test('keeps 24-bit read bounds for a different 32 MiB ESP32-S3 flash on native USB', async ({ page }) => {
+  const forbidden = await connect(page, 'lfs-24bit-usb');
+  await expect(page.getByTestId('device-summary')).toContainText('32MB');
+  await checkDiscovery(page, []); // No signature reads outside the 24-bit window.
+  await expect(filesystemMenu(page, 'LittleFS')).toHaveClass(/v-list-item--disabled/);
+  await page.getByText('Flash Tools', { exact: true }).click();
+  const backup = page.getByTestId('tool-backup-card');
+  await selectFlashPartition(page, backup, 'spiffs');
+  await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+  await expect(backup).toContainText('within the first 16 MiB');
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
   expect(forbidden).toEqual([]);
 });
 

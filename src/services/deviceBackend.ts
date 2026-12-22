@@ -87,6 +87,8 @@ export interface RegisterDiagnostics {
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
   monitor(request: MonitorRequest): Promise<MonitorExit>;
+  /** Exclusive read address limit in bytes. Readers without an override use 24-bit addresses. */
+  readonly flashReadLimit?: number;
   readonly programmer: FlashProgrammer | null;
   readonly diagnostics: RegisterDiagnostics;
   readFlash(request: FlashDownloadRequest): Promise<Uint8Array[]>;
