@@ -115,6 +115,14 @@ export function useFilesystemInspection(
   }
 
   const edits = {
+    created(offset: number, size: number) {
+      // Creation required a backup of this exact partition in this session.
+      backedUpPartitions.set(offset, size);
+      if (!state.dirty && state.selectedId !== offset) {
+        clear();
+        state.selectedId = offset;
+      }
+    },
     backup() {
       const offset = state.selectedId;
       if (!editor || offset === null || blocked.value || state.busy) return;

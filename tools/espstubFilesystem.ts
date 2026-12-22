@@ -4,7 +4,7 @@ import { sectorSize } from '../src/utils/flashProgram';
 
 type Format = FilesystemRequest['expectedFormat'];
 type Write = { type: 'write'; offset: number; bytes: Uint8Array };
-type Commit = (original: Uint8Array, writes: Write[], progress: Parameters<FilesystemEditor['save']>[0]) =>
+export type FilesystemCommit = (original: Uint8Array, writes: Write[], progress: Parameters<FilesystemEditor['save']>[0]) =>
   ReturnType<FilesystemEditor['save']>;
 
 const editors = {
@@ -79,7 +79,7 @@ function verifyEdit(format: Format, before: FilesystemView, after: FilesystemVie
 
 // Keep the physical partition separate from the UI. A failed batch never replaces the last good image.
 export function filesystemEditor(format: Format, offset: number, image: Uint8Array, initial: FilesystemView,
-  commit: Commit): FilesystemEditor {
+  commit: FilesystemCommit): FilesystemEditor {
   const size = image.length;
   if (!size || offset % sectorSize || size % sectorSize) throw new Error('Unaligned filesystem');
   let original = image;

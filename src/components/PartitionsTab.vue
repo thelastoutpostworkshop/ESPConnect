@@ -130,7 +130,30 @@
               </td>
               <td>{{ entry.typeLabel }}</td>
               <td>{{ entry.subtypeLabel }}</td>
-              <td v-if="showDetectedFilesystem">{{ filesystemLabel(entry) }}</td>
+              <td v-if="showDetectedFilesystem">
+                <template v-if="entry.detectedFilesystem === 'unverified'">
+                  <v-btn v-if="checkingOffset !== entry.offset" size="small" variant="text" color="primary"
+                    :disabled="checkDisabled" @click="emit('check-erased', entry.offset)">
+                    {{ t('partitions.table.checkErased') }}
+                  </v-btn>
+                  <div v-else class="d-flex align-center ga-1" aria-live="polite">
+                    <v-btn size="small" variant="text" disabled>
+                      <v-progress-circular indeterminate :size="14" :width="2" class="mr-2" />
+                      {{ t('partitions.table.checkingErased') }}
+                    </v-btn>
+                    <v-btn icon="mdi-close" size="x-small" variant="text" :aria-label="t('dialogs.cancel')"
+                      :title="t('dialogs.cancel')" @click="emit('cancel-check')" />
+                  </div>
+                </template>
+                <div v-else-if="entry.detectedFilesystem === 'erased'" class="d-flex flex-wrap align-center ga-1">
+                  {{ filesystemLabel(entry) }}
+                  <v-btn variant="text" size="small" color="primary" :disabled="checkDisabled"
+                    @click="emit('create-filesystem', entry.offset)">
+                    {{ t('partitions.create.title') }}
+                  </v-btn>
+                </div>
+                <template v-else>{{ filesystemLabel(entry) }}</template>
+              </td>
               <td>{{ entry.offsetHex }}</td>
               <td>{{ entry.sizeText }}</td>
           </tr>
@@ -154,11 +177,19 @@ import {
   isReservedPartition,
 } from '../utils/partitionCsv';
 
+const emit = defineEmits<{
+  'check-erased': [offset: number];
+  'cancel-check': [];
+  'create-filesystem': [offset: number];
+}>();
+
 const props = withDefaults(
   defineProps<{
     partitionSegments?: PartitionSegment[];
     formattedPartitions?: FormattedPartitionRow[];
     showDetectedFilesystem?: boolean;
+    checkDisabled?: boolean;
+    checkingOffset?: number;
     unusedSummary?: UnusedFlashSummary | null;
     flashSizeLabel?: string | null;
     connected?: boolean;

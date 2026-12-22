@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { inspectFilesystem } from '../../ESPStub/client/src/filesystem';
 import { createSpiffsFromImage } from '../src/wasm/spiffs/index.js';
-import { editSpiffs } from './espstubSpiffs';
+import { canCreateSpiffs, createSpiffs, editSpiffs } from './espstubSpiffs';
 
 const fixture = readFileSync('src/tests/fixtures/fs-images/spiffs/spiffs.bin');
 const content = new TextEncoder().encode('ESPConnect_SPIFFS_test\n');
@@ -19,6 +19,44 @@ function volume(pageSize = 256, blocks = 24) {
   }
   return image;
 }
+
+describe('SPIFFS creation', () => {
+  it.each([3, 32])('creates a writable ESP-IDF image with %i blocks', async blocks => {
+    const size = blocks * 4096;
+    expect(canCreateSpiffs(size)).toBe(true);
+    const image = createSpiffs(size);
+    const blank = await inspectFilesystem(image);
+    expect(blank.status).toBe('empty');
+    expect(blank.spiffs).toMatchObject({ blockCount: blocks, blockSize: 4096, pageSize: 256, usedPages: 0 });
+    const expected = new Uint8Array(size).fill(0xff);
+    const view = new DataView(expected.buffer);
+    for (let block = 0; block < blocks; block++) {
+      view.setUint16(block * 4096 + 252, 0x429 ^ (blocks - block), true);
+    }
+    expect(Buffer.from(image).equals(expected)).toBe(true);
+
+    const wasmURL = pathToFileURL(resolve('src/wasm/spiffs/spiffs.wasm'));
+    vi.stubGlobal('fetch', async () => new Response(readFileSync(wasmURL), {
+      headers: { 'Content-Type': 'application/wasm' },
+    }));
+    try {
+      const mounted = await createSpiffsFromImage(image, { wasmURL });
+      await mounted.write('/native.txt', content);
+      const check = await inspectFilesystem(await mounted.toImage(), ['/native.txt']);
+      expect(check.files[0].bytes).toEqual(content);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('requires whole sectors, two spare blocks and a 16-bit page count', () => {
+    expect(canCreateSpiffs(0xfff000)).toBe(true);
+    for (const size of [-4096, 0, 8192, 12289, 0x1000000, 0x1001000, NaN, Infinity]) {
+      expect(canCreateSpiffs(size)).toBe(false);
+      expect(() => createSpiffs(size)).toThrow(RangeError);
+    }
+  });
+});
 
 describe('ESPStub SPIFFS editor', () => {
   it('edits a real image, including continuation indexes, then mounts it using the independent SPIFFS library', async () => {

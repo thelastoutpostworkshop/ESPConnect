@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFilesystem } from '../../ESPStub/client/src/filesystem';
 import { blockSize } from '../../ESPStub/client/src/fs-types';
 import type { FilesystemEdit } from '../src/services/deviceBackend';
-import { editLittlefs } from './espstubLittlefs';
+import { canCreateLittlefs, createLittlefs, editLittlefs } from './espstubLittlefs';
 
 const fixture = (path: string) => new Uint8Array(readFileSync(path));
 const demo = '../ESPStub/client/tests/fixtures/littlefs/demo.bin';
@@ -24,6 +24,37 @@ async function snapshot(image: Uint8Array) {
   expect(result.status).toMatch(/^(ok|empty)$/);
   return { ...result, files: new Map(result.files.map(file => [file.path, file.bytes])) };
 }
+
+describe('LittleFS creation', () => {
+  it.each(['2.0', '2.1'] as const)('creates a writable %s image with 64-byte names', async version => {
+    for (const blocks of [2, 32]) {
+      const size = blocks * blockSize;
+      expect(canCreateLittlefs(size)).toBe(true);
+      const image = createLittlefs(size, version);
+      const blank = await snapshot(image);
+      expect(blank.status).toBe('empty');
+      expect(blank.version).toBe(version);
+      expect(blank.littlefs).toEqual({ blockSize, blockCount: blocks, nameMax: 64, usedBlocks: 2 });
+      const path = '/' + 'é'.repeat(32);
+      const bytes = Uint8Array.of(1, 2, 3);
+      // editLittlefs mounts the fresh image with the independent LittleFS WASM implementation.
+      const written = await editLittlefs(image, { kind: 'write', path, bytes });
+      const check = await snapshot(written);
+      expect(check.files.get(path)).toEqual(bytes);
+      expect(check.version).toBe(version);
+      await expect(editLittlefs(image, { kind: 'write', path: path + 'x', bytes })).rejects.toThrow('filename');
+    }
+  });
+
+  it('checks geometry and disk version before allocating an image', () => {
+    expect(canCreateLittlefs(0x1000000)).toBe(true);
+    for (const size of [-blockSize, 0, blockSize, blockSize * 2 + 1, 0x1001000, NaN, Infinity]) {
+      expect(canCreateLittlefs(size)).toBe(false);
+      expect(() => createLittlefs(size, '2.0')).toThrow(RangeError);
+    }
+    expect(() => createLittlefs(blockSize * 16, '2.2' as '2.1')).toThrow(RangeError);
+  });
+});
 
 describe.each([
   { version: '2.0', path: demo, nameMax: 64 },

@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { espCrc32 } from '../../ESPStub/client/src/crc32';
 import { inspectFilesystem } from '../../ESPStub/client/src/filesystem';
-import { editFatfs } from './espstubFatfs';
+import { readFilesystemSignature } from '../../ESPStub/client/src/fs-detect';
+import { canCreateFatfs, createFatfs, editFatfs } from './espstubFatfs';
 
 const block = 4096;
 const fixture = (name: string) =>
@@ -14,6 +15,76 @@ async function file(image: Uint8Array, path: string) {
   expect(result.status).toBe('ok');
   return result.files[0].bytes;
 }
+
+describe('raw FAT creation', () => {
+  it.each([
+    [12, block],
+    [12, 0x10000],
+    [12, 0x200000],
+    [12, 0x1000000],
+    [16, 0x204000],
+    [16, 0x6c0000],
+    [16, 0x1000000],
+  ] as const)('detects an empty FAT%i image of %i bytes and leaves free data erased', async (bits, size) => {
+    expect(canCreateFatfs(size, bits)).toBe(true);
+    const image = createFatfs(size, bits);
+    expect(image.length).toBe(size);
+    const signature = await readFilesystemSignature(size, async (index, length, within = 0) => {
+      const start = index * block + within;
+      return image.subarray(start, start + length);
+    });
+    expect(signature).toEqual({ detectedFilesystem: 'fatfs', fatBits: bits });
+    const result = await inspectFilesystem(image);
+    expect(result).toMatchObject({
+      status: 'empty', format: 'fatfs', fatBits: bits, wearLevelled: false,
+      entries: [], fatfs: { sectorSize: 512, usedClusters: 0 },
+    });
+    const boot = new DataView(image.buffer);
+    const fatBytes = 512 * boot.getUint16(22, true);
+    const root = 512 + 2 * fatBytes;
+    const data = root + 32 * boot.getUint16(17, true);
+    expect(boot.getUint16(19, true) * 512).toBe(size);
+    expect(image[16]).toBe(2);
+    expect(image.subarray(512, 512 + fatBytes)).toEqual(image.subarray(512 + fatBytes, root));
+    expect(image.subarray(root, data).every(byte => byte === 0)).toBe(true);
+    expect(image.subarray(data).every(byte => byte === 0xff)).toBe(true);
+    const clusters = Math.floor((size - data) / (512 * image[13]));
+    expect(result.fatfs?.clusterCount).toBe(clusters);
+    expect(clusters < 4085 ? 12 : 16).toBe(bits);
+    expect(clusters).not.toBe(4085);
+    // ESP-IDF 5.5.1's host parser estimates FAT16 sectors from the total
+    // sector count instead of using BPB_FATSz16 when checking the FAT type.
+    if (bits === 16) {
+      const estimatedFat = Math.ceil((size / 512 + 2) / 256);
+      const available = size / 512 - 1 - 2 * estimatedFat - boot.getUint16(17, true) / 16;
+      expect(Math.floor(available / image[13]) + 2).toBeGreaterThanOrEqual(4085);
+    }
+  });
+
+  it.each([12, 16] as const)('edits and reformats a newly created FAT%i image', async bits => {
+    const original = createFatfs(0x400000, bits);
+    const folder = await editFatfs(original, { kind: 'mkdir', path: '/Test data' });
+    const path = '/Test data/sample.bin';
+    const image = await editFatfs(folder, { kind: 'write', path, bytes: content });
+    expect(await file(image, path)).toEqual(content);
+    const empty = await editFatfs(image, { kind: 'format' });
+    expect(await inspectFilesystem(empty)).toMatchObject({ status: 'empty', fatBits: bits });
+    expect(await inspectFilesystem(original)).toMatchObject({ status: 'empty', fatBits: bits });
+  });
+
+  it('rejects invalid sizes and undersized FAT16 partitions before allocating', () => {
+    for (const bits of [12, 16] as const) {
+      for (const size of [0, -block, block - 1, 1.5, NaN, Infinity, 0x1000000 + block]) {
+        expect(canCreateFatfs(size, bits)).toBe(false);
+        expect(() => createFatfs(size, bits)).toThrow(/size/);
+      }
+    }
+    for (const size of [block, 0x200000, 0x203000]) {
+      expect(canCreateFatfs(size, 16)).toBe(false);
+      expect(() => createFatfs(size, 16)).toThrow(/size/);
+    }
+  });
+});
 
 // A fixed 16-entry root with a volume label, one unusable cluster and
 // 512-byte sectors. This geometry exercises the FAT16 codec independently.

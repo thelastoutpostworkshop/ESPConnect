@@ -51,8 +51,9 @@ type Scenario =
   | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
-  | 'spi-usb' | 'spi-uart' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
+  | 'spi-usb' | 'spi-uart' | 'spi-table-changed' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
   | 'lfs-mxic-usb' | 'lfs-24bit-usb' | 'erased-mxic-usb'
+  | 'create-usb' | 'create-uart' | 'spi-readonly'
   | 'lfs-usb' | 'lfs-uart' | 'lfs-baud-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
   | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-refresh'
   | 'fat-usb' | 'fat-uart' | 'fat-format' | 'fat-pause' | 'fat-missing' | 'fat-changed' | 'fat-unplug';
@@ -235,6 +236,8 @@ function installSerial({ scenario, target, volumes, flash }: {
     // The upper S3 partition and a second volume with an identical erased prefix but one programmed byte.
     { offset: 0x1910000, subtype: 0x82, label: 'spiffs', image: new Uint8Array(0x6c0000).fill(0xff) },
     { offset: 0x1fd0000, subtype: 0x83, label: 'littlefs', image: new Uint8Array(0x10000).fill(0xff, 0, -1) },
+  ] : scenario.startsWith('create-') ? [
+    { offset: 0x320000, subtype: 0x82, label: 'blank', image: new Uint8Array(0x10000).fill(0xff) },
   ] : scenario.startsWith('spi-') ? [
     { offset: 0x320000, subtype: 0x83, label: 'littlefs', image: spiffsImage('First snapshot\n') },
     { offset: 0x330000, subtype: 0x81, label: 'fat', image: new Uint8Array(0x10000).fill(0xff) },
@@ -261,7 +264,7 @@ function installSerial({ scenario, target, volumes, flash }: {
       table.set(words(0x50aa | (type << 16) | (subtype << 24), offset, size), at);
       table.set(encoder.encode(label), at + 12);
     }
-    const changed = scenario === 'changed-table' && window.trial.opens > 1;
+    const changed = (scenario === 'changed-table' || scenario === 'spi-table-changed') && window.trial.opens > 1;
     entry(0, 1, 0, 0xd000, 0x2000, 'otadata');
     entry(32, 0, 0, 0x10000, 0x100000, 'trial_factory');
     entry(64, 0, 0x10, 0x110000, 0x100000, 'trial_a');
@@ -295,6 +298,10 @@ function installSerial({ scenario, target, volumes, flash }: {
       const replaced = (scenario === 'fat-changed' || scenario === 'spi-changed') && window.trial.opens > 2;
       volumesByOffset.forEach(({ offset, subtype, label, image }, i) =>
         entry(192 + i * 32, 1, subtype, offset, image.length, replaced && !i ? 'replaced' : label));
+      if (scenario === 'spi-readonly') {
+        table[192 + 28] = 2;
+        table[224 + 28] = 2;
+      }
     }
     if (scenario === 'invalid') table[32] = 0;
     if (scenario === 'skipped-prefix') table[32 + 28] = 1; // Encrypted factory partition.
@@ -2179,11 +2186,11 @@ function filesystemMenu(page: Page, fs: BrowserFs) {
   return page.locator('.app-drawer__list-item').filter({ hasText: fs + ' Tools' });
 }
 
-async function openFilesystem(page: Page, fs: BrowserFs, target: TrialChip = 'ESP32-S3') {
+async function openFilesystem(page: Page, fs: BrowserFs, target: TrialChip = 'ESP32-S3', opensBeforeRead = 1) {
   await expect(page.getByTestId('device-summary')).toContainText(target);
-  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(opensBeforeRead);
   await filesystemMenu(page, fs).click();
-  await expect.poll(() => page.evaluate(() => window.trial.opens)).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.trial.opens)).toBe(opensBeforeRead + 1);
   // Both panels can be visible during Vuetify's transition between filesystem tools.
   const panel = page.locator('.v-window-item--active .filesystem-manager');
   const selector = panel.locator('.v-select').first();
@@ -2793,9 +2800,16 @@ async function checkDiscovery(page: Page, offsets: number[], extra: [number, num
   const { requests, opens, closes, commands, reads } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([1, 1, 1]);
   expect(commands.filter(op => op === 6)).toHaveLength(1); // One RAM upload.
+  expect(commands).not.toContain(0xeb); // Full partition checks are always on demand.
   const expected: [number, number][] = [[0xc000, 3072], ...extra];
   for (const base of offsets) expected.push([base, 1024], [base + 4096, 1024]);
   expect(ranges(reads)).toEqual(ranges(expected));
+}
+
+function detectedFilesystemCell(page: Page, label: string) {
+  return page.locator('.partition-table-row').filter({
+    has: page.locator('.partition-table-label').getByText(label, { exact: true }),
+  }).getByRole('cell').nth(3);
 }
 
 async function checkDetectedFilesystems(page: Page, formats: Record<string, string>) {
@@ -2803,10 +2817,7 @@ async function checkDetectedFilesystems(page: Page, formats: Record<string, stri
   await page.getByText('Partitions', { exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'Detected filesystem' })).toBeVisible();
   for (const [label, format] of Object.entries(formats)) {
-    const row = page.locator('.partition-table-row').filter({
-      has: page.locator('.partition-table-label').getByText(label, { exact: true }),
-    });
-    await expect(row.getByRole('cell').nth(3)).toHaveText(format);
+    await expect(detectedFilesystemCell(page, label)).toHaveText(format);
   }
 }
 
@@ -3083,25 +3094,242 @@ test('uses the selected UART rate per session and keeps cached files across idle
   expect(forbidden).toEqual([]);
 });
 
-test('marks only a fully erased partition Unformatted on a 32 MiB MXIC ESP32-S3', async ({ page }) => {
+async function chooseCreationFormat(page: Page, cell: Locator, format: string, large = false) {
+  await fsButton(cell, 'Create filesystem').click();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Create filesystem' });
+  await expect(fsButton(dialog, 'Download image')).toBeDisabled();
+  await dialog.locator('.v-select').click();
+  const options = page.getByRole('listbox', { name: 'Filesystem format' });
+  await expect(options.getByRole('option', { name: /FAT16/ })).toHaveCount(large ? 1 : 0);
+  await options.getByRole('option', { name: format }).click();
+  await expect(fsButton(dialog, 'Download image')).toBeEnabled();
+  return dialog;
+}
+
+async function downloadCreatedImage(page: Page, dialog: Locator, name: string) {
+  const pending = page.waitForEvent('download');
+  await fsButton(dialog, 'Download image').click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe(name);
+  return readFileSync(await file.path());
+}
+
+test('checks erased partitions on demand and caches both results on a 32 MiB MXIC ESP32-S3', async ({ page }) => {
   const forbidden = await connect(page, 'erased-mxic-usb');
-  for (const size of ['6.8 MB', '64 KB']) {
-    await page.waitForFunction(() => Boolean(window.trial.resume));
-    await expect(page.getByRole('dialog')).toContainText(`Checking whether the ${size} partition is erased…`);
-    await resumeRead(page);
-  }
   await checkDetectedFilesystems(page, {
-    fatfs: '—', sealed: '—', spiffs: 'Unformatted', littlefs: 'Unknown',
+    fatfs: '—', sealed: '—', spiffs: 'Check if erased', littlefs: 'Check if erased',
   });
+  // Neither Connect nor opening the table should wait for an erased check.
+  await checkDiscovery(page, [0x1910000, 0x1fd0000], [[0x1fcf000, 36], [0x1fdf000, 36]]);
+  const before = await page.evaluate(() => window.trial.reads.length);
+  const checks = [[0x1910000, 0x6c0000], [0x1fd0000, 0x10000]];
+  for (const [index, label] of ['spiffs', 'littlefs'].entries()) {
+    const cell = detectedFilesystemCell(page, label);
+    await cell.getByRole('button', { name: 'Check if erased' }).click();
+    await page.waitForFunction(() => Boolean(window.trial.resume));
+    await expect(cell).toContainText('Checking');
+    await expect(cell.getByRole('button', { name: /Checking/ })).toBeDisabled();
+    expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual(checks.slice(0, index + 1));
+    await resumeRead(page);
+    await expect(cell).toContainText(index === 0 ? 'Unformatted' : 'Unknown');
+  }
   for (const fs of ['SPIFFS', 'FATFS', 'LittleFS'] as const) {
     await expect(filesystemMenu(page, fs)).toHaveClass(/v-list-item--disabled/);
   }
-  // Only signatures and mapping metadata cross the wire. Both full scans run on the device.
-  await checkDiscovery(page, [0x1910000, 0x1fd0000], [[0x1fcf000, 36], [0x1fdf000, 36]]);
-  const { erasedChecks, mutations } = await page.evaluate(() => window.trial);
-  expect(erasedChecks).toEqual([[0x1910000, 0x6c0000], [0x1fd0000, 0x10000]]);
+  await page.getByText('Session Log', { exact: true }).click();
+  await page.getByText('Partitions', { exact: true }).click();
+  await expect(detectedFilesystemCell(page, 'spiffs')).toContainText('Unformatted');
+  await expect(detectedFilesystemCell(page, 'littlefs')).toHaveText('Unknown');
+  const { erasedChecks, reads, mutations, requests, opens, closes } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 3, 3]);
+  expect(erasedChecks).toEqual(checks);
+  // Each action rechecks the table, while the partition bytes stay on the MCU.
+  expect(reads.slice(before)).toEqual([[0xc000, 3072], [0xc000, 3072]]);
+  expect(mutations).toEqual([]);
+
+  // The 32 MiB inspector supports image export, but cannot write this device.
+  const dialog = await chooseCreationFormat(page, detectedFilesystemCell(page, 'spiffs'), 'Raw FAT16', true);
+  await expect(dialog).toContainText('This partition is read-only.');
+  await expect(fsButton(dialog, 'Backup')).toHaveCount(0);
+  await expect(fsButton(dialog, 'Save to Flash')).toHaveCount(0);
+  const image = await downloadCreatedImage(page, dialog, 'fat16_0x1910000.bin');
+  expect(image.length).toBe(0x6c0000);
+  expect(image.toString('ascii', 54, 59)).toBe('FAT16');
+  expect(image.readUInt16LE(510)).toBe(0xaa55);
+  expect(image.readUInt16LE(11) * image.readUInt16LE(19)).toBe(image.length);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(3);
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
+async function prepareNewFilesystem(page: Page, target: TrialChip, choice: string) {
+  const forbidden = await connect(page, target === 'ESP32' ? 'create-uart' : 'create-usb', undefined, target);
+  await expect(page.getByTestId('device-summary')).toContainText(target);
+  await page.getByText('Partitions', { exact: true }).click();
+  const cell = detectedFilesystemCell(page, 'blank');
+  await fsButton(cell, 'Check if erased').click();
+  await expect(cell).toContainText('Unformatted');
+  const dialog = await chooseCreationFormat(page, cell, choice);
+  const save = fsButton(dialog, 'Save to Flash');
+  await expect(save).toBeDisabled();
+  return { cell, dialog, save, forbidden };
+}
+
+async function backUpErasedPartition(page: Page, dialog: Locator) {
+  const download = page.waitForEvent('download');
+  await fsButton(dialog, 'Backup').click();
+  await checkBinary(await download, 'erased_0x320000.bin', Buffer.alloc(0x10000, 0xff));
+  await expect(fsButton(dialog, 'Save to Flash')).toBeEnabled();
+}
+
+for (const [target, choice, kind, fs, detected] of [
+  ['ESP32-S3', 'LittleFS v2.1', 'littlefs21', 'LittleFS', 'LittleFS v2.1'],
+  ['ESP32-H2', 'LittleFS v2.0', 'littlefs20', 'LittleFS', 'LittleFS v2.0'],
+  ['ESP32', 'SPIFFS', 'spiffs', 'SPIFFS', 'SPIFFS'],
+  ['ESP32-C6', 'Raw FAT12', 'fat12', 'FATFS', 'FAT12'],
+] as const) {
+  test('creates ' + choice + ' in an erased partition and opens it immediately on ' + target, async ({ page }) => {
+    const { cell, dialog, save, forbidden } = await prepareNewFilesystem(page, target, choice);
+    const image = await downloadCreatedImage(page, dialog, kind + '_0x320000.bin');
+    expect(image.length).toBe(0x10000);
+    const changed: number[] = [];
+    for (let at = 0; at < image.length; at += 4096) {
+      if (image.subarray(at, at + 4096).some(byte => byte !== 0xff)) changed.push(0x320000 + at);
+    }
+    expect(changed.length).toBeGreaterThan(0);
+    // Exporting the new image does not count as a backup of the original partition.
+    await expect(save).toBeDisabled();
+    await backUpErasedPartition(page, dialog);
+    await save.click();
+    const confirmation = page.getByRole('dialog').filter({ hasText: 'Check that your firmware supports this format.' });
+    await expect(confirmation).toContainText('blank');
+    await expect(confirmation).toContainText('0x320000');
+    await expect(confirmation).toContainText('write ' + changed.length + ' sectors');
+    expect(forbidden).toEqual([]); // Load the writer only after explicit confirmation.
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+    expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+    await fsButton(confirmation, 'Confirm').click();
+    await expect(cell).toHaveText(detected, { timeout: 15000 });
+    expect((await volumeBytes(page)).equals(image)).toBe(true);
+    const { mutations, erasedChecks, reads } = await page.evaluate(() => window.trial);
+    expect(erasedChecks).toEqual([[0x320000, 0x10000]]);
+    expect(mutations.filter(([op]) => op === 0xe5).map(([, at]) => at)).toEqual(changed);
+    expect(mutations.filter(([op]) => op !== 0xe5).map(([, at]) => at)).toEqual(changed);
+    // The full source was checked, then each modified sector was read back.
+    const first = reads.map(([at]) => at).lastIndexOf(0xc000) + 1;
+    const last = reads.findIndex(([at, count], i) => i >= first && at + count === 0x330000);
+    expect(ranges(reads.slice(first, last + 1))).toEqual([[0x320000, image.length]]);
+    expect(ranges(reads.slice(last + 1))).toEqual(ranges(changed.map(at => [at, 4096])));
+    await filesystemMenu(page, fs).click();
+    await expect(page.locator('.v-window-item--active .filesystem-table')).toContainText('No files');
+    // The original backup still counts for the new filesystem in this connection.
+    await expect(fsButton(page.locator('.v-window-item--active .filesystem-manager'), 'Format')).toBeEnabled();
+    expect(await page.evaluate(() => window.trial.requests)).toBe(1);
+  });
+}
+
+test('protects a read-only erased partition and a populated SPIFFS volume on a writable chip', async ({ page }) => {
+  const forbidden = await connect(page, 'spi-readonly');
+  await page.getByText('Partitions', { exact: true }).click();
+  const row = detectedFilesystemCell(page, 'fat');
+  await fsButton(row, 'Check if erased').click();
+  await expect(row).toContainText('Unformatted');
+  const dialog = await chooseCreationFormat(page, row, 'LittleFS v2.0');
+  await expect(dialog).toContainText('This partition is read-only.');
+  await expect(fsButton(dialog, 'Save to Flash')).toHaveCount(0);
+  await fsButton(dialog, 'Close').click();
+  await expect(dialog).toBeHidden();
+  // Connect and the explicit erased check each opened the simulated port once.
+  const { panel, table } = await openFilesystem(page, 'SPIFFS', 'ESP32-S3', 2);
+  await expect(table).toContainText('hello.txt');
+  await expect(panel).toContainText('SPIFFS is in read-only mode.');
+  await expect(fsButton(panel, 'Format')).toBeDisabled();
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
+test('cancels filesystem creation and retains the erased partition backup across format choices', async ({ page }) => {
+  const { cell, dialog, save, forbidden } = await prepareNewFilesystem(page, 'ESP32-S3', 'SPIFFS');
+  await backUpErasedPartition(page, dialog);
+  await confirmMutation(page, save, 'Cancel');
+  await expect(save).toBeEnabled();
+  await fsButton(dialog, 'Close').click();
+  await expect(dialog).toBeHidden();
+  const second = await chooseCreationFormat(page, cell, 'LittleFS v2.0');
+  await expect(fsButton(second, 'Save to Flash')).toBeEnabled();
+  await fsButton(second, 'Close').click();
+  await expect(cell).toContainText('Unformatted');
+  const { mutations, erasedChecks, opens } = await page.evaluate(() => window.trial);
+  expect(opens).toBe(2);
+  expect(erasedChecks).toHaveLength(1);
   expect(mutations).toEqual([]);
   expect(forbidden).toEqual([]);
+});
+
+test('refuses to create a filesystem if the erased partition changed after verification', async ({ page }) => {
+  const { cell, dialog, save } = await prepareNewFilesystem(page, 'ESP32-S3', 'LittleFS v2.1');
+  await backUpErasedPartition(page, dialog);
+  await page.evaluate(() => window.trial.changeVolumeTail());
+  await confirmMutation(page, save, 'Confirm');
+  await expect(page.getByText('The partition changed on the device. Nothing was written.')).toBeVisible();
+  await expect(fsButton(cell, 'Check if erased')).toBeEnabled();
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+  const original = Buffer.alloc(0x10000, 0xff);
+  original[original.length - 1] = 0xfe;
+  expect((await volumeBytes(page)).equals(original)).toBe(true);
+  await fsButton(cell, 'Check if erased').click();
+  await expect(cell).toHaveText('Unknown');
+});
+
+test('cancels an erased check, releases the port and allows retry on the same connection', async ({ page }) => {
+  const forbidden = await connect(page, 'erased-mxic-usb');
+  await checkDetectedFilesystems(page, { spiffs: 'Check if erased' });
+  const cell = detectedFilesystemCell(page, 'spiffs');
+  const check = cell.getByRole('button', { name: 'Check if erased' });
+  await check.click();
+  await page.waitForFunction(() => window.trial.erasedChecks.length === 1);
+  await cell.getByRole('button', { name: 'Cancel' }).click();
+  await expect(check).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(2);
+  await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
+  await check.click();
+  await page.waitForFunction(() => window.trial.erasedChecks.length === 2);
+  await resumeRead(page);
+  await expect(cell).toContainText('Unformatted');
+  const { requests, opens, closes, mutations } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 3, 3]);
+  expect(mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
+test('rejects an erased check before scanning if the partition table changed', async ({ page }) => {
+  const forbidden = await connect(page, 'spi-table-changed');
+  await checkDetectedFilesystems(page, { fat: 'Check if erased' });
+  await detectedFilesystemCell(page, 'fat').getByRole('button', { name: 'Check if erased' }).click();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  const { opens, closes, reads, commands } = await page.evaluate(() => window.trial);
+  expect([opens, closes]).toEqual([2, 2]);
+  expect(reads.at(-1)).toEqual([0xc000, 3072]);
+  expect(commands).not.toContain(0xeb);
+  expect(forbidden).toEqual([]);
+});
+
+test('a Flash Tools refresh offers erased checks again without running them', async ({ page }) => {
+  await connect(page, 'spi-usb');
+  await checkDetectedFilesystems(page, { littlefs: 'SPIFFS', fat: 'Check if erased' });
+  const fat = detectedFilesystemCell(page, 'fat');
+  await fat.getByRole('button', { name: 'Check if erased' }).click();
+  await expect(fat).toContainText('Unformatted');
+  await page.getByText('Flash Tools', { exact: true }).click();
+  const backup = page.getByTestId('tool-backup-card');
+  await backup.getByPlaceholder('0x0', { exact: true }).fill('0x320000');
+  await backup.getByPlaceholder('0x100000').fill('16384');
+  await confirmMutation(page, backup.getByRole('button', { name: 'Erase Flash Region' }), 'Erase Flash');
+  await expect(backup).toContainText(/Verified.*USB Serial\/JTAG/);
+  await page.getByText('Partitions', { exact: true }).click();
+  await expect(detectedFilesystemCell(page, 'littlefs')).toHaveText('Check if erased');
+  await expect(fat).toHaveText('Check if erased');
+  expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([[0x330000, 0x10000]]);
 });
 
 test('reads a 32 MiB MXIC LittleFS partition at 0x1910000 on ESP32-S3 native USB without a writer', async ({ page }) => {
@@ -3499,12 +3727,12 @@ async function downloadBytes(page: Page, table: Locator, name: string) {
 test('reads a SPIFFS volume once for inferred folders, previews and exact downloads', async ({ page }) => {
   const forbidden = await connect(page, 'spi-usb');
   await checkDetectedFilesystems(page, {
-    fatfs: '—', sealed: '—', littlefs: 'SPIFFS', fat: 'Unformatted', spiffs: 'Unknown', scratch: 'SPIFFS',
+    fatfs: '—', sealed: '—', littlefs: 'SPIFFS', fat: 'Check if erased', spiffs: 'Unknown', scratch: 'SPIFFS',
   });
   for (const fs of ['FATFS', 'LittleFS'] as const) {
     await expect(filesystemMenu(page, fs)).toHaveClass(/v-list-item--disabled/);
   }
-  expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([[0x330000, 0x10000]]);
+  await expect(page.getByRole('button', { name: 'Check if erased' })).toHaveCount(1);
   await checkDiscovery(page, [0x320000, 0x330000, 0x340000, 0x350000], [[0x33f000, 36], [0x34f000, 36]]);
   const { table, panel, selector } = await openFilesystem(page, 'SPIFFS');
   await checkSpiffsDetails(panel, 'littlefs', 7);
@@ -3550,7 +3778,7 @@ for (const target of ['ESP32', 'ESP32-S3', 'ESP32-H2', 'ESP32-C6'] as const) {
   test('keeps SPIFFS and FATFS caches separate for identical paths over UART on ' + target, async ({ page }) => {
     const forbidden = await connect(page, 'spi-uart', undefined, target);
     const { table, panel } = await openFilesystem(page, 'SPIFFS', target);
-    expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([[0x330000, 0x10000]]);
+    expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([]);
     expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
     await filesystemMenu(page, 'FATFS').click();
     await expect(panel.locator('.littlefs-details')).toContainText('FAT12');
@@ -3560,6 +3788,11 @@ for (const target of ['ESP32', 'ESP32-S3', 'ESP32-H2', 'ESP32-C6'] as const) {
     await checkSpiffsDetails(panel, 'littlefs', 7);
     expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
     expect(await page.evaluate(() => window.trial.opens)).toBe(3);
+    await page.getByText('Partitions', { exact: true }).click();
+    const fat = detectedFilesystemCell(page, 'fat');
+    await fat.getByRole('button', { name: 'Check if erased' }).click();
+    await expect(fat).toContainText('Unformatted');
+    expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([[0x330000, 0x10000]]);
     expect(forbidden).toEqual([]);
   });
 }

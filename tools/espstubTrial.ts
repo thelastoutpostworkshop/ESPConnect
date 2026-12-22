@@ -17,7 +17,7 @@ import {
 import { Timeout } from '../../ESPStub/client/src/serial';
 import { monitorSerialPort } from '../src/services/serialMonitor';
 import { DEFAULT_ROM_BAUD } from '../src/constants/usb';
-import { filesystemEditor, filesystemView } from './espstubFilesystem';
+import { filesystemEditor, filesystemView, type FilesystemCommit } from './espstubFilesystem';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
@@ -142,10 +142,15 @@ function createReader(
     .map(entry => entry.offset));
   // Use the same Connect snapshot for the menus and the read guard. A label or
   // subtype alone cannot establish the format, and FAT32 is not readable here.
+  // Candidate lengths come only from the verified table, never from a UI request.
+  const readOnly = new Set(entries.filter(entry => entry.readOnly).map(entry => entry.offset));
+  const candidates = new Map<number, number>();
+  const erased = new Map<number, { backedUp: boolean }>();
   const formats = new Map<number, FilesystemRequest['expectedFormat']>();
   for (const entry of entries) {
     if (!layout || !isReadableFilesystemPartition(entry, layout.tableOffset, readLimit)) continue;
     const format = entry.detectedFilesystem;
+    if (format === 'unverified') candidates.set(entry.offset, entry.size);
     if (format === 'spiffs' || format === 'littlefs' ||
         (format === 'fatfs' && (entry.fatBits === 12 || entry.fatBits === 16))) {
       formats.set(entry.offset, format);
@@ -219,7 +224,7 @@ function createReader(
           log('info', 'Flash verified. Inspecting the updated partition table.');
           const updated = await inspector.inspectDevice(port, log, {
             signal, expectedMac: mac, uartSyncBaudRate, uartBaudRate, waitForReset,
-            detectFilesystems: true, session: connection,
+            detectFilesystems: 'signatures', session: connection,
           });
           requireTrialTarget(updated);
           if (updated.metadata.chipId !== device.metadata.chipId || updated.jedec !== jedec ||
@@ -237,6 +242,33 @@ function createReader(
         });
       },
     };
+
+  // Initialization and ordinary edits have the same device, table and whole-region guards.
+  function commitFilesystem(offset: number, name: string): FilesystemCommit {
+    if (readOnly.has(offset)) throw new Error('Read-only partition');
+    return (original, writes, progress) =>
+      session(true, undefined, async settings => {
+        const { programFlash, FlashRegionChangedError } = await loadWriter();
+        if (!FlashRegionChangedError) throw new Error('ESPStub lacks guarded programming');
+        try {
+          const result = await programFlash(port, writes, {
+            ...settings, ...identity, expectedRegion: { offset, bytes: original },
+            onRegionCheck: (done, total) => progress('check', done, total),
+            onProgress({ phase, completed, total }) {
+              if (phase === 'verify') progress('verify', completed, total);
+            },
+          });
+          if (result.verifiedBytes !== writes.length * sectorSize) throw new Error('Incomplete filesystem write');
+          log('info', `${name}: verified ${result.verifiedBytes} bytes in changed sectors. ${portState()}`);
+          return 'saved' as const;
+        } catch (error) {
+          if (error instanceof FlashRegionChangedError) return 'changed' as const;
+          // A failed acknowledgement may follow an erase. Do not reuse this reader.
+          retired = true;
+          throw error;
+        }
+      });
+  }
 
   return {
     monitor(request) {
@@ -321,6 +353,62 @@ function createReader(
       log('info', `NVS inspection: ${nvs[0].status}. ${portState()}`);
       return nvsDetails(nvs[0]);
     },
+    async checkErased(offset, cancel) {
+      const length = candidates.get(offset);
+      if (!length) throw new Error('Invalid erased partition selection');
+      log('info', `Checking ${length} bytes at 0x${offset.toString(16)} for erased flash.`);
+      const empty = await session(true, cancel, settings => inspector.isErased(port, offset, length, settings));
+      if (empty) erased.set(offset, { backedUp: false });
+      else erased.delete(offset);
+      log('info', `Partition ${empty ? 'is erased' : 'contains data'}. ${portState()}`);
+      return empty;
+    },
+    async filesystemCreator(offset) {
+      const size = candidates.get(offset);
+      const snapshot = erased.get(offset);
+      if (!layout || !size || !snapshot) throw new Error('No verified erased partition');
+      function requireCurrent() {
+        signal.throwIfAborted();
+        if (retired || erased.get(offset) !== snapshot) throw new Error('Erased partition snapshot expired');
+      }
+      const { formatsForSize, emptyFilesystem } = await import('./espstubCreate');
+      requireCurrent();
+      const writable = !!programmer && !readOnly.has(offset) && offset + size <= programmer.capacity;
+      // The confirmed snapshot is exactly this many FF bytes, including all unused space.
+      const blank = () => new Uint8Array(size).fill(0xff);
+      return {
+        formats: formatsForSize(size),
+        writable,
+        get backedUp() { return snapshot.backedUp; },
+        backup(download) {
+          requireCurrent();
+          download(blank());
+          snapshot.backedUp = true;
+        },
+        async prepare(kind) {
+          requireCurrent();
+          const { image, writes, detected, format } = await emptyFilesystem(kind, offset, size);
+          requireCurrent();
+          const commit = writable ? commitFilesystem(offset, formatNames[format]) : undefined;
+          return {
+            download: () => image.slice(),
+            detected,
+            changedSectors: writes.length,
+            save: !commit ? undefined : async progress => {
+              requireCurrent();
+              if (!snapshot.backedUp) throw new Error('Back up the partition before saving');
+              const result = await commit(blank(), writes, progress);
+              erased.delete(offset);
+              if (result === 'saved') {
+                candidates.delete(offset);
+                formats.set(offset, format);
+              }
+              return result;
+            },
+          };
+        },
+      };
+    },
     canReadFilesystem: (offset, format) => formats.get(offset) === format,
     async readFilesystem({ expectedFormat, offset, signal: cancel, onProgress }) {
       if (formats.get(offset) !== expectedFormat) throw new Error('Invalid filesystem partition selection');
@@ -341,32 +429,11 @@ function createReader(
       }
       const view = filesystemView(volumes[0], size);
       const partition = entries.find(p => p.offset === offset);
-      if (!image || !programmer || !layout || !partition || size !== partition.size || image.length !== size ||
+      if (!image || !programmer || readOnly.has(offset) || !layout || !partition || size !== partition.size || image.length !== size ||
           offset + size > programmer.capacity || !isReadableFilesystemPartition(partition, layout.tableOffset, readLimit)) {
         return { status: 'ok', ...view };
       }
-      const editor = filesystemEditor(format, offset, image, view, (original, writes, progress) =>
-        session(true, undefined, async settings => {
-          const { programFlash, FlashRegionChangedError } = await loadWriter();
-          if (!FlashRegionChangedError) throw new Error('ESPStub lacks guarded programming');
-          try {
-            const result = await programFlash(port, writes, {
-              ...settings, ...identity, expectedRegion: { offset, bytes: original },
-              onRegionCheck: (done, total) => progress('check', done, total),
-              onProgress({ phase, completed, total }) {
-                if (phase === 'verify') progress('verify', completed, total);
-              },
-            });
-            if (result.verifiedBytes !== writes.length * sectorSize) throw new Error('Incomplete filesystem write');
-            log('info', `${name}: verified ${result.verifiedBytes} bytes in changed sectors. ${portState()}`);
-            return 'saved' as const;
-          } catch (error) {
-            if (error instanceof FlashRegionChangedError) return 'changed' as const;
-            // A failed acknowledgement may follow an erase. Do not reuse this reader.
-            retired = true;
-            throw error;
-          }
-        }));
+      const editor = filesystemEditor(format, offset, image, view, commitFilesystem(offset, name));
       return { status: 'ok', ...view, editor };
     },
     async close() {
@@ -379,7 +446,7 @@ function createReader(
 }
 
 export const inspectBoard: InspectBoard = async (
-  port, signal, log, selectedBaud, promptReset, resetMode = 'manual', onErasedCheck,
+  port, signal, log, selectedBaud, promptReset, resetMode = 'manual',
 ) => {
   // Use the current preference for each transfer. Native USB ignores the UART rate.
   function selectedRate() {
@@ -405,7 +472,7 @@ export const inspectBoard: InspectBoard = async (
     : undefined;
   const snapshot = await detectDevice(port, onLog, {
     // ESPStub can support additional chips before this adapter has their metadata and tools.
-    signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true, onErasedCheck,
+    signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: 'signatures',
     ...uartRates(port, selectedRate()), waitForReset, assistReset, session: connection,
   }).catch(error => {
     if (error instanceof Timeout) {

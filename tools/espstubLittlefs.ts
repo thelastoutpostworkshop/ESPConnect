@@ -1,9 +1,21 @@
 import { espCrc32 } from '../../ESPStub/client/src/crc32';
+import { addressSpace } from '../../ESPStub/client/src/flash';
 import { readFilesystem, validatePaths } from '../../ESPStub/client/src/filesystem';
 import { blockSize, type FilesystemEntry } from '../../ESPStub/client/src/fs-types';
 import type { FilesystemEdit } from '../src/services/deviceBackend';
 
 const utf8 = new TextEncoder();
+
+export function canCreateLittlefs(size: number): boolean {
+  // The first two blocks hold the root metadata pair.
+  return Number.isSafeInteger(size) && size % blockSize === 0 && size >= 2 * blockSize && size <= addressSpace;
+}
+
+export function createLittlefs(size: number, version: '2.0' | '2.1'): Uint8Array {
+  if (!canCreateLittlefs(size)) throw new RangeError('Invalid LittleFS partition size');
+  if (version !== '2.0' && version !== '2.1') throw new RangeError('Unsupported LittleFS version');
+  return formatLittlefs(size, version === '2.0' ? 0x20000 : 0x20001, 64);
+}
 
 // Formatting via the bundled codec resets a volume's name limit to 255, making
 // it unmountable on ESP builds configured for 64. Write two fresh root commits

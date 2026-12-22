@@ -1,8 +1,10 @@
 import { inspectFilesystem, validatePaths } from '../../ESPStub/client/src/filesystem';
+import { blockSize as eraseBlockSize } from '../../ESPStub/client/src/fs-types';
 import type { FilesystemEdit } from '../src/services/deviceBackend';
 
 // ESP-IDF SPIFFS uses 16-bit lookup entries and packed index headers.
 // See ESPStub/client/src/spiffs.ts and ESP-IDF components/spiffs/spiffsgen.py.
+const defaultPageSize = 256;
 const free = 0xffff;
 const deleted = 0;
 const indexFlag = 0x8000;
@@ -13,6 +15,25 @@ const continuationPointer = 8;
 const dataOffset = 5;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+export function canCreateSpiffs(size: number): boolean {
+  // Keep two spare blocks for GC. ESP-IDF checks the page count against a 16-bit spiffs_page_ix.
+  return Number.isSafeInteger(size) && size % eraseBlockSize === 0 &&
+    size >= 3 * eraseBlockSize && size / defaultPageSize <= 0xffff;
+}
+
+export function createSpiffs(size: number): Uint8Array {
+  if (!canCreateSpiffs(size)) throw new RangeError('Invalid SPIFFS partition size');
+  const image = new Uint8Array(size).fill(0xff);
+  const view = new DataView(image.buffer);
+  const blocks = size / eraseBlockSize;
+  // SPIFFS_USE_MAGIC_LENGTH stores the low 16 bits before the erased lookup page counter.
+  const magic = (0x20140529 ^ defaultPageSize) & 0xffff;
+  for (let block = 0; block < blocks; block++) {
+    view.setUint16(block * eraseBlockSize + defaultPageSize - 4, magic ^ (blocks - block), true);
+  }
+  return image;
+}
 
 function setName(image: Uint8Array, start: number, path: string, slash: boolean) {
   const raw = slash ? path : path.slice(1);

@@ -106,7 +106,10 @@
             <v-window-item value="partitions">
               <PartitionsTab :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
                 :unused-summary="unusedFlashSummary" :flash-size-label="partitionFlashSizeLabel"
-                :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial" />
+                :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial"
+                :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
+                @check-erased="checkErasedPartition" @cancel-check="erasedCheck?.controller.abort()"
+                @create-filesystem="openFilesystemCreator" />
             </v-window-item>
 
             <v-window-item value="nvs">
@@ -282,6 +285,11 @@
           </v-window>
         </v-card>
 
+        <FilesystemCreateDialog v-if="creationTarget && inspectionReader"
+          :entry="creationTarget" :reader="inspectionReader" :blocked="partitionActionBlocked" :baud="inspectionBaud"
+          :confirm="showConfirmation" :download="saveBinaryFile" @close="creationTarget = null"
+          @saving="setCreationBusy" @saved="filesystemCreated" @changed="creationTargetChanged"
+          @failed="filesystemActions.failed" />
         <v-dialog :model-value="confirmationDialog.visible" max-width="420" @update:model-value="value => {
           if (!value) resolveConfirmation(false);
         }">
@@ -745,6 +753,7 @@ import LittlefsManagerTab from './components/LittlefsManagerTab.vue';
 import NvsInspectorTab from './components/NvsInspectorTab.vue';
 import AboutTab from './components/AboutTab.vue';
 import PartitionsTab from './components/PartitionsTab.vue';
+import FilesystemCreateDialog from './components/FilesystemCreateDialog.vue';
 import SessionLogTab from './components/SessionLogTab.vue';
 import SerialMonitorTab from './components/SerialMonitorTab.vue';
 import DisconnectedState from './components/DisconnectedState.vue';
@@ -752,7 +761,7 @@ import registerGuides from './data/register-guides.json';
 import { createSpiffsFromImage, SpiffsErrorCode } from './wasm/spiffs';
 import { useFlashInspection } from './composables/useFlashInspection';
 import { useFlashProgramming } from './composables/useFlashProgramming';
-import { flashNumber } from './utils/flashProgram';
+import { flashNumber, sectorSize } from './utils/flashProgram';
 import { useFilesystemInspection } from './composables/useFilesystemInspection';
 import { useFatfsManager, useLittlefsManager, useSpiffsManager } from './composables/useFilesystemManagers';
 import { useDialogs } from './composables/useDialogs';
@@ -763,7 +772,7 @@ import { createAppPartition, applyAppHeader } from './utils/applications';
 import { formatBytes } from './utils/formatBytes';
 import { connectionLabel } from './utils/connectionLabel';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
-import { deviceBackend, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
+import { deviceBackend, type FilesystemImage, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
 import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
@@ -4292,7 +4301,8 @@ async function onFilesystemConnectionFailure(expected: string) {
 }
 
 const filesystemDirty = computed(() => espstubTrial && (spiffsState.dirty || littlefsState.dirty || fatfsState.dirty));
-const filesystemSaving = computed(() => espstubTrial && (spiffsState.saving || littlefsState.saving || fatfsState.saving));
+const creatingFilesystem = ref(false);
+const filesystemSaving = computed(() => espstubTrial && (creatingFilesystem.value || spiffsState.saving || littlefsState.saving || fatfsState.saving));
 const filesystemActions = {
   confirm: showConfirmation,
   maintenance: maintenanceBusy,
@@ -4381,7 +4391,7 @@ const hasNvsPartitionSelected = computed(() =>
 const spiffsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => espstubTrial
-      ? inspectionReader.value?.canReadFilesystem(entry.offset, 'spiffs')
+      ? entry.detectedFilesystem === 'spiffs' && inspectionReader.value?.canReadFilesystem(entry.offset, 'spiffs')
       : entry &&
         typeof entry.type === 'number' &&
         typeof entry.subtype === 'number' &&
@@ -4409,7 +4419,7 @@ const littleFsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
       // ESP-IDF projects often store LittleFS under the SPIFFS subtype.
-      if (espstubTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'littlefs');
+      if (espstubTrial) return entry.detectedFilesystem === 'littlefs' && inspectionReader.value?.canReadFilesystem(entry.offset, 'littlefs');
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4441,7 +4451,7 @@ const fatfsVisibleFiles = computed(() => {
 const fatfsPartitions = computed(() =>
   partitionTable.value
     .filter(entry => {
-      if (espstubTrial) return inspectionReader.value?.canReadFilesystem(entry.offset, 'fatfs');
+      if (espstubTrial) return entry.detectedFilesystem === 'fatfs' && inspectionReader.value?.canReadFilesystem(entry.offset, 'fatfs');
       if (!entry || typeof entry.type !== 'number' || typeof entry.subtype !== 'number') {
         return false;
       }
@@ -4518,6 +4528,65 @@ const firmwareName = ref('');
 const chipDetails = ref<DeviceDetails | null>(null);
 const partitionFlashSizeLabel = computed(() => chipDetails.value?.flashSize ?? null);
 const partitionTable = ref<PartitionTableEntry[]>([]);
+const erasedCheck = shallowRef<{ offset: number; controller: AbortController } | null>(null);
+const partitionActionBlocked = computed(() => !connected.value || !inspectionReader.value || busy.value ||
+  inspectionBusy.value || maintenanceNavigationLocked.value || baudChangeBusy.value || flashInProgress.value);
+
+const creationTarget = shallowRef<PartitionTableEntry | null>(null);
+
+function openFilesystemCreator(offset: number) {
+  if (partitionActionBlocked.value) return;
+  const entry = partitionTable.value.find(row => row.offset === offset);
+  if (entry?.detectedFilesystem === 'erased') creationTarget.value = entry;
+}
+
+function setCreationBusy(saving: boolean) {
+  creatingFilesystem.value = maintenanceBusy.value = saving;
+}
+
+function creationTargetChanged() {
+  if (creationTarget.value) creationTarget.value.detectedFilesystem = 'unverified';
+  creationTarget.value = null;
+  showToast(t('filesystem.edit.changed'), { color: 'warning' });
+}
+
+function filesystemCreated(image: FilesystemImage) {
+  const entry = creationTarget.value;
+  if (!entry || !partitionTable.value.includes(entry)) return;
+  Object.assign(entry, image.detected);
+  creationTarget.value = null;
+  const edits = entry.detectedFilesystem === 'spiffs' ? spiffsEdits :
+    entry.detectedFilesystem === 'littlefs' ? littlefsEdits : fatfsEdits;
+  edits.created(entry.offset, entry.size);
+  const size = (image.changedSectors * sectorSize).toLocaleString();
+  filesystemActions.saved(t('flashFirmware.programming.verified', { size }) + ' · ' + connectionLabel(inspectionBaud.value));
+}
+
+async function checkErasedPartition(offset: number) {
+  const reader = inspectionReader.value;
+  const entry = partitionTable.value.find(row => row.offset === offset);
+  if (!reader || partitionActionBlocked.value || entry?.detectedFilesystem !== 'unverified') return;
+  const controller = new AbortController();
+  erasedCheck.value = { offset, controller };
+  maintenanceBusy.value = true;
+  try {
+    const erased = await reader.checkErased(offset, controller.signal);
+    if (reader !== inspectionReader.value || controller.signal.aborted) return;
+    // Update only the row. Replacing the table would also discard open filesystem drafts.
+    entry.detectedFilesystem = erased ? 'erased' : 'unknown';
+  } catch (error) {
+    if (reader !== inspectionReader.value || (controller.signal.aborted && error === controller.signal.reason)) return;
+    appendLog(`Erased partition check failed: ${formatErrorMessage(error)}`, '[ESPConnect-Warn]');
+    await disconnect();
+    showToast(t('flashFirmware.inspection.failed'), { color: 'error' });
+  } finally {
+    if (erasedCheck.value?.controller === controller) {
+      erasedCheck.value = null;
+      maintenanceBusy.value = false;
+    }
+  }
+}
+
 const partitionTableReadError = ref<string | { reason: 'invalid' } | null>(null);
 const appMetadataDisplayError = computed(() => {
   if (partitionTableReadError.value || (espstubTrial && !partitionTable.value.length)) {
@@ -6459,6 +6528,10 @@ async function enterUserFirmware() {
 // Disconnect transport cleanly and reset local state.
 async function disconnectTransport() {
   pendingInspection?.abort();
+  creationTarget.value = null;
+  creatingFilesystem.value = false;
+  erasedCheck.value?.controller.abort();
+  erasedCheck.value = null;
   const reader = inspectionReader.value;
   inspectionReader.value = null;
   if (espstubTrial) {
@@ -6530,10 +6603,7 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     pendingInspection = controller;
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog,
-      () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure',
-      (_, length) => {
-        connectDialog.message = t('dialogs.checkingErasedPartition', { size: formatBytes(length) });
-      });
+      () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure');
     // Register the reader with disconnectTransport before cancellation or a
     // metadata error can interrupt Connect, even before applyFlashSnapshot.
     inspectionReader.value = result.reader;

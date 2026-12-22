@@ -1,7 +1,7 @@
 import type { MonitorExit, MonitorRequest } from './serialMonitor';
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
 import type { FatfsDetails, SpiffsDetails } from '../types/filesystem';
-import type { PartitionTableEntry } from '../types/partitions';
+import type { PartitionFilesystem, PartitionTableEntry } from '../types/partitions';
 import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
 import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
@@ -31,6 +31,23 @@ export interface FilesystemEditor {
   backup(): Uint8Array;
   stage(changes: readonly FilesystemEdit[] | Uint8Array): Promise<FilesystemView>;
   save(onProgress: (phase: 'check' | 'verify', completed: number, total: number) => void): Promise<'saved' | 'changed'>;
+}
+
+export type NewFilesystemFormat = 'littlefs20' | 'littlefs21' | 'spiffs' | 'fat12' | 'fat16';
+
+export interface FilesystemImage {
+  download(): Uint8Array;
+  readonly changedSectors: number;
+  readonly detected: PartitionFilesystem;
+  save?: FilesystemEditor['save'];
+}
+
+export interface FilesystemCreator {
+  readonly formats: readonly NewFilesystemFormat[];
+  readonly backedUp: boolean;
+  readonly writable: boolean;
+  backup(download: (bytes: Uint8Array) => void): void;
+  prepare(format: NewFilesystemFormat): Promise<FilesystemImage>;
 }
 
 export type FilesystemReadResult =
@@ -96,6 +113,8 @@ export interface InspectionReader {
   readApplications(): Promise<ApplicationInspection>;
   canReadNvs(offset: number): boolean;
   readNvs(offset: number): Promise<NvsReadResult>;
+  checkErased(offset: number, signal: AbortSignal): Promise<boolean>;
+  filesystemCreator(offset: number): Promise<FilesystemCreator>;
   canReadFilesystem(offset: number, format: FilesystemRequest['expectedFormat']): boolean;
   readFilesystem(request: FilesystemRequest): Promise<FilesystemReadResult>;
   close(): Promise<void>;
@@ -124,7 +143,6 @@ export type InspectBoard = (
   selectedBaud: () => number,
   waitForReset?: (signal?: AbortSignal) => Promise<void>,
   resetMode?: 'manual' | 'on-failure',
-  onErasedCheck?: (offset: number, length: number) => void,
 ) => Promise<InspectionResult>;
 
 // Select one implementation before the port picker opens. A failed inspection

@@ -1,4 +1,5 @@
 import { inspectFilesystem, validatePaths } from '../../ESPStub/client/src/filesystem';
+import { addressSpace } from '../../ESPStub/client/src/flash';
 import { fatVolume } from '../../ESPStub/client/src/fs-signatures';
 import { blockSize } from '../../ESPStub/client/src/fs-types';
 import { wearLevelledVolume } from '../../ESPStub/client/src/fat-wl';
@@ -9,6 +10,73 @@ const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset,
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
+}
+
+const sectorBytes = 512;
+const fatCopies = 2;
+
+function creationLayout(size: number, bits: 12 | 16) {
+  if (!Number.isSafeInteger(size) || size <= 0 || size % blockSize || size > addressSpace ||
+      (bits !== 12 && bits !== 16)) return;
+
+  const sectors = size / sectorBytes;
+  // Reserve a boot sector, mirrored allocation tables and a fixed root (up to 128 slots).
+  const rootSectors = Math.min(8, size / blockSize);
+  const available = sectors - 1 - rootSectors;
+  for (const sectorsPerCluster of bits === 12 ? [1, 2, 4, 8, 16] : [4, 2, 1]) {
+    // Including the two reserved entries, find the first table size that fits
+    // the clusters remaining after both copies have been allocated.
+    for (let fatSectors = 1; fatCopies * fatSectors < available; fatSectors++) {
+      const clusters = Math.floor((available - fatCopies * fatSectors) / sectorsPerCluster);
+      if ((clusters + 2) * bits > fatSectors * sectorBytes * 8) continue;
+      // FatFs treats 0xFF5 clusters as FAT12. When a smaller cluster is
+      // possible, leave headroom for ESP-IDF tools that estimate FAT lengths
+      // from the sector count. Never allocate IDs in the reserved 0xFF0 range.
+      const minFat16 = sectorsPerCluster === 1 ? 0xff6 : 4096 + 16;
+      if (bits === 12 ? clusters > 0 && clusters + 1 < 0xff0 : clusters >= minFat16 && clusters + 1 < 0xfff0) {
+        return { sectors, rootSectors, sectorsPerCluster, fatSectors };
+      }
+      break;
+    }
+  }
+}
+
+export function canCreateFatfs(size: number, bits: 12 | 16): boolean {
+  return !!creationLayout(size, bits);
+}
+
+/** Create a raw FAT volume at physical offset zero, without a wear-levelling wrapper. */
+export function createFatfs(size: number, bits: 12 | 16): Uint8Array {
+  const layout = creationLayout(size, bits);
+  check(layout, 'Unsupported FAT partition size or type');
+  const { sectors, rootSectors, sectorsPerCluster, fatSectors } = layout;
+  const bytes = new Uint8Array(size);
+  const boot = view(bytes);
+  const ascii = new TextEncoder();
+  bytes.set([0xeb, 0xfe, 0x90]);
+  bytes.set(ascii.encode('MSDOS5.0'), 3);
+  boot.setUint16(11, sectorBytes, true);
+  bytes[13] = sectorsPerCluster;
+  boot.setUint16(14, 1, true);
+  bytes[16] = fatCopies;
+  boot.setUint16(17, rootSectors * sectorBytes / 32, true);
+  boot.setUint16(19, sectors, true);
+  bytes[21] = 0xf8;
+  boot.setUint16(22, fatSectors, true);
+  boot.setUint16(24, 63, true);
+  boot.setUint16(26, 255, true);
+  bytes[36] = 0x80;
+  bytes[38] = 0x29;
+  boot.setUint32(39, Date.now(), true);
+  bytes.set(ascii.encode(`NO NAME    FAT${bits}   `), 43);
+  boot.setUint16(510, 0xaa55, true);
+
+  // Only the reserved entries are in use. The empty root and free entries
+  // remain zero, while unallocated data blocks stay physically erased.
+  const reserved = bits === 12 ? [0xf8, 0xff, 0xff] : [0xf8, 0xff, 0xff, 0xff];
+  for (let i = 0; i < fatCopies; i++) bytes.set(reserved, (1 + i * fatSectors) * sectorBytes);
+  bytes.fill(0xff, (1 + fatCopies * fatSectors + rootSectors) * sectorBytes);
+  return bytes;
 }
 
 function parts(path: string) {
