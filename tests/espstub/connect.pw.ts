@@ -2192,9 +2192,11 @@ for (const [fs, scenario, target] of [
     await expect(panel).not.toContainText('Unsaved changes');
     await expect(read).toBeEnabled();
     await expect(save).toBeDisabled();
-    await expect(fsButton(panel, 'Format')).toBeDisabled();
+    await expect(fsButton(panel, 'Format')).toBeEnabled();
 
     const after = await volumeBytes(page);
+    // An optional later backup still contains the most recently verified bytes.
+    await backupVolume(page, panel, fs, after);
     const changed: number[] = [];
     for (let i = 0; i < original.length; i += 4096) {
       if (!original.subarray(i, i + 4096).equals(after.subarray(i, i + 4096))) changed.push(0x320000 + i);
@@ -2219,13 +2221,15 @@ for (const [fs, scenario, target] of [
     await checkFilesystemReads(page, original.length / 4096);
   });
 
-  test('formats ' + fs + ' and restores the exact backup after a fresh read', async ({ page }) => {
+  test('formats ' + fs + ' and restores the exact backup after a fresh read with one download', async ({ page }) => {
     test.setTimeout(60_000);
     await connect(page, scenario, undefined, target);
     const { panel, table, read } = await openFilesystem(page, fs, target);
     await expect(table).toContainText('hello.txt');
     const original = await volumeBytes(page);
     const save = fsButton(panel, 'Save to Flash');
+    let downloads = 0;
+    page.on('download', () => downloads++);
     await backupVolume(page, panel, fs, original);
     await confirmMutation(page, fsButton(panel, 'Format'), 'Confirm');
     await expect(table).toContainText('No files');
@@ -2242,11 +2246,12 @@ for (const [fs, scenario, target] of [
     await (await chooser).setFiles({ name: 'backup.bin', mimeType: 'application/octet-stream', buffer: original });
     await fsButton(page.getByRole('dialog'), 'Confirm').click();
     await expect(table).toContainText('hello.txt');
-    await expect(save).toBeDisabled();
-    await backupVolume(page, panel, fs, blank);
+    await expect(fsButton(panel, 'Format')).toBeEnabled();
+    await expect(save).toBeEnabled();
     await confirmMutation(page, save, 'Confirm');
     await expect(panel).not.toContainText('Unsaved changes');
     expect((await volumeBytes(page)).equals(original)).toBe(true);
+    expect(downloads).toBe(1);
   });
 
   test('refuses a stale ' + fs + ' snapshot before the first erase', async ({ page }) => {
@@ -2270,6 +2275,37 @@ for (const [fs, scenario, target] of [
     expect((await volumeBytes(page)).equals(original)).toBe(true);
   });
 }
+
+test('remembers a backup per filesystem partition until disconnect', async ({ page }) => {
+  await connect(page, 'lfs-usb');
+  const { panel, selector, table } = await openFilesystem(page, 'LittleFS');
+  const format = fsButton(panel, 'Format');
+  await expect(table).toContainText('hello.txt');
+  await expect(format).toBeDisabled();
+  await backupVolume(page, panel, 'LittleFS', await volumeBytes(page));
+
+  await page.getByText('Partitions', { exact: true }).click();
+  await filesystemMenu(page, 'LittleFS').click();
+  await expect(format).toBeEnabled();
+  await selectVolume(page, selector, 'scratch');
+  await expect(table).toContainText('No files');
+  await expect(fsButton(panel, 'Backup')).toBeEnabled();
+  await expect(format).toBeDisabled();
+  await selectVolume(page, selector, 'spiffs');
+  await expect(table).toContainText('hello.txt');
+  await expect(format).toBeEnabled();
+
+  // Reuse the same page, board and port. Only the connection has changed.
+  await page.getByTestId('disconnect-btn').click();
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await page.getByTestId('connect-btn').click();
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+  await filesystemMenu(page, 'LittleFS').click();
+  await expect(selector).toContainText('spiffs');
+  await expect(table).toContainText('hello.txt');
+  await checkEditControls(panel, 'LittleFS');
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});
 
 // Hold the first response from a newly selected partition until the old view has been cleared.
 async function pauseReadAt(page: Page, offset: number) {

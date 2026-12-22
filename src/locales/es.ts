@@ -519,7 +519,7 @@ const es = {
       rename: 'Cambiar nombre',
       renameItem: 'Cambiar el nombre de {file}',
       newName: 'Nuevo nombre',
-      backup: 'Antes de formatear o guardar, descarga una copia de seguridad de la partición actual. La copia contiene los archivos originales.',
+      backup: 'Haz una copia de seguridad de esta partición una vez por conexión para poder formatear y guardar.',
       discard: '¿Descartar los cambios sin guardar en el sistema de archivos?',
       delete: '¿Eliminar {path} de la imagen en edición?',
       overwrite: '¿Reemplazar los archivos existentes que tengan el mismo nombre?',

@@ -510,7 +510,7 @@ const zh = {
       rename: '重命名',
       renameItem: '重命名 {file}',
       newName: '新名称',
-      backup: '格式化或保存前，请下载当前分区的备份。备份包含原始文件。',
+      backup: '每次连接时只需备份此分区一次，即可格式化和保存。',
       discard: '要放弃对文件系统所做的未保存更改吗？',
       delete: '要从正在编辑的镜像中移除 {path} 吗？',
       overwrite: '要替换已有的同名文件吗？',

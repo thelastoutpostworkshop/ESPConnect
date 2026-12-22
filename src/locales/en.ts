@@ -512,7 +512,7 @@ const en = {
       rename: 'Rename',
       renameItem: 'Rename {file}',
       newName: 'New name',
-      backup: 'Download a backup of the current partition before formatting or saving. The backup contains the original files.',
+      backup: 'Back up this partition once per connection to enable formatting and saving.',
       discard: 'Discard unsaved filesystem changes?',
       delete: 'Remove {path} from the staged image?',
       overwrite: 'Replace existing files with the same names?',

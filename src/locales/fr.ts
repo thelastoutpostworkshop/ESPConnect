@@ -512,7 +512,7 @@ const fr = {
       rename: 'Renommer',
       renameItem: 'Renommer {file}',
       newName: 'Nouveau nom',
-      backup: 'Avant de formater ou d’enregistrer, téléchargez une sauvegarde de la partition actuelle. Elle contient les fichiers d’origine.',
+      backup: 'Sauvegardez cette partition une fois par connexion pour activer le formatage et l’enregistrement.',
       discard: 'Abandonner les modifications non enregistrées du système de fichiers ?',
       delete: 'Retirer {path} de l’image en cours de modification ?',
       overwrite: 'Remplacer les fichiers existants qui portent le même nom ?',

@@ -512,7 +512,7 @@ const cs = {
       rename: 'Přejmenovat',
       renameItem: 'Přejmenovat {file}',
       newName: 'Nový název',
-      backup: 'Před formátováním nebo uložením si stáhněte zálohu aktuálního oddílu. Záloha obsahuje původní soubory.',
+      backup: 'Pro povolení formátování a ukládání stačí tento oddíl zálohovat jednou za připojení.',
       discard: 'Zahodit neuložené změny v systému souborů?',
       delete: 'Odebrat položku {path} z upravovaného obrazu?',
       overwrite: 'Nahradit existující soubory se stejnými názvy?',

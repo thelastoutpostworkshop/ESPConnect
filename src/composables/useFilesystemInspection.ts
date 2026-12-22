@@ -73,6 +73,9 @@ export function useFilesystemInspection(
   let active: AbortController | null = null;
   let cached: ReadonlyMap<string, Uint8Array> | undefined;
 
+  // Each format has its own manager. Keep only offsets and sizes for this connection.
+  const backedUpPartitions = new Map<number, number>();
+
   // A draft belongs to exactly one device, partition and successful read.
   let editor: FilesystemEditor | undefined;
   const editable = computed(() => !!details.value && !!editor);
@@ -113,9 +116,11 @@ export function useFilesystemInspection(
 
   const edits = {
     backup() {
-      if (!editor || blocked.value || state.busy) return;
+      const offset = state.selectedId;
+      if (!editor || offset === null || blocked.value || state.busy) return;
       try {
-        actions.download(expected + '-' + state.selectedId!.toString(16) + '.bin', editor.backup());
+        actions.download(expected + '-' + offset.toString(16) + '.bin', editor.backup());
+        backedUpPartitions.set(offset, editor.size);
         state.backupDone = true;
         state.error = null;
       } catch {
@@ -212,7 +217,7 @@ export function useFilesystemInspection(
           state.error = t('filesystem.edit.changed');
           return;
         }
-        state.dirty = state.backupDone = false;
+        state.dirty = false;
         actions.saved(t('flashFirmware.programming.verified', { size: (count * sectorSize).toLocaleString() }) + ' · ' + connection);
       } catch {
         if (editor === draft) await actions.failed();
@@ -223,6 +228,8 @@ export function useFilesystemInspection(
   };
 
   function clear() {
+    // Disconnect drops the reader before clearing each tab. A refresh keeps the session.
+    if (!reader.value) backedUpPartitions.clear();
     editor = undefined;
     state.dirty = state.backupDone = false;
     details.value = null;
@@ -319,6 +326,7 @@ export function useFilesystemInspection(
       }
 
       editor = result.editor;
+      state.backupDone = !!editor && backedUpPartitions.get(offset) === editor.size;
       applyView(result);
     } catch (cause) {
       if (!current()) return;

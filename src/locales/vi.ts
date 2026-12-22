@@ -512,7 +512,7 @@ const vi = {
       rename: 'Đổi tên',
       renameItem: 'Đổi tên {file}',
       newName: 'Tên mới',
-      backup: 'Hãy tải bản sao lưu của phân vùng hiện tại xuống trước khi định dạng hoặc lưu. Bản sao lưu chứa các tệp gốc.',
+      backup: 'Sao lưu phân vùng này một lần trong mỗi phiên kết nối để có thể định dạng và lưu.',
       discard: 'Hủy các thay đổi chưa lưu trong hệ thống tệp?',
       delete: 'Xóa {path} khỏi ảnh phân vùng đang chỉnh sửa?',
       overwrite: 'Thay thế các tệp trùng tên hiện có?',

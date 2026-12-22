@@ -512,7 +512,7 @@ const de = {
       rename: 'Umbenennen',
       renameItem: '{file} umbenennen',
       newName: 'Neuer Name',
-      backup: 'Laden Sie vor dem Formatieren oder Speichern ein Backup der aktuellen Partition herunter. Es enthält die Originaldateien.',
+      backup: 'Sichern Sie diese Partition einmal pro Verbindung, um das Formatieren und Speichern zu ermöglichen.',
       discard: 'Ungespeicherte Änderungen am Dateisystem verwerfen?',
       delete: '{path} aus dem bearbeiteten Abbild entfernen?',
       overwrite: 'Vorhandene Dateien mit gleichem Namen ersetzen?',

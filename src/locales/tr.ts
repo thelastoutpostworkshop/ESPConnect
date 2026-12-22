@@ -512,7 +512,7 @@ const tr = {
       rename: 'Yeniden adlandır',
       renameItem: '{file} öğesini yeniden adlandır',
       newName: 'Yeni ad',
-      backup: 'Biçimlendirmeden veya kaydetmeden önce geçerli bölümün yedeğini indirin. Yedek, özgün dosyaları içerir.',
+      backup: 'Biçimlendirme ve kaydetmeyi etkinleştirmek için bu bölümü her bağlantıda bir kez yedekleyin.',
       discard: 'Dosya sisteminde kaydedilmemiş değişiklikler silinsin mi?',
       delete: '{path} düzenlenen imajdan kaldırılsın mı?',
       overwrite: 'Aynı ada sahip mevcut dosyalar değiştirilsin mi?',
