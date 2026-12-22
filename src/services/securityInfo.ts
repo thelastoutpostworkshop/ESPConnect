@@ -223,7 +223,7 @@ export function buildSecurityFacts(
   });
 
   // CHIP-SPECIFIC NOTES ABOUT FLASH ENCRYPTION
-  const supportsXtsAndBootV2 = chipName === "ESP32-H2" ||
+  const supportsXtsAndBootV2 = chipName === "ESP32-H2" || chipName === "ESP32-C6" ||
     chipName?.startsWith("ESP32-S3") || chipName?.startsWith("ESP32-C3");
   if (supportsXtsAndBootV2) {
     facts.push({
@@ -277,7 +277,7 @@ export function buildSecurityFacts(
   });
 
   // USB PROTECTION — Only applies if chip has USB
-  if (chipName?.includes("S2") || chipName?.includes("S3") || chipName?.includes("H2")) {
+  if (chipName === "ESP32-C6" || chipName?.includes("S2") || chipName?.includes("S3") || chipName?.includes("H2")) {
     facts.push({
       label: "USB Protection",
       value: f.usbDisabled ? "disabled" : "enabled",

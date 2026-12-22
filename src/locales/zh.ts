@@ -103,7 +103,7 @@ const zh = {
     chipId: 'Chip ID: {chipId}',
   },
   dialogs: {
-    trialTarget: 'ESP32-H2 和 ESP32-S3 均支持 USB Serial/JTAG 或通过 CH343 连接的 UART。',
+    trialTarget: 'ESP32-C6、ESP32-H2 和 ESP32-S3 均支持 USB Serial/JTAG 或通过 CH343 连接的 UART。',
     inspectionTimeout: '开发板未及时响应。请检查连接并重新连接开发板。',
     portBusyTitle: '串口正忙',
     portUnavailableTitle: '串口不可用',

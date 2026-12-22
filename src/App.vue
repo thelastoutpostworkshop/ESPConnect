@@ -4010,12 +4010,12 @@ async function readFlashToBuffer(offset: number, length: number, options: ReadFl
 }
 
 // Map chip package codes to human-friendly labels.
-function resolvePackageLabel(chipKey: string, pkgVersion: unknown, chipRevision: unknown): string | null {
+function resolvePackageLabel(chipKey: string, pkgVersion: unknown, chipRevision: unknown, flashCap?: number): string | null {
   const mapper = PACKAGE_LABELS[chipKey];
   if (!mapper || typeof pkgVersion !== 'number' || Number.isNaN(pkgVersion)) {
     return null;
   }
-  let label = mapper(pkgVersion);
+  let label = mapper(pkgVersion, flashCap);
   if (!label) return null;
   if (chipKey === 'ESP32' && chipRevision === 3 && (pkgVersion === 0 || pkgVersion === 1)) {
     label += ' V3';
@@ -6724,7 +6724,7 @@ async function connect() {
         translationKey: getFactLabelKey(label),
       });
     };
-    const packageLabel = resolvePackageLabel(esp.chipName, metadata.pkgVersion, metadata.chipRevision);
+    const packageLabel = resolvePackageLabel(esp.chipName, metadata.pkgVersion, metadata.chipRevision, metadata.flashCap);
     pushFact('Chip Variant', packageLabel);
     const packageMatch = packageLabel?.match(/\(([^)]+)\)$/);
     if (packageMatch) {

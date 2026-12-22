@@ -5,7 +5,7 @@ const capacity = 4 * sectorSize;
 const erase = { kind: 'erase', offset: 0, length: sectorSize } as const;
 
 describe('ESPStub flash programming', () => {
-  it.each([[9, 16], [16, 9]])('checks an ESP image for chip %i before opening the writer', (chip, other) => {
+  it.each([[9, 16], [16, 9], [9, 13], [13, 9], [16, 13], [13, 16]])('checks an ESP image for chip %i before opening the writer', (chip, other) => {
     const bytes = new Uint8Array(1024).subarray(3);
     bytes.set([0xe9, 1]);
     const header = new DataView(bytes.buffer, bytes.byteOffset);

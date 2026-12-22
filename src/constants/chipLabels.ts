@@ -1,4 +1,6 @@
-export const PACKAGE_LABELS: Record<string, (pkgVersion: number) => string | null> = {
+import { variantName as c6Variant } from '../services/chipMetadata/esp32c6';
+
+export const PACKAGE_LABELS: Record<string, (pkgVersion: number, flashCap?: number) => string | null> = {
   ESP32: pkgVersion =>
   ({
     0: 'ESP32-D0WDQ6',
@@ -15,6 +17,10 @@ export const PACKAGE_LABELS: Record<string, (pkgVersion: number) => string | nul
     2: 'ESP32-C3 (AZ QFN32)',
     3: 'ESP8686 (QFN24)',
   }[pkgVersion] ?? null),
+  'ESP32-C6': (pkgVersion, flashCap) => {
+    if (pkgVersion === 0) return 'ESP32-C6 (QFN40)';
+    return pkgVersion === 1 ? `${c6Variant(pkgVersion, flashCap)} (QFN32)` : null;
+  },
   'ESP32-H2': pkgVersion => pkgVersion === 0 ? 'ESP32-H2 (QFN32)' : null,
   'ESP32-S3': pkgVersion =>
   ({
@@ -43,6 +49,8 @@ export const EMBEDDED_FLASH_CAPACITY: Record<string, Record<number, string>> = {
     3: '1MB',
     4: '8MB',
   },
+  // https://github.com/espressif/esptool/blob/master/esptool/targets/esp32c6.py
+  'ESP32-C6': { 1: '4MB', 2: '8MB' },
   // https://github.com/espressif/esptool/blob/master/esptool/targets/esp32h2.py
   'ESP32-H2': {
     1: '4MB',
@@ -72,6 +80,7 @@ export const EMBEDDED_PSRAM_CAPACITY: Record<string, Record<number, string>> = {
 
 const PACKAGE_FORM_FACTORS: Record<string, string> = {
   QFN56: '56-pin QFN (7 mm x 7 mm)',
+  QFN40: '40-pin QFN (5 mm x 5 mm)',
   QFN32: '32-pin QFN (5 mm x 5 mm)',
   QFN28: '28-pin QFN',
   QFN24: '24-pin QFN',

@@ -103,7 +103,7 @@ const tr = {
     },
   },
   dialogs: {
-    trialTarget: 'ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da CH343 üzerinden UART kullanın.',
+    trialTarget: 'ESP32-C6, ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da CH343 üzerinden UART kullanın.',
     inspectionTimeout: 'Kart zamanında yanıt vermedi. Bağlantıyı kontrol edip kartı yeniden bağlayın.',
     portBusyTitle: 'Bağlantı noktası meşgul',
     portUnavailableTitle: 'Seri bağlantı noktası kullanılamıyor',

@@ -39,58 +39,53 @@ export const MEMORY_MAP: Array<[number, number, string]> = [
   [0x600fe000, 0x60100000, 'MEM_INTERNAL2'],
 ];
 
-// type Loader = {
-//   chipName?: string;
-//   chipRevision?: number;
-//   macAddr?: () => number[];
-//   readReg: (addr: number) => Promise<number>;
-// };
-
 export async function readEsp32C6Metadata(loader: ESPLoader): Promise<ChipMetadata> {
-  const readEfuse = async (wordIndex: number) => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * wordIndex);
+  // ESP-IDF esp32c6/esp_efuse_table.csv, BLK1 bits 114–135.
+  const word3 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 3 * 4));
+  const word4 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * 4));
+  const majorVersion = word3 === undefined ? undefined : (word3 >>> 22) & 3;
+  const minorVersion = word3 === undefined ? undefined : (word3 >>> 18) & 15;
 
-  const getPkgVersion = async () => {
-    const word3 = await readEfuse(3);
-    return (word3 >> 21) & 0x07;
-  };
+  return describeEsp32C6({
+    crystalFreq: 40,
+    macAddress: undefined,
+    pkgVersion: word3 === undefined ? undefined : (word3 >>> 24) & 7,
+    chipRevision: majorVersion === undefined || minorVersion === undefined
+      ? loader.chipRevision ?? undefined
+      : majorVersion * 100 + minorVersion,
+    majorVersion,
+    minorVersion,
+    flashCap: word4 === undefined ? undefined : word4 & 7,
+    blockVersionMajor: word3 === undefined ? undefined : word3 >>> 30,
+    blockVersionMinor: word3 === undefined ? undefined : (word3 >>> 27) & 7,
+  }, loader.chipName ?? CHIP_NAME);
+}
 
-  const getChipRevision = async () => {
-    const word3 = await readEfuse(3);
-    const pos = 18;
-    return (word3 >> pos) & 0x7;
-  };
+// Both QFN32 variants use package code 1. Distinguish them using BLK1 W4.
+// https://github.com/espressif/esptool/blob/master/esptool/targets/esp32c6.py
+export function variantName(pkgVersion: number | undefined, flashCap?: number | null): string {
+  if (pkgVersion === 1 && flashCap === 1) return 'ESP32-C6FH4';
+  if (pkgVersion === 1 && flashCap === 2) return 'ESP32-C6FH8';
+  return CHIP_NAME;
+}
 
-  const getChipDescription = async () => {
-    const pkgVer = await getPkgVersion();
-    const chipRev = await getChipRevision();
-    const base = pkgVer === 0 ? 'ESP32-C6' : 'unknown ESP32-C6';
-    return `${base} (revision ${chipRev})`;
-  };
-
-  const getChipFeatures = async () => ['Wi-Fi 6', 'BT 5', 'IEEE802.15.4'];
-  const getCrystalFreq = async () => 40;
-
-  const pkgVersion = await safeCall(getPkgVersion);
-  const chipRevision = (await safeCall(getChipRevision)) ?? loader.chipRevision ?? undefined;
-  const description = (await safeCall(getChipDescription)) ?? loader.chipName ?? CHIP_NAME;
-  const features = await safeCall(getChipFeatures);
-  const crystalFreq = await safeCall(getCrystalFreq);
+export function describeEsp32C6(
+  fields: Omit<ChipMetadata, 'description' | 'features' | 'flashVendor' | 'psramVendor' | 'psramCap'>,
+  fallbackName = CHIP_NAME,
+): ChipMetadata {
+  const { pkgVersion, majorVersion, minorVersion } = fields;
+  const base = variantName(pkgVersion, fields.flashCap);
+  const description = majorVersion === undefined || minorVersion === undefined
+    ? fallbackName
+    : `${base} (revision v${majorVersion}.${minorVersion})`;
 
   return {
+    ...fields,
     description,
-    features,
-    crystalFreq,
-    macAddress: undefined,
-    pkgVersion,
-    chipRevision,
-    majorVersion: undefined,
-    minorVersion: undefined,
+    features: ['Wi-Fi 6', 'BT 5 (LE)', 'IEEE802.15.4', 'Single Core + LP Core', '160MHz'],
     flashVendor: undefined,
     psramVendor: undefined,
-    flashCap: undefined,
     psramCap: undefined,
-    blockVersionMajor: undefined,
-    blockVersionMinor: undefined,
   };
 }
 

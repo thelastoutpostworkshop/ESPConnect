@@ -104,7 +104,7 @@ const es = {
     },
   },
   dialogs: {
-    trialTarget: 'Para ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART con CH343.',
+    trialTarget: 'Para ESP32-C6, ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART con CH343.',
     inspectionTimeout: 'La placa no respondió a tiempo. Comprueba la conexión y vuelve a conectar la placa.',
     portBusyTitle: 'Puerto ocupado',
     portUnavailableTitle: 'Puerto serie no disponible',

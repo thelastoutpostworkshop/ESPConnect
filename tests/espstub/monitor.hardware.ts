@@ -78,7 +78,7 @@ async function run(path: string, marker?: string) {
   assert.equal(transport, transportOf(device));
   const date = reader.diagnostics.registers.find(entry => entry.name === 'GPIO_DATE_REG');
   assert(date);
-  assert.equal(date.address, esp.chipId === 16 ? 0x600916fc : 0x600046fc);
+  assert.equal(date.address, esp.chipId === 9 ? 0x600046fc : 0x600916fc);
   try {
     phase = 'read register from the detected chip';
     assert(Number.isInteger(await reader.diagnostics.read(date.address)));

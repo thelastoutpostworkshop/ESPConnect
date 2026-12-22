@@ -3,8 +3,10 @@
 import { inspectDevice as detectDevice, type DeviceInspection } from '../../ESPStub/client/src/auto';
 import * as s3 from '../../ESPStub/client/src/assembly';
 import * as h2 from '../../ESPStub/client/src/h2';
+import * as c6 from '../../ESPStub/client/src/c6';
 import * as s3Diagnostics from '../../ESPStub/client/src/diagnostics';
 import * as h2Diagnostics from '../../ESPStub/client/src/h2-diagnostics';
+import * as c6Diagnostics from '../../ESPStub/client/src/c6-diagnostics';
 import { RegisterTestRefusedError, RegisterRestoreError } from '../../ESPStub/client/src/diagnostics';
 import {
   isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
@@ -17,12 +19,16 @@ import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
 import { describeEsp32S3, IMAGE_CHIP_ID as S3 } from '../src/services/chipMetadata/esp32s3';
 import { describeEsp32H2, IMAGE_CHIP_ID as H2 } from '../src/services/chipMetadata/esp32h2';
+import { describeEsp32C6, IMAGE_CHIP_ID as C6 } from '../src/services/chipMetadata/esp32c6';
 import { buildSecurityFacts } from '../src/services/securityInfo';
 import { checkFirmwareTarget, maxProgramBytes, planFlash } from '../src/utils/flashProgram';
 import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReader, InspectBoard } from '../src/services/deviceBackend';
 
 // Detect once. Every later session uses the chip-specific entry point, including
 // the refresh after a write. A different chip on the same port must fail in ROM.
+type TrialDevice = s3.DeviceInspection | h2.DeviceInspection | c6.DeviceInspection;
+type TrialScan = s3.Scan | h2.Scan | c6.Scan;
+const supportedChipIds = [S3, H2, C6] as const;
 const targets = {
   [S3]: {
     inspector: s3,
@@ -36,11 +42,17 @@ const targets = {
     registers: h2Diagnostics.h2Registers,
     loadWriter: () => import('../../ESPStub/client/src/h2-programmer'),
   },
+  [C6]: {
+    inspector: c6,
+    diagnostics: c6Diagnostics,
+    registers: c6Diagnostics.c6Registers,
+    loadWriter: () => import('../../ESPStub/client/src/c6-programmer'),
+  },
 };
 
 const formatNames = { littlefs: 'LittleFS', fatfs: 'FATFS', spiffs: 'SPIFFS' } as const;
 
-function appDetails({ applications, applicationReads, ota }: s3.Scan | h2.Scan): ApplicationInspection {
+function appDetails({ applications, applicationReads, ota }: TrialScan): ApplicationInspection {
   if (!applications || !applicationReads || !ota) throw new Error('Incomplete application inspection');
   // Encrypted or malformed entries have no prefix. Never pair these arrays by index.
   const prefixes = new Map(applicationReads.map(({ offset, bytes }) => [offset, bytes]));
@@ -68,9 +80,24 @@ function appDetails({ applications, applicationReads, ota }: s3.Scan | h2.Scan):
   return { apps, ota: { status: status === 'absent' || status === 'no-selection' ? status : 'unavailable' } };
 }
 
+function requireTrialTarget(device: DeviceInspection): asserts device is TrialDevice {
+  const id = device.metadata.chipId;
+  if (!supportedChipIds.some(chipId => chipId === id) || device.security.chipId !== id) {
+    throw new DOMException('Unsupported ROM chip ID', 'NotSupportedError');
+  }
+}
+
+function describeDevice({ metadata, mac }: TrialDevice) {
+  switch (metadata.chipId) {
+    case S3: return describeEsp32S3({ ...metadata, macAddress: mac });
+    case H2: return describeEsp32H2({ ...metadata, macAddress: mac });
+    case C6: return describeEsp32C6({ ...metadata, macAddress: mac });
+  }
+}
+
 function createReader(
   port: SerialPort,
-  device: DeviceInspection,
+  device: TrialDevice,
   log: Log,
   selectedRate: () => (typeof uartBaudRates)[number],
 ): InspectionReader {
@@ -138,7 +165,7 @@ function createReader(
     options: Pick<ScanOptions, 'firmware' | 'nvs' | 'filesystems' | 'onFilesystemProgress'>,
     cancel?: AbortSignal,
   ) {
-    return session<s3.Scan | h2.Scan>(true, cancel, settings => inspector.inspect(port, log, { ...settings, ...options }));
+    return session<TrialScan>(true, cancel, settings => inspector.inspect(port, log, { ...settings, ...options }));
   }
 
   const capacity = device.metadata.flashBytes;
@@ -170,7 +197,9 @@ function createReader(
           const updated = await inspector.inspectDevice(port, log, {
             signal, expectedMac: mac, uartSyncBaudRate, detectFilesystems: true,
           });
-          if (updated.jedec !== jedec || updated.transport !== device.transport || updated.security.unknownFlags) {
+          requireTrialTarget(updated);
+          if (updated.metadata.chipId !== device.metadata.chipId || updated.jedec !== jedec ||
+              updated.transport !== device.transport || updated.security.unknownFlags) {
             throw new Error('Device changed after programming');
           }
           return {
@@ -320,7 +349,8 @@ export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud
     if (direction === 'info') log(message);
   };
   const snapshot = await detectDevice(port, onLog, {
-    signal, detectFilesystems: true, uartSyncBaudRate: selectedRate(),
+    // ESPStub can support additional chips before this adapter has their metadata and tools.
+    signal, supportedChipIds, detectFilesystems: true, uartSyncBaudRate: selectedRate(),
   }).catch(error => {
     if (error instanceof Timeout) throw new DOMException('Device inspection timed out', 'TimeoutError');
     if (error instanceof Error && (error.message === 'Unsupported ROM chip ID' ||
@@ -330,6 +360,7 @@ export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud
     throw error;
   });
   signal.throwIfAborted();
+  requireTrialTarget(snapshot);
   const { metadata, mac, security, jedec, table } = snapshot;
   const { chipName, flashBytes } = metadata;
   const flashSize = flashBytes === undefined ? null : flashBytes >= 1024 * 1024
@@ -350,9 +381,7 @@ export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud
       flashSize,
       securityFacts: buildSecurityFacts(security, chipName),
     },
-    metadata: metadata.chipId === H2
-      ? describeEsp32H2({ ...metadata, macAddress: mac })
-      : describeEsp32S3({ ...metadata, macAddress: mac }),
+    metadata: describeDevice(snapshot),
     transport: snapshot.transport,
     reader: createReader(port, snapshot, onLog, selectedRate),
     flashId: jedec,

@@ -16,9 +16,9 @@ npm install
 npm run dev
 ```
 
-### ESPStub trial for ESP32-S3 and ESP32-H2
+### ESPStub trial for ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `be59aab` or a compatible revision with automatic chip detection, H2 USB recovery and separate USB and UART inspectors and writers for both chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3729792` or a compatible revision with automatic chip detection, H2 USB recovery and separate USB and UART inspectors and writers for all three chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -26,7 +26,7 @@ npm run test:espstub
 npm run dev:espstub
 ```
 
-Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Select either native USB Serial/JTAG or CH343 UART (`1a86:55d3`, often shown as **USB Single Serial**) for ESP32-S3 or ESP32-H2. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM chip ID selects the inspector automatically, even when two boards use identical USB identifiers. Unsupported chips and bridges stop before upload.
+Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Select either native USB Serial/JTAG or CH343 UART (`1a86:55d3`, often shown as **USB Single Serial**) for ESP32-S3, ESP32-H2 or ESP32-C6. C6 has been tested on hardware over native USB and in simulation over CH343 UART. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM chip ID selects the inspector automatically, even when two boards use identical USB identifiers. Unsupported chips and bridges stop before upload.
 
 A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
 
@@ -71,7 +71,7 @@ Without a valid partition table, the trial still supports raw regions, full back
 
 #### Programming and recovery
 
-**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted ESP32-S3 and ESP32-H2 devices with a known flash capacity up to 16 MiB. Every action needs confirmation.
+**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted ESP32-S3, ESP32-H2 and ESP32-C6 devices with a known flash capacity up to 16 MiB. Every action needs confirmation.
 
 - **Flash Firmware** writes a nonempty `.bin` file at a decimal or hexadecimal byte offset. A partition preset limits the file to the selected partition. On a blank device enter the offset manually. Ordinary writes preserve bytes outside the image, including partial sectors. **Erase entire flash before writing** erases the data outside the image too.
 - Choose **Erase Selected Partition**, **Erase Flash Region** or **Erase Entire Flash** as needed. A custom offset and length must both be multiples of 4,096 bytes. Erasing the entire chip removes the installed application.
@@ -89,7 +89,7 @@ Under **Flash Tools → Register Access**, select a register by name or enter it
 
 **Test Write** requires a value, a nonzero mask within the displayed allowed mask, and confirmation. For a reversible test, read `GPIO_DATE_REG` and enter a mask of `0x1`. Choose value `1` if the low bit was clear or `0` if it was set. Keep the board connected until the original value has been restored and verified. The result shows all three values. If restoration cannot be verified, reset the board before reconnecting.
 
-The H2 catalog includes 70 registers. Only `GPIO_DATE_REG` allows a test write. After sampling, H2 UART sessions perform the same temporary USB disconnect as the UART inspector when a live native port is detected. The S3 catalog includes 108 registers and also permits selected disabled, unrouted output latches in `GPIO_OUT_REG`. The remaining entries are read only.
+The H2 catalog includes 70 registers and the C6 catalog includes 76. On both chips, only `GPIO_DATE_REG` allows a test write. After sampling, H2 UART sessions perform the same temporary USB disconnect as the UART inspector when a live native port is detected. The S3 catalog includes 108 registers and also permits selected disabled, unrouted output latches in `GPIO_OUT_REG`. The remaining entries are read only.
 
 #### Serial Monitor
 
