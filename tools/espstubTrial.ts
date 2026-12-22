@@ -16,6 +16,7 @@ import {
 } from '../../ESPStub/client/src/assembly';
 import { Timeout } from '../../ESPStub/client/src/serial';
 import { monitorSerialPort } from '../src/services/serialMonitor';
+import { DEFAULT_ROM_BAUD, getUsbDeviceInfo } from '../src/constants/usb';
 import { filesystemEditor, filesystemView } from './espstubFilesystem';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
@@ -107,6 +108,17 @@ function describeDevice({ metadata, mac, esp32Details }: TrialDevice) {
   }
 }
 
+// Some CH340 boards miss direct high-speed SYNC even in download mode.
+// Only the ROM entry uses 115200. The selected rate applies to the RAM transfer.
+function uartRates(port: SerialPort, rate: typeof uartBaudRates[number]) {
+  const { usbVendorId, usbProductId } = port.getInfo();
+  const ch340 = usbVendorId !== undefined && usbProductId !== undefined &&
+    getUsbDeviceInfo(usbVendorId, usbProductId)?.productName === 'CH340';
+  return ch340
+    ? { uartSyncBaudRate: DEFAULT_ROM_BAUD, uartBaudRate: rate } as const
+    : { uartSyncBaudRate: rate };
+}
+
 function createReader(
   port: SerialPort,
   device: TrialDevice,
@@ -160,15 +172,15 @@ function createReader(
     fromTable: boolean,
     cancel: AbortSignal | undefined,
     run: (options: Pick<ScanOptions, 'expectedMac' | 'expectedJedec' | 'tableOffset' | 'expectedTable' |
-      'signal' | 'uartSyncBaudRate' | 'waitForReset'>) => Promise<T>,
+      'signal' | 'uartSyncBaudRate' | 'uartBaudRate' | 'waitForReset'>) => Promise<T>,
   ): Promise<T> {
     return exclusive(async () => {
       const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
       active.throwIfAborted();
       if (fromTable && !layout) throw new Error('Partition table unavailable');
-      const uartSyncBaudRate = selectedRate();
-      log('info', device.transport === 'uart' ? `Opening UART at ${uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
-      const result = await run({ ...identity, ...(fromTable && layout), signal: active, uartSyncBaudRate, waitForReset });
+      const rates = uartRates(port, selectedRate());
+      log('info', device.transport === 'uart' ? `Opening UART at ${rates.uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
+      const result = await run({ ...identity, ...(fromTable && layout), signal: active, ...rates, waitForReset });
       active.throwIfAborted();
       return result;
     });
@@ -191,7 +203,7 @@ function createReader(
           // A failed write can also change the layout. Never reuse the old reader after an attempt.
           retired = true;
           const { programFlash } = await loadWriter();
-          const { signal, uartSyncBaudRate } = settings;
+          const { signal, uartSyncBaudRate, uartBaudRate } = settings;
           log('info', 'Starting a verified flash operation with the separate ESPStub writer.');
           const { verifiedBytes } = await programFlash(port, operations, {
             ...settings, ...identity,
@@ -202,7 +214,7 @@ function createReader(
           onProgress({ phase: 'refresh', completed: verifiedBytes, total: verifiedBytes });
           log('info', 'Flash verified. Inspecting the updated partition table.');
           const updated = await inspector.inspectDevice(port, log, {
-            signal, expectedMac: mac, uartSyncBaudRate, waitForReset, detectFilesystems: true,
+            signal, expectedMac: mac, uartSyncBaudRate, uartBaudRate, waitForReset, detectFilesystems: true,
           });
           requireTrialTarget(updated);
           if (updated.metadata.chipId !== device.metadata.chipId || updated.jedec !== jedec ||
@@ -364,8 +376,10 @@ export const inspectBoard: InspectBoard = async (
     return rate;
   }
   log('Detecting chip with ESPStub in read-only mode.');
+  let lastCommand = 'SYNC';
   const onLog: Log = (direction, message) => {
     if (direction === 'info') log(message);
+    if (direction === 'tx') lastCommand = message.split(' · ')[0];
   };
   // Remember assistance for this reader only. Each later operation starts a fresh ROM session.
   let waitForReset = resetMode === 'manual' ? promptReset : undefined;
@@ -378,9 +392,12 @@ export const inspectBoard: InspectBoard = async (
   const snapshot = await detectDevice(port, onLog, {
     // ESPStub can support additional chips before this adapter has their metadata and tools.
     signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true,
-    uartSyncBaudRate: selectedRate(), waitForReset, assistReset,
+    ...uartRates(port, selectedRate()), waitForReset, assistReset,
   }).catch(error => {
-    if (error instanceof Timeout) throw new DOMException('Device inspection timed out', 'TimeoutError');
+    if (error instanceof Timeout) {
+      log(`Device inspection timed out during ${lastCommand}.`);
+      throw new DOMException('Device inspection timed out', 'TimeoutError');
+    }
     if (error instanceof Error && (error.message === 'Unsupported ROM chip ID' ||
         error.message === 'Unsupported ESPStub serial interface')) {
       throw new DOMException(error.message, 'NotSupportedError');

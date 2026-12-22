@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `05c0025` or a compatible revision with all four chips, `includeEsp32Details`, `waitForReset` and `assistReset`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `3558f10` or a compatible revision with all four chips, `includeEsp32Details`, `waitForReset`, `assistReset` and the CH340 Web Serial rate change. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -43,7 +43,9 @@ node --import tsx ../ESPConnect-espstub-s3/tests/espstub/dual-port.hardware.ts U
 
 Inspection resets the board, uploads the matching RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders. Disconnect before swapping boards. Each later session checks the original chip and identity before using target-specific operations.
 
-CH340 flash sessions use 115200 or 460800 baud. A higher preference is restored on disconnect. CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
+CH340 flash sessions start at 115200 baud for ROM synchronization and identification. Leave **460800** selected for faster transfers. The trial asks the ROM to switch, reopens the same port without another reset and verifies the chip, security and MAC before uploading the assembly stub. The rate change needs no extra button press. At **115200** the original port stays open through the transfer. Register Access stays at 115200 on CH340. Disconnect restores any higher preference.
+
+CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
 
 In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. The detected format comes from the volume itself. The trial displays the LittleFS disk version or FAT width when known. **Unknown** means the probe found no reliable match, including erased data. A dash marks a skipped row, such as an application or encrypted partition. The directory tree is validated when the filesystem tab loads the selected partition.
 
