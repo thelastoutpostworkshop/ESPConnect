@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
+import { uartFirmware as s3UartFirmware } from '../../../ESPStub/client/src/firmware-uart';
 import { esp32UartFirmware } from '../../../ESPStub/client/src/firmware-esp32-uart';
 import { esp32UartWriterFirmware } from '../../../ESPStub/client/src/firmware-esp32-writer-uart';
 import { h2Firmware } from '../../../ESPStub/client/src/firmware-h2';
@@ -32,6 +33,7 @@ const classicChip = {
 const additionalChips = [...riscvChips, classicChip] as const;
 
 type Scenario =
+  | 'cp2102-uart' | 'cp2102-assisted-uart'
   | 'nvs-assisted-uart' | 'lfs-assisted-uart' | 'flash-assisted-uart' | 'classic-stale-assisted-uart'
   | 'flash-swap-assisted-uart' | 'monitor-assisted-uart'
   | 'classic-baud-rejected-uart' | 'classic-baud-mismatch-uart'
@@ -136,7 +138,7 @@ function installSerial({ scenario, target, volumes, flash }: {
   let resetAsserted = false;
   let monitoring = false;
   let changePending = false;
-  let recheck: number[] | undefined;
+  let recheck: (number | 'security')[] | undefined;
   function send(data: Uint8Array) {
     const bytes = [0xc0];
     for (const b of data) {
@@ -487,8 +489,11 @@ function installSerial({ scenario, target, volumes, flash }: {
     if (window.trial.commands.at(-2) === 0xea && (started || op !== 8)) {
       throw Error('Expected a fresh ROM SYNC on a reopened port');
     }
-    if (recheck?.length && (op !== 10 || commandWords(frame, 1)[0] !== recheck.shift())) {
-      throw Error('Expected classic identity checks after reopening');
+    if (recheck?.length) {
+      const expected = recheck.shift();
+      if (expected === 'security' ? op !== 0x14 : op !== 10 || commandWords(frame, 1)[0] !== expected) {
+        throw Error('Expected pinned identity checks after reopening');
+      }
     }
     function reply(data = new Uint8Array(), value = 0) {
       const status = new Uint8Array(started ? 2 : 4);
@@ -497,7 +502,7 @@ function installSerial({ scenario, target, volumes, flash }: {
     }
     switch (op) {
       case 8:
-        if (ch340 && window.trial.baudRates.at(-1) !== 115200) throw Error('CH340 SYNC must use 115200');
+        if (transferRate && window.trial.baudRates.at(-1) !== 115200) throw Error('Expected SYNC at 115200');
         if (scenario.endsWith('-assisted-uart') && window.trial.commands.length <= 5) return;
         if (scenario === 'classic-later-timeout-uart' && window.trial.opens > 1) return;
         if (scenario === 'classic-silent-uart' || scenario === 'connect-timeout-usb') return;
@@ -506,7 +511,7 @@ function installSerial({ scenario, target, volumes, flash }: {
         return reply();
       case 0x0f: { // CHANGE_BAUDRATE is acknowledged on the original handle.
         const [rate, previous] = commandWords(frame, 2);
-        if (!ch340 || started || window.trial.baudRates.at(-1) !== 115200 || rate !== 460800 || previous !== 0) {
+        if (started || window.trial.baudRates.at(-1) !== 115200 || rate !== transferRate || previous !== 0) {
           throw Error('Invalid ROM baud change');
         }
         if (scenario === 'classic-baud-rejected-uart') return send(words(0x40f01, 0, 0x501));
@@ -709,15 +714,16 @@ function installSerial({ scenario, target, volumes, flash }: {
       }
       const info = this.getInfo();
       const supported = info.usbProductId === 0x7523 && !scenario.startsWith('monitor-') ? [115200, 460800]
-        : info.usbVendorId === 0x1a86 ? [115200, 460800, 921600, 1500000] : [115200];
+        : info.usbVendorId === 0x1a86 || info.usbVendorId === 0x10c4 ? [115200, 460800, 921600, 1500000] : [115200];
       if (!supported.includes(baudRate) || this.readable || this.writable) throw Error('Unexpected open at ' + baudRate);
       if (changePending) {
-        if (baudRate !== 460800) throw Error('Host speed differs from CHANGE_BAUDRATE');
+        if (baudRate !== transferRate) throw Error('Host speed differs from CHANGE_BAUDRATE');
         changePending = false;
-        // The ROM is still running. Verify signature, security words twice and MAC before SPI attach.
-        recheck = [0x40001000, 0x3ff5a000, 0x3ff5a018, 0x3ff5a000, 0x3ff5a018, 0x3ff5a004, 0x3ff5a008];
+        // The pinned ROM must recheck security and MAC before SPI attach.
+        recheck = chipId === 9 ? ['security', 0x60007044, 0x60007048]
+          : [0x40001000, 0x3ff5a000, 0x3ff5a018, 0x3ff5a000, 0x3ff5a018, 0x3ff5a004, 0x3ff5a008];
       } else {
-        if (ch340 && baudRate !== 115200 && !scenario.startsWith('monitor-')) throw Error('Expected CH340 ROM rate');
+        if (transferRate && baudRate !== 115200 && !scenario.startsWith('monitor-')) throw Error('Expected ROM rate');
         window.trial.opens++;
         if (scenario === 'flash-chip-swap' && window.trial.opens === 3) window.trial.swapChip();
         started = false;
@@ -736,8 +742,12 @@ function installSerial({ scenario, target, volumes, flash }: {
       }
     },
   };
-  const ch340 = target === 'ESP32' && !scenario.startsWith('classic-ch343-');
-  const uartPort = { ...nativePort, getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: ch340 ? 0x7523 : 0x55d3 }) };
+  const cp2102 = scenario.startsWith('cp2102-');
+  const ch340 = !cp2102 && target === 'ESP32' && !scenario.startsWith('classic-ch343-');
+  const transferRate = cp2102 ? 921600 : ch340 ? 460800 : undefined;
+  const uartPort = { ...nativePort, getInfo: () => cp2102
+    ? { usbVendorId: 0x10c4, usbProductId: 0xea60 }
+    : { usbVendorId: 0x1a86, usbProductId: ch340 ? 0x7523 : 0x55d3 } };
   let port = target === 'ESP32' || scenario === 'uart' || scenario.endsWith('-uart') ? uartPort : nativePort;
   const serial = Object.assign(new EventTarget(), {
     async requestPort() {
@@ -990,6 +1000,46 @@ for (const scenario of ['classic-baud-rejected-uart', 'classic-baud-mismatch-uar
   });
 }
 
+const cp2102Rates = [115200, 921600];
+for (const target of ['ESP32', 'ESP32-S3'] as const) {
+  test('detects ' + target + ' from the ROM behind a CP2102 and reads Apps after automatic reset', async ({ page }) => {
+    const classic = target === 'ESP32';
+    const forbidden = await connect(page, 'cp2102-uart', classic ? 1500000 : undefined, target);
+    const summary = page.getByTestId('device-summary');
+    await expect(summary).toContainText(classic ? 'ESP32-D0WDQ6-V3' : 'ESP32-S3');
+    await expect(summary).toContainText('921,600 bps');
+    await expect(page.getByTestId('baud-select')).toContainText('921600');
+    const connected = await page.evaluate(() => window.trial);
+    const image = classic ? esp32UartFirmware : s3UartFirmware;
+    const segments = image.segments.map(segment => [...segment.data]);
+    expect(connected.uploads).toEqual(segments);
+    expect(connected.baudRates).toEqual(cp2102Rates);
+    expect(connected.closedRates).toEqual(cp2102Rates);
+    expect(connected.classicReads).toEqual(classic ? [...classicDiscovery, ...classicIdentity] : []);
+    const s3Handshake = [8, 0x14, 10, 10, 0x0f, 0x14, 10, 10, 13];
+    const handshake = classic ? ch340Handshake(true) : s3Handshake;
+    expect(connected.commands.slice(0, handshake.length)).toEqual(handshake);
+    expect(connected.signals).toEqual([...ch340Entry, ...ch340Reset]);
+    await page.getByText('Apps', { exact: true }).click();
+    await expect(page.locator('.apps-tab')).toContainText('OTA selection: ota_1 (sequence 2)');
+    const apps = await page.evaluate(() => window.trial);
+    expect([apps.requests, apps.opens, apps.closes]).toEqual([1, 2, 2]);
+    expect(apps.baudRates).toEqual([...cp2102Rates, ...cp2102Rates]);
+    expect(apps.closedRates).toEqual(apps.baudRates);
+    expect(apps.signals).toEqual([...connected.signals, ...connected.signals]);
+    expect(apps.uploads).toEqual([...segments, ...segments]);
+    expect(apps.classicReads.slice(connected.classicReads.length))
+      .toEqual(classic ? [...classicIdentity, ...classicIdentity] : []);
+    expect(apps.commands.slice(connected.commands.length).filter(op => op !== 5 && op !== 7)).toEqual([
+      ...(classic ? ch340Handshake(false) : s3Handshake), 6, 0xe2, ...Array(6).fill(0xe3),
+    ]);
+    await page.getByTestId('disconnect-btn').click();
+    await expect(page.getByTestId('connect-btn')).toBeEnabled();
+    await expect(page.getByTestId('baud-select')).toContainText(classic ? '1500000' : '921600');
+    expect(forbidden).toEqual([]);
+  });
+}
+
 test('keeps the selected UART rate for classic ESP32 on CH343', async ({ page }) => {
   const forbidden = await connect(page, 'classic-ch343-uart', undefined, 'ESP32');
   const summary = page.getByTestId('device-summary');
@@ -1143,6 +1193,26 @@ for (const [scenario, bridge, rate] of [
     expect(forbidden).toEqual([]);
   });
 }
+
+test('retains the guided classic ESP32 inspector at 921600 after CP2102 ROM entry at 115200', async ({ page }) => {
+  const forbidden = await connect(page, 'cp2102-assisted-uart', undefined, 'ESP32');
+  const prompt = await waitForUartReset(page, unansweredSync, 115200, 921600);
+  await prompt.getByRole('button', { name: 'Continue', exact: true }).click();
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toContainText('ESP32-D0WDQ6-V3');
+  await expect(summary).toContainText('40 MHz');
+  await expect(summary).toContainText('921,600 bps');
+  const connected = await page.evaluate(() => window.trial);
+  expect(connected.baudRates).toEqual(cp2102Rates);
+  expect(connected.closedRates).toEqual([115200]);
+  expect(connected.signals).toEqual([...ch340Entry, ...ch340Entry]);
+  const handshake = [...unansweredSync, ...ch340Handshake(true)];
+  expect(connected.commands.slice(0, handshake.length)).toEqual(handshake);
+  expect(connected.uploads).toEqual(esp32UartFirmware.segments.map(segment => [...segment.data]));
+  const after = await readClassicApps(page, connected);
+  await releaseClassic(page, after);
+  expect(forbidden).toEqual([]);
+});
 
 async function retainedClassic(page: Page, scenario: Scenario) {
   const forbidden = await connect(page, scenario, undefined, 'ESP32');

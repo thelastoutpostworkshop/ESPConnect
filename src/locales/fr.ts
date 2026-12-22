@@ -103,9 +103,9 @@ const fr = {
     },
   },
   dialogs: {
-    trialTarget: 'Pour l’ESP32-C6, l’ESP32-H2 ou l’ESP32-S3, utilisez USB Serial/JTAG ou UART. L’ESP32 d’origine prend uniquement en charge la liaison UART via CH340 ou CH343.',
+    trialTarget: 'Pour l’ESP32-C6, l’ESP32-H2 ou l’ESP32-S3, utilisez USB Serial/JTAG ou UART. L’ESP32 d’origine prend uniquement en charge la liaison UART via CH340, CH343 ou CP2102.',
     manualReset: 'Si votre carte possède un bouton BOOT, maintenez-le enfoncé. Appuyez sur RESET (EN) et relâchez-le, puis relâchez BOOT et sélectionnez Continuer. Laissez le câble USB branché.',
-    ch340Baud: 'CH340 détecté. Cette connexion utilise un débit de {baud} bps.',
+    bridgeBaud: '{bridge} détecté. Cette connexion utilise un débit de {baud} bps.',
     inspectionTimeout: 'La carte n’a pas répondu à temps. Vérifiez la connexion et reconnectez la carte.',
     portBusyTitle: 'Port occupé',
     portUnavailableTitle: 'Port série indisponible',

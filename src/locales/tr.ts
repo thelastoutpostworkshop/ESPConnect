@@ -103,9 +103,9 @@ const tr = {
     },
   },
   dialogs: {
-    trialTarget: 'ESP32-C6, ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da UART kullanın. Orijinal ESP32 yalnızca CH340 veya CH343 üzerinden UART bağlantısını destekler.',
+    trialTarget: 'ESP32-C6, ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da UART kullanın. Orijinal ESP32 yalnızca CH340, CH343 veya CP2102 üzerinden UART bağlantısını destekler.',
     manualReset: 'Kartınızda BOOT düğmesi varsa basılı tutun. RESET (EN) düğmesine basıp bırakın, ardından BOOT düğmesini bırakın ve Devam Et seçeneğini seçin. USB kablosu bağlı kalsın.',
-    ch340Baud: 'CH340 algılandı. Bu bağlantı için {baud} bps kullanılıyor.',
+    bridgeBaud: '{bridge} algılandı. Bu bağlantı için {baud} bps kullanılıyor.',
     inspectionTimeout: 'Kart zamanında yanıt vermedi. Bağlantıyı kontrol edip kartı yeniden bağlayın.',
     portBusyTitle: 'Bağlantı noktası meşgul',
     portUnavailableTitle: 'Seri bağlantı noktası kullanılamıyor',

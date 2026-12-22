@@ -6686,11 +6686,15 @@ async function connect() {
         ? getUsbDeviceInfo(portDetails.usbVendorId, portDetails.usbProductId)
         : undefined;
 
-    if (espstubTrial && bridge?.productName === 'CH340' && typeof bridge.maxBaudrate === 'number') {
-      trialBaudLimit.value = bridge.maxBaudrate;
-      if (desiredBaud > bridge.maxBaudrate) {
-        showToast(t('dialogs.ch340Baud', { baud: bridge.maxBaudrate }), { color: 'warning' });
-        appendLog(`CH340 detected. Limiting flash operations to ${bridge.maxBaudrate} bps.`, '[ESPConnect-Debug]');
+    if (espstubTrial && bridge?.productName) {
+      // CP2102 variants share a USB ID. Keep the trial at a verified transfer
+      // rate without changing the hardware catalog or the saved preference.
+      const limit = bridge.productName === 'CP2102(n)' ? 921600
+        : bridge.productName === 'CH340' ? bridge.maxBaudrate : undefined;
+      trialBaudLimit.value = limit ?? null;
+      if (limit && desiredBaud > limit) {
+        showToast(t('dialogs.bridgeBaud', { bridge: bridge.productName, baud: limit }), { color: 'warning' });
+        appendLog(`${bridge.productName} detected. Limiting flash operations to ${limit} bps.`, '[ESPConnect-Debug]');
       }
     }
 

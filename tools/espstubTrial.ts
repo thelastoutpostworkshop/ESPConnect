@@ -1,6 +1,6 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. Assisted classic connections transfer UART ownership to the reader.
-import { createEsp32Session, inspectDevice as detectDevice, type DeviceInspection, type Esp32Session } from '../../ESPStub/client/src/auto';
+import { createEsp32Session, inspectDevice as detectDevice, usesRomBaudChange, type DeviceInspection, type Esp32Session } from '../../ESPStub/client/src/auto';
 import * as esp32 from '../../ESPStub/client/src/esp32';
 import * as esp32Diagnostics from '../../ESPStub/client/src/esp32-diagnostics';
 import * as s3 from '../../ESPStub/client/src/assembly';
@@ -16,7 +16,7 @@ import {
 } from '../../ESPStub/client/src/assembly';
 import { Timeout } from '../../ESPStub/client/src/serial';
 import { monitorSerialPort } from '../src/services/serialMonitor';
-import { DEFAULT_ROM_BAUD, getUsbDeviceInfo } from '../src/constants/usb';
+import { DEFAULT_ROM_BAUD } from '../src/constants/usb';
 import { filesystemEditor, filesystemView } from './espstubFilesystem';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
@@ -108,13 +108,10 @@ function describeDevice({ metadata, mac, esp32Details }: TrialDevice) {
   }
 }
 
-// Some CH340 boards miss direct high-speed SYNC even in download mode.
+// Some UART boards miss direct high-speed SYNC even in download mode.
 // Only the ROM entry uses 115200. The selected rate applies to the RAM transfer.
 function uartRates(port: SerialPort, rate: typeof uartBaudRates[number]) {
-  const { usbVendorId, usbProductId } = port.getInfo();
-  const ch340 = usbVendorId !== undefined && usbProductId !== undefined &&
-    getUsbDeviceInfo(usbVendorId, usbProductId)?.productName === 'CH340';
-  return ch340
+  return usesRomBaudChange(port.getInfo())
     ? { uartSyncBaudRate: DEFAULT_ROM_BAUD, uartBaudRate: rate } as const
     : { uartSyncBaudRate: rate };
 }
