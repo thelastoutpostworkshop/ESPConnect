@@ -41,7 +41,7 @@
         <v-select v-model="toolbarBaud" :items="selectingMonitorBaud ? monitorBaudOptions : baudrateOptions"
           :label="selectingMonitorBaud ? t('serialMonitor.trial.baudRate') : trialNativeUsb ? t('forms.uartBaudRate') : t('forms.baudRate')" density="compact"
           variant="outlined" hide-details class="status-select" data-testid="baud-select"
-          :disabled="trialNativeUsb || inspectionBusy || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
+          :disabled="inspectionBusy || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
         <v-menu offset-y>
           <template #activator="{ props }">
             <v-btn variant="text" class="language-toggle-btn" v-bind="props" :title="languageMenuTitle">
@@ -4750,6 +4750,7 @@ async function setConnectionBaud(targetBaud: string | number, options: SetBaudOp
 }
 
 watch(selectedBaud, async (value, oldValue) => {
+  // On native USB the menu only sets the preference for the next UART connection.
   if (suspendBaudWatcher || trialNativeUsb.value) {
     return;
   }

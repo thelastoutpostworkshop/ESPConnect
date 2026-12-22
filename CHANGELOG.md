@@ -9,7 +9,7 @@
 - The writer verifies every changed sector, then reloads the partition table and clears cached results. **Stop** finishes the active sector. The board may need a restore after an interruption.
 - Flash Tools shows the active UART rate during downloads, MD5 checks, programming, erasing and restoration. On native USB the trial shows USB Serial/JTAG.
 - Flash Tools in the trial downloads selected partitions, all partitions in one session, the used range or a custom region. **Download Entire Flash** compares two full reads before saving. **Compute MD5** runs on the ESP32-S3. Both operations support cancellation.
-- The trial defaults to 921600 baud on CH343 UART. Change the rate before connecting or between reads without losing cached files. On native USB the disabled selector keeps your UART preference visible. Device Info and download progress show USB Serial/JTAG.
+- The trial defaults to 921600 baud on CH343 UART. Change the rate before connecting or between reads without losing cached files. On native USB you can now change your preferred UART rate while connected. Device Info and download progress show USB Serial/JTAG.
 - The trial detects filesystem formats during Connect. Partitions shows the detected format alongside the declared subtype. Each filesystem tool lists only matching volumes.
 - **Read** loads the entire selected LittleFS, FATFS or SPIFFS partition once. The progress dialog shows the baud rate and exact byte counts. The trial uses TypeScript to decode files locally. You can preview and download any number of files without another board reset.
 - SPIFFS Tools groups files into virtual folders and reports block size and count, page size and pages in use.

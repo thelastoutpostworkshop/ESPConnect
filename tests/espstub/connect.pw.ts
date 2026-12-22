@@ -31,6 +31,7 @@ declare global {
       commands: number[];
       uploads: number[][];
       swapChip: () => void;
+      selectUartPort: () => void;
       reads: [number, number][];
       pauseAt?: number;
       hashes: [number, number][];
@@ -567,7 +568,7 @@ function installSerial({ scenario, target, volumes, flash }: {
     }
   }
 
-  const uart = scenario === 'uart' || scenario.endsWith('-uart');
+  let uart = scenario === 'uart' || scenario.endsWith('-uart');
   const port = {
     readable: null as ReadableStream<Uint8Array> | null,
     writable: null as WritableStream<Uint8Array> | null,
@@ -626,6 +627,7 @@ function installSerial({ scenario, target, volumes, flash }: {
     commands: [], reads: [], hashes: [], mutations: [], registers: [], requests: 0, baudRates: [], opens: 0, closes: 0,
     uploads: [],
     swapChip() { chipId = chipId === 16 ? 9 : 16; },
+    selectUartPort() { uart = true; },
     monitorTx: [], monitorResets: 0,
     emitText: text => rx.enqueue(encoder.encode(text)),
     endStream: () => rx.close(),
@@ -672,7 +674,7 @@ async function selectBaud(page: Page, rate: number) {
   const selector = page.getByTestId('baud-select');
   await expect(selector.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
   await selector.click();
-  const rates = page.getByRole('listbox', { name: 'Baud rate' });
+  const rates = page.getByRole('listbox', { name: /^(UART )?Baud rate$/i });
   await expect(rates.getByRole('option')).toHaveText(['115200', '460800', '921600', '1500000']);
   await rates.getByRole('option', { name: String(rate), exact: true }).click();
   await expect(selector).toContainText(String(rate));
@@ -698,10 +700,8 @@ for (const transport of ['usb', 'uart'] as const) {
     if (transport === 'usb') {
       await expect(summary).not.toContainText('Connection Baud');
       await expect(baud).toContainText('UART baud rate');
-      await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
-    } else {
-      await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
     }
+    await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
     await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
     await expect(summary).toContainText('Secure Boot');
     await expect(summary).toContainText(/0x164068/i);
@@ -767,6 +767,32 @@ for (const transport of ['usb', 'uart'] as const) {
   });
 }
 
+test('changes the UART preference while connected over USB and uses it on the next UART connection', async ({ page }) => {
+  const forbidden = await connect(page, 'usb');
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toContainText('USB Serial/JTAG');
+  await selectBaud(page, 460800);
+  await expect(summary).toContainText('USB Serial/JTAG');
+  await expect(summary).not.toContainText('Connection Baud');
+  expect(await page.evaluate(() => window.trial.baudRates)).toEqual([115200]);
+
+  await openApps(page);
+  await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+  await page.getByTestId('disconnect-btn').click();
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await page.evaluate(() => window.trial.selectUartPort());
+  await page.getByTestId('connect-btn').click();
+  await expect(summary).toContainText('460,800 bps');
+  await selectBaud(page, 1500000);
+  await expect(summary).toContainText('1,500,000 bps');
+  await openApps(page);
+  await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+  const { requests, opens, closes, baudRates } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([2, 4, 4]);
+  expect(baudRates).toEqual([115200, 115200, 460800, 1500000]);
+  expect(forbidden).toEqual([]);
+});
+
 test('detects H2 over native USB in one upload and detects S3 on the same port after reconnect', async ({ page }) => {
   const forbidden = await connect(page, 'usb', 1500000, 'ESP32-H2');
   const summary = page.getByTestId('device-summary');
@@ -784,7 +810,9 @@ test('detects H2 over native USB in one upload and detects S3 on the same port a
   await expect(page.getByTestId('connection-status')).toContainText('ESP32-H2');
   const baud = page.getByTestId('baud-select');
   await expect(baud).toContainText('1500000');
-  await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
+  await selectBaud(page, 460800);
+  await expect(summary).toContainText('USB Serial/JTAG');
+  await expect(summary).not.toContainText('Connection Baud');
   const first = await page.evaluate(() => window.trial);
   expect([first.requests, first.opens, first.closes]).toEqual([1, 1, 1]);
   expect(first.commands).toEqual([8, 0x14, 10, 10, 13, 5, 7, 6, 0xe2, 0xe9, 0xe3]);
@@ -799,6 +827,7 @@ test('detects H2 over native USB in one upload and detects S3 on the same port a
   const second = await page.evaluate(() => window.trial);
   expect([second.requests, second.opens, second.closes]).toEqual([2, 2, 2]);
   expect(second.baudRates).toEqual([115200, 115200]);
+  await expect(baud).toContainText('460800');
   expect(forbidden).toEqual([]);
 });
 
@@ -987,7 +1016,7 @@ for (const transport of ['usb', 'uart'] as const) {
       await page.getByRole('option', { name: '460800', exact: true }).click();
     } else {
       await expect(baud).toContainText('1500000');
-      await expect(baud.locator('.v-field')).toHaveClass(/v-field--disabled/);
+      await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
       await expect(page.locator('.monitor-shell')).toContainText('USB Serial/JTAG');
     }
     const commandsBefore = await page.evaluate(() => window.trial.commands);
@@ -1020,6 +1049,7 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(start).toBeEnabled();
     await expect(status).toHaveText('Stopped');
     await expect(output).toContainText('Boot 2 ☃');
+    await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
     const afterStop = await page.evaluate(() => window.trial);
     expect([afterStop.opens, afterStop.closes, afterStop.monitorResets]).toEqual([2, 2, 2]);
     expect(afterStop.commands).toEqual(commandsBefore);
