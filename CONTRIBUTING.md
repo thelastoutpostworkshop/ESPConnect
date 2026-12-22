@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `57d748d` or a compatible revision with all four chips, `includeEsp32Details` and `waitForReset`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `05c0025` or a compatible revision with all four chips, `includeEsp32Details`, `waitForReset` and `assistReset`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -29,7 +29,9 @@ npm run dev:espstub
 
 Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Use a CH340 (`1a86:7523`) or CH343 (`1a86:55d3`) UART bridge for classic ESP32. ESP32-S3, ESP32-H2 and ESP32-C6 also support native USB Serial/JTAG. C6 has been tested on hardware over native USB and in simulation over CH343 UART. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM response selects the inspector automatically, even when two boards use identical USB identifiers. For classic ESP32 the adapter verifies the ROM signature and eFuse security settings before upload. Unsupported chips and bridges stop before upload.
 
-For a D1 R32 or another board where DTR holds BOOT but RESET requires a button press, open [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1). Choose **Connect** and select the UART port. Wait for the prompt, press and release RESET, then select **Continue**. Each new ROM session needs a press, including the refresh after programming. Cancel or a two-minute timeout releases the port. Serial Monitor and native USB connections do not use this prompt.
+If automatic UART entry fails, leave the port open. When prompted, hold **BOOT** if present, tap **RESET** (EN), release **BOOT**, then select **Continue**. On a D1 R32 with only a RESET button, tap RESET and select **Continue**. The trial retries synchronization once on the same port. Later operations that enter the bootloader prompt again until you disconnect, including the refresh after programming.
+
+Use [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1) to go directly to the prompt. Cancel or a two-minute timeout releases the port. Serial Monitor and native USB connections skip this prompt.
 
 A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
 

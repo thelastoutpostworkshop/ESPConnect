@@ -32,6 +32,7 @@ const classicChip = {
 const additionalChips = [...riscvChips, classicChip] as const;
 
 type Scenario =
+  | 'classic-assisted-uart' | 'classic-silent-uart' | 'connect-timeout-usb' | 'security-timeout-uart'
   | 'classic-manual-uart' | 'classic-ch343-uart' | 'classic-magic-uart' | 'classic-zero-uart' | 'classic-encrypted-uart' | 'classic-unstable-uart'
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
@@ -478,6 +479,8 @@ function installSerial({ scenario, target, volumes, flash }: {
     }
     switch (op) {
       case 8:
+        if (scenario === 'classic-assisted-uart' && window.trial.commands.length <= 5) return;
+        if (scenario === 'classic-silent-uart' || scenario === 'connect-timeout-usb') return;
         if (scenario === 'monitor-connect-timeout-uart' && window.trial.opens === 1) return;
         if (scenario === 'monitor-timeout-uart' && window.trial.opens === 3) return;
         return reply();
@@ -492,6 +495,7 @@ function installSerial({ scenario, target, volumes, flash }: {
         window.trial.uploads.at(-1)!.push(...commandBody(frame).subarray(16));
         return reply();
       case 0x14: {
+        if (scenario === 'security-timeout-uart') return;
         if (chipId === 0 && scenario !== 'classic-zero-uart') {
           // The original ROM repeats INVALID_RECV_MSG with the preceding SYNC opcode.
           for (let i = 0; i < 8; i++) send(words(0x40801, 0, 0x501));
@@ -938,37 +942,102 @@ for (const [scenario, expected] of [
   });
 }
 
-for (const action of ['Continue', 'Cancel'] as const) {
-  test('holds BOOT until ' + action + ' in opt-in classic ESP32 manual reset mode', async ({ page }) => {
-    const forbidden = await connect(page, 'classic-manual-uart', undefined, 'ESP32');
-    const prompt = page.getByRole('dialog').filter({ hasText: 'Press and release RESET' });
-    await expect(prompt).toBeVisible();
-    const held = await page.evaluate(() => window.trial);
-    expect(held.signals).toEqual([[false, true], [true, false]]);
-    expect(held.commands).toEqual([]);
-    expect([held.opens, held.closes]).toEqual([1, 0]);
+const unansweredSync = [8, 8, 8, 8, 8];
+
+function resetPrompt(page: Page) {
+  return page.getByRole('dialog').filter({ hasText: /\bBOOT\b/ }).filter({ hasText: /\bRESET\b/ });
+}
+
+async function waitForUartReset(page: Page, expected: number[]) {
+  const prompt = resetPrompt(page);
+  await expect(prompt).toBeVisible();
+  const held = await page.evaluate(() => window.trial);
+  expect(held.signals.at(-1)).toEqual([true, false]); // DTR holds BOOT, RTS releases EN.
+  expect(held.commands).toEqual(expected);
+  expect([held.requests, held.opens, held.closes]).toEqual([1, 1, 0]);
+  return prompt;
+}
+
+for (const [mode, action] of [
+  ['opt-in', 'Continue'], ['opt-in', 'Cancel'],
+  ['guided', 'Continue'], ['guided', 'Cancel'],
+] as const) {
+  test('holds BOOT until ' + action + ' in ' + mode + ' classic ESP32 manual reset mode', async ({ page }) => {
+    const guided = mode === 'guided';
+    const forbidden = await connect(page, guided ? 'classic-assisted-uart' : 'classic-manual-uart', undefined, 'ESP32');
+    const initial = guided ? unansweredSync : [];
+    const prompt = await waitForUartReset(page, initial);
     await prompt.getByRole('button', { name: action, exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(1);
     const released = await page.evaluate(() => window.trial);
+    expect([released.requests, released.opens, released.closes]).toEqual([1, 1, 1]);
     expect(released.signals.slice(-2)).toEqual([[false, true], [false, false]]);
     if (action === 'Continue') {
       await expect(page.getByTestId('device-summary')).toContainText('ESP32-D0WDQ6-V3');
-      expect(released.signals[2]).toEqual([false, false]);
-      expect(released.commands.slice(0, 2)).toEqual([8, 0x14]);
+      expect(released.signals.at(-3)).toEqual([false, false]);
+      expect(released.commands.slice(0, initial.length + 2)).toEqual([...initial, 8, 0x14]);
       expect(released.uploads).toEqual(esp32UartFirmware.segments.map(segment => [...segment.data]));
       // A later read enters the ROM again and requires a fresh button press.
       await page.getByText('Apps', { exact: true }).click();
       await expect(prompt).toBeVisible();
-      expect(await page.evaluate(() => window.trial.commands)).toEqual(released.commands);
+      const followup = await page.evaluate(() => window.trial);
+      expect([followup.requests, followup.opens, followup.closes]).toEqual([1, 2, 1]);
+      expect(followup.signals.at(-1)).toEqual([true, false]);
+      expect(followup.commands).toEqual(released.commands);
       await prompt.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(page.locator('.apps-tab__card')).toHaveCount(3);
-      expect(await page.evaluate(() => window.trial.closes)).toBe(2);
+      const finished = await page.evaluate(() => window.trial);
+      expect(finished.commands.slice(released.commands.length, released.commands.length + 2)).toEqual([8, 10]);
+      expect(finished.closes).toBe(2);
     } else {
       await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
       await expect(page.getByTestId('connect-btn')).toBeEnabled();
-      expect(released.commands).toEqual([]);
+      expect(released.commands).toEqual(initial);
     }
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('dismisses guided UART reset on unplug without a second SYNC sequence', async ({ page }) => {
+  const forbidden = await connect(page, 'classic-assisted-uart', undefined, 'ESP32');
+  const prompt = await waitForUartReset(page, unansweredSync);
+  await page.evaluate(() => window.trial.unplug());
+  await expect(prompt).toBeHidden();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  const { requests, opens, closes, commands, uploads } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 1, 1]);
+  expect(commands).toEqual(unansweredSync);
+  expect(uploads).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
+test('stops classic ESP32 after a single guided UART retry when SYNC stays silent', async ({ page }) => {
+  const forbidden = await connect(page, 'classic-silent-uart', undefined, 'ESP32');
+  const prompt = await waitForUartReset(page, unansweredSync);
+  await prompt.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByText('The board did not respond in time.', { exact: false })).toBeVisible();
+  await expect(prompt).toBeHidden();
+  const { requests, opens, closes, commands, signals } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 1, 1]);
+  expect(commands).toEqual([...unansweredSync, ...unansweredSync]);
+  expect(signals.slice(-2)).toEqual([[false, true], [false, false]]);
+  expect(forbidden).toEqual([]);
+});
+
+for (const [scenario, expected] of [
+  ['connect-timeout-usb', unansweredSync],
+  ['security-timeout-uart', [8, 0x14]],
+] as const) {
+  test('skips guided UART reset on ' + scenario, async ({ page }) => {
+    const forbidden = await connect(page, scenario);
+    const timeout = page.getByRole('dialog').filter({ hasText: 'The board did not respond in time.' });
+    await expect(timeout).toBeVisible({ timeout: 10_000 });
+    await expect(resetPrompt(page)).toBeHidden();
+    const { requests, opens, closes, commands } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 1, 1]);
+    expect(commands).toEqual(expected);
     expect(forbidden).toEqual([]);
   });
 }
@@ -1409,8 +1478,9 @@ for (const fault of ['monitor-timeout-uart', 'monitor-swap'] as const) {
     await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
     const { commands, opens, closes } = await page.evaluate(() => window.trial);
     expect([opens, closes]).toEqual([3, 3]);
+    await expect(resetPrompt(page)).toBeHidden();
     expect(commands.slice(commands.lastIndexOf(0xe3) + 1))
-      .toEqual(fault === 'monitor-timeout-uart' ? [8, 8, 8, 8, 8] : [8, 0x14, 10, 10]);
+      .toEqual(fault === 'monitor-timeout-uart' ? unansweredSync : [8, 0x14, 10, 10]);
     await page.getByTestId('connect-btn').click();
     await openApps(page);
     await expect(page.locator('.apps-tab__card')).toHaveCount(3);
@@ -1435,13 +1505,18 @@ test('Serial Monitor retires the selection if the port fails to close', async ({
   expect(forbidden).toEqual([]);
 });
 
-test('Serial Monitor can start after a Connect timeout and a successful retry', async ({ page }) => {
+test('Serial Monitor can start after cancelling guided UART reset and reconnecting normally', async ({ page }) => {
   const forbidden = await connect(page, 'monitor-connect-timeout-uart');
-  const dialog = page.getByRole('dialog').filter({ hasText: 'The board did not respond in time.' });
-  await dialog.getByRole('button', { name: 'Got it' }).click();
-  expect(await page.evaluate(() => window.trial.commands)).toEqual([8, 8, 8, 8, 8]);
+  const prompt = await waitForUartReset(page, unansweredSync);
+  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  const cancelled = await page.evaluate(() => window.trial);
+  expect(cancelled.closes).toBe(1);
+  expect(cancelled.commands).toEqual(unansweredSync);
   await page.getByTestId('connect-btn').click();
   const { output, start, stop } = await selectMonitor(page);
+  await expect(prompt).toBeHidden();
+  expect(await page.evaluate(() => window.trial.commands.slice(5, 7))).toEqual([8, 0x14]);
   await start.click();
   await expect(output).toContainText('Boot 1');
   await stop.click();

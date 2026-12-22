@@ -5338,7 +5338,7 @@ function applyRegisterGuide(chipKey: string | null | undefined, diagnostics?: In
   });
 }
 
-// Opt-in for boards with DTR wired to BOOT and a physical RESET button.
+// The port is already open and DTR holds BOOT while the user resets the board.
 // This runs only at UART download entry, never for final reset or Serial Monitor.
 async function waitForBoardReset(signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -6531,7 +6531,7 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     pendingInspection = controller;
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog,
-      () => effectiveBaud.value, manualReset ? waitForBoardReset : undefined);
+      () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure');
     controller.signal.throwIfAborted();
     trialNativeUsb.value = result.transport === 'usb';
     lastConnectionWasH2Uart = result.esp.chipId === 16 && result.transport === 'uart';

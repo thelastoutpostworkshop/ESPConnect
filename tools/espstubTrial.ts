@@ -353,7 +353,9 @@ function createReader(
   };
 }
 
-export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud, waitForReset) => {
+export const inspectBoard: InspectBoard = async (
+  port, signal, log, selectedBaud, promptReset, resetMode = 'manual',
+) => {
   // Each short session opens at the current preference. Native USB ignores the UART rate.
   function selectedRate() {
     const value = selectedBaud();
@@ -365,9 +367,18 @@ export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud
   const onLog: Log = (direction, message) => {
     if (direction === 'info') log(message);
   };
+  // Remember assistance for this reader only. Each later operation starts a fresh ROM session.
+  let waitForReset = resetMode === 'manual' ? promptReset : undefined;
+  const assistReset = resetMode === 'on-failure' && promptReset
+    ? async (abort?: AbortSignal) => {
+      await promptReset(abort);
+      waitForReset = promptReset;
+    }
+    : undefined;
   const snapshot = await detectDevice(port, onLog, {
     // ESPStub can support additional chips before this adapter has their metadata and tools.
-    signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true, uartSyncBaudRate: selectedRate(), waitForReset,
+    signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true,
+    uartSyncBaudRate: selectedRate(), waitForReset, assistReset,
   }).catch(error => {
     if (error instanceof Timeout) throw new DOMException('Device inspection timed out', 'TimeoutError');
     if (error instanceof Error && (error.message === 'Unsupported ROM chip ID' ||

@@ -104,7 +104,7 @@ const vi = {
   },
   dialogs: {
     trialTarget: 'Dùng USB Serial/JTAG hoặc UART cho ESP32-C6, ESP32-H2 hoặc ESP32-S3. ESP32 đời đầu chỉ hỗ trợ UART qua CH340 hoặc CH343.',
-    manualReset: 'Nhấn và thả nút RESET trên bo mạch một lần, sau đó chọn Tiếp tục. Giữ nguyên kết nối cáp USB.',
+    manualReset: 'Nếu bo mạch có nút BOOT, hãy nhấn giữ nút này. Nhấn rồi thả nút RESET (EN), sau đó thả nút BOOT và chọn Tiếp tục. Giữ nguyên kết nối cáp USB.',
     ch340Baud: 'Đã phát hiện CH340. Kết nối này dùng tốc độ {baud} bps.',
     inspectionTimeout: 'Bo mạch không phản hồi kịp thời. Hãy kiểm tra kết nối và kết nối lại bo mạch.',
     portBusyTitle: 'Cổng đang bận',
