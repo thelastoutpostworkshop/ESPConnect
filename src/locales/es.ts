@@ -527,7 +527,7 @@ const es = {
       pagesInUse: 'Páginas en uso',
       otherFormat: 'Se detectó {fs} en esta partición. Selecciona una partición {expected} para explorar sus archivos.',
       downloadFailed: 'No se pudo guardar el archivo. Vuelve a descargarlo.',
-      hint: 'Selecciona {action} para leer toda la partición y reiniciar la placa. Las vistas previas y las descargas usan los archivos en caché.',
+      hint: 'La partición completa se carga automáticamente. Cada lectura reinicia la placa. Selecciona {action} para actualizar. Las vistas previas y las descargas usan los archivos en caché.',
       reading: 'Leyendo {name} a {baud} bps...',
       progress: 'Leyendo {name} a {baud} bps - {read} de {total} bytes',
       stopping: 'Deteniendo la carga de {fs}...',
@@ -625,9 +625,6 @@ const es = {
       connection: 'No se pudo verificar el dispositivo o leer NVS. Vuelve a conectarte para intentarlo de nuevo.',
     },
     title: 'Inspector NVS',
-    experimentalTooltip:
-      'Función experimental: la salida puede estar incompleta o ser inexacta.',
-    experimentalBadge: 'Experimental',
     partitionSelectLabel: 'Nombre de la partición',
     readButton: 'Leer NVS',
     versionLabel: 'NVS v{version}',

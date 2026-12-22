@@ -112,7 +112,7 @@
             <v-window-item value="nvs">
               <NvsInspectorTab v-if="connected" :partitions="nvsPartitions" :selected-partition-id="nvsState.selectedId"
                 :loading="nvsState.loading" :status="nvsState.status" :error="nvsDisplayError" :result="nvsState.result"
-                :manual-read="espstubTrial" :has-partition="hasNvsPartitionSelected"
+                :auto-read-on-mount="!espstubTrial" :has-partition="hasNvsPartitionSelected"
                 @select-partition="handleSelectNvsPartition"
                 @read-nvs="handleReadNvs" />
               <DisconnectedState v-else icon="mdi-database-search" :min-height="420"
@@ -3254,7 +3254,9 @@ function computeFatfsDiff() {
 
 function handleSelectNvsPartition(partitionId: string | number | null) {
   if (nvsState.loading) return;
-  nvsState.selectedId = normalizePartitionId(partitionId);
+  const id = normalizePartitionId(partitionId);
+  if (espstubTrial && id === nvsState.selectedId) return;
+  nvsState.selectedId = id;
   nvsState.issue = null;
   nvsState.result = null;
   nvsState.error = null;
@@ -4271,6 +4273,7 @@ async function onFilesystemConnectionFailure(expected: string) {
 
 const {
   read: readInspectedSpiffs,
+  ensureLoaded: ensureInspectedSpiffs,
   getFile: getCachedSpiffsFile,
   select: selectInspectedSpiffs,
   navigate: navigateInspectedSpiffs,
@@ -4283,6 +4286,7 @@ const {
 } = useFilesystemInspection(spiffsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
 const {
   read: readInspectedLittlefs,
+  ensureLoaded: ensureInspectedLittlefs,
   getFile: getCachedLittlefsFile,
   select: selectInspectedLittlefs,
   navigate: navigateInspectedLittlefs,
@@ -4294,6 +4298,7 @@ const {
 } = useFilesystemInspection(littlefsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure);
 const {
   read: readInspectedFatfs,
+  ensureLoaded: ensureInspectedFatfs,
   getFile: getCachedFatfsFile,
   select: selectInspectedFatfs,
   navigate: navigateInspectedFatfs,
@@ -4891,6 +4896,24 @@ watch(
     }
   }
 );
+
+if (espstubTrial) {
+  // A user may switch tabs during another read. When the port is free, only
+  // load the selection that is still visible. Never preload on Connect.
+  const canInspect = computed(() =>
+    connected.value && !!inspectionReader.value && !busy.value && !inspectionBusy.value,
+  );
+  watch(
+    [activeTab, canInspect, nvsSelectedPartition, spiffsSelectedPartition, littlefsSelectedPartition, fatfsSelectedPartition],
+    ([tab, ready]) => {
+      if (!ready) return;
+      if (tab === 'nvs' && !nvsState.result && !nvsState.issue) void handleReadNvs();
+      if (tab === 'spiffs') void ensureInspectedSpiffs(inspectionBaud.value, spiffsSelectedPartition.value?.label);
+      if (tab === 'littlefs') void ensureInspectedLittlefs(inspectionBaud.value);
+      if (tab === 'fatfs') void ensureInspectedFatfs(inspectionBaud.value, fatfsSelectedPartition.value?.label);
+    },
+  );
+}
 
 function parseRegisterWord(input: string): number | null {
   const text = input?.trim() ?? '';

@@ -6,16 +6,7 @@
 
     <v-card variant="tonal" prepend-icon="mdi-database-search">
       <template v-slot:title>
-        <div class="d-flex align-center gap-2 flex-wrap">
-          <span class="font-weight-black">{{ t('nvsInspector.title') }}</span>
-          <v-tooltip :text="t('nvsInspector.experimentalTooltip')" location="bottom">
-            <template #activator="{ props: tooltipProps }">
-              <v-chip v-bind="tooltipProps" color="warning" variant="tonal">
-                {{ t('nvsInspector.experimentalBadge') }}
-              </v-chip>
-            </template>
-          </v-tooltip>
-        </div>
+        <span class="font-weight-black">{{ t('nvsInspector.title') }}</span>
       </template>
 
       <v-card-text class="d-flex flex-column gap-4">
@@ -110,11 +101,11 @@
         <v-window v-model="activeTab">
           <v-window-item value="keys">
             <div class="d-flex flex-column gap-4">
-              <v-alert v-if="!result" type="info" variant="tonal" border="start">
+              <v-alert v-if="!result && !loading && hasPartition" type="info" variant="tonal" border="start">
                 {{ t('nvsInspector.keys.emptyState') }}
               </v-alert>
 
-            <template v-else>
+            <template v-else-if="result">
               <v-card variant="tonal">
         <v-card-title class="d-flex align-center justify-space-between">
             <div class="d-flex align-center gap-2 flex-wrap">
@@ -284,11 +275,11 @@
 
         <v-window-item value="pages">
           <div class="d-flex flex-column gap-4">
-              <v-alert v-if="!result" type="info" variant="tonal" border="start">
+              <v-alert v-if="!result && !loading && hasPartition" type="info" variant="tonal" border="start">
                 {{ t('nvsInspector.pages.emptyState') }}
               </v-alert>
 
-            <v-card v-else variant="tonal">
+            <v-card v-else-if="result" variant="tonal">
                 <v-card-title class="nvs-inspector__pages-title">
                   <span>{{ t('nvsInspector.pages.title') }}</span>
                   <v-chip size="small" variant="tonal" color="primary" class="nvs-inspector__pages-summary">
@@ -447,7 +438,7 @@ const props = defineProps<{
   status: string;
   error: string | null;
   result: NvsViewResult | null;
-  manualRead?: boolean;
+  autoReadOnMount: boolean;
   hasPartition: boolean;
 }>();
 
@@ -476,7 +467,7 @@ const autoReadRequested = ref(false);
 watch(
   [() => props.partitions.length, () => props.loading, () => props.result],
   ([partitionCount, loading, result]) => {
-    if (props.manualRead || autoReadRequested.value) return;
+    if (!props.autoReadOnMount || autoReadRequested.value) return;
     if (loading) return;
     if (result) {
       autoReadRequested.value = true;

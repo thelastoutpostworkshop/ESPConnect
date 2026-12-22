@@ -109,6 +109,13 @@ export function useFilesystemInspection(
     return bytes;
   }
 
+  function ensureLoaded(baud: number | null, partitionLabel?: string) {
+    // An empty volume is cached too. Only an explicit refresh or a new
+    // selection may retry a failed or cancelled read.
+    if (cached || issue.value || state.loadCancelled) return;
+    return read(baud, partitionLabel);
+  }
+
   async function read(baud: number | null, partitionLabel?: string) {
     const device = reader.value;
     const offset = state.selectedId;
@@ -162,5 +169,5 @@ export function useFilesystemInspection(
     }
   }
 
-  return { read, getFile, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
+  return { read, ensureLoaded, getFile, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
 }
