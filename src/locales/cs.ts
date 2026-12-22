@@ -103,7 +103,9 @@ const cs = {
     },
   },
   dialogs: {
-    trialTarget: 'Pro ESP32-C6, ESP32-H2 nebo ESP32-S3 použijte USB Serial/JTAG nebo UART přes CH343.',
+    trialTarget: 'Pro ESP32-C6, ESP32-H2 nebo ESP32-S3 použijte USB Serial/JTAG nebo UART. Původní ESP32 podporuje pouze UART přes CH340 nebo CH343.',
+    manualReset: 'Jednou stiskněte a uvolněte tlačítko RESET na desce a poté zvolte Pokračovat. Kabel USB nechte připojený.',
+    ch340Baud: 'Byl zjištěn CH340. Pro toto připojení se použije rychlost {baud} bps.',
     inspectionTimeout: 'Deska neodpověděla včas. Zkontrolujte připojení a desku znovu připojte.',
     portBusyTitle: 'Port je obsazený',
     portUnavailableTitle: 'Sériový port není dostupný',

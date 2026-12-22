@@ -103,7 +103,9 @@ const de = {
     },
   },
   dialogs: {
-    trialTarget: 'Verwenden Sie für ESP32-C6, ESP32-H2 oder ESP32-S3 USB Serial/JTAG oder UART über CH343.',
+    trialTarget: 'Verwende für ESP32-C6, ESP32-H2 oder ESP32-S3 USB Serial/JTAG oder UART. Der ursprüngliche ESP32 unterstützt nur UART über CH340 oder CH343.',
+    manualReset: 'Drücke einmal die RESET-Taste auf dem Board und lass sie wieder los. Wähle dann Weiter. Lass das USB-Kabel angeschlossen.',
+    ch340Baud: 'CH340 erkannt. Diese Verbindung verwendet {baud} bps.',
     inspectionTimeout: 'Das Board hat nicht rechtzeitig geantwortet. Prüfe die Verbindung und verbinde das Board erneut.',
     portBusyTitle: 'Port belegt',
     portUnavailableTitle: 'Serieller Port nicht verfügbar',

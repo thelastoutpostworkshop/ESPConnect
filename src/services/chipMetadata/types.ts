@@ -1,4 +1,5 @@
 export interface ChipMetadata {
+  variant?: string;
   description: string | undefined;
   features: string[] | undefined;
   crystalFreq: number | undefined;

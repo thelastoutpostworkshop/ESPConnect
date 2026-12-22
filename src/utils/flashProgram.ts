@@ -1,4 +1,5 @@
 import type { FlashChange } from '../services/deviceBackend';
+import { BOOTLOADER_FLASH_OFFSET as esp32BootOffset, IMAGE_CHIP_ID as ESP32 } from '../services/chipMetadata/esp32';
 
 export const sectorSize = 4096;
 export const maxProgramBytes = 0x1000000;
@@ -31,8 +32,15 @@ type Operation =
 
 // Build one non-overlapping batch before the writer opens. ESPStub snapshots and
 // verifies every sector, preserving both edges for ordinary unaligned writes.
-export function planFlash(change: FlashChange, capacity: number): Operation[] {
-  if (!Number.isSafeInteger(capacity) || capacity < sectorSize || capacity % sectorSize || capacity > maxProgramBytes) {
+export function planFlash(
+  change: FlashChange,
+  capacity: number,
+  chipId: number,
+  entries: readonly { type: number; offset: number }[] = [],
+): Operation[] {
+  const bootOffset = chipId === ESP32 ? esp32BootOffset : 0;
+  const afterBoot = bootOffset + sectorSize;
+  if (!Number.isSafeInteger(capacity) || capacity < afterBoot || capacity % sectorSize || capacity > maxProgramBytes) {
     throw new RangeError('Unsupported flash capacity');
   }
   const offset = change.kind === 'restore' ? 0 : change.offset;
@@ -42,6 +50,16 @@ export function planFlash(change: FlashChange, capacity: number): Operation[] {
     if (offset % sectorSize || length % sectorSize) throw new RangeError('Expected whole sectors');
     return [{ type: 'erase', offset, length }];
   }
+  // A merged image or backup can start with an empty sector on classic ESP32.
+  // Check both boot positions even when the source and destination chips differ.
+  // Data partitions can legitimately contain a firmware image for another chip.
+  if (offset === 0 || entries.some(entry => entry.type === 0 && entry.offset === offset)) {
+    checkFirmwareTarget(change.bytes, chipId);
+  }
+  if (offset <= esp32BootOffset && offset + length > esp32BootOffset) {
+    checkFirmwareTarget(change.bytes.subarray(esp32BootOffset - offset), chipId);
+  }
+
   if (change.kind === 'write' && !change.eraseFirst) {
     if (length === capacity) throw new RangeError('A full image requires a restore');
     return [{ type: 'write', offset, bytes: new Uint8Array(change.bytes) }];
@@ -60,7 +78,8 @@ export function planFlash(change: FlashChange, capacity: number): Operation[] {
   }
   // On a blank device, install the boot header only after the rest of the image verifies.
   const batch: Operation[] = [];
-  if (capacity > sectorSize) batch.push({ type: 'write', offset: sectorSize, bytes: image.subarray(sectorSize) });
-  batch.push({ type: 'write', offset: 0, bytes: image.subarray(0, sectorSize) });
+  if (capacity > afterBoot) batch.push({ type: 'write', offset: afterBoot, bytes: image.subarray(afterBoot) });
+  if (bootOffset > 0) batch.push({ type: 'write', offset: 0, bytes: image.subarray(0, bootOffset) });
+  batch.push({ type: 'write', offset: bootOffset, bytes: image.subarray(bootOffset, afterBoot) });
   return batch;
 }

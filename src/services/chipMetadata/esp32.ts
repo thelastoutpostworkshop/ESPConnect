@@ -62,12 +62,87 @@ export const SPI_W0_OFFS = 0x80;
 export const SPI_MOSI_DLEN_OFFS = 0x28;
 export const SPI_MISO_DLEN_OFFS = 0x2c;
 
-// type Loader = {
-//   chipName?: string;
-//   chipRevision?: number;
-//   macAddr?: () => number[];
-//   readReg: (addr: number) => Promise<number>;
-// };
+// Keep the default loader independent of the trial. The adapter supplies
+// decoded ESPStub fields and optional ROM samples from the same session.
+interface Esp32Fields {
+  macAddress: string;
+  pkgVersion: number;
+  majorVersion: number;
+  minorVersion: number;
+  singleCore: boolean;
+  bluetoothDisabled: boolean;
+  ratedMHz?: number;
+  codingScheme: number;
+  vrefCalibrated?: boolean;
+  blk3PartiallyReserved?: boolean;
+  uartDivider?: number;
+  uartBaudRate?: number;
+}
+
+// ESP-IDF components/soc/esp32/include/soc/efuse_defs.h and
+// components/esp_hw_support/port/esp32/chip_info.c.
+function esp32Variant({ pkgVersion, singleCore, majorVersion }: Esp32Fields): string {
+  const rev3 = majorVersion === 3;
+  switch (pkgVersion) {
+    case 0: return singleCore ? 'ESP32-S0WDQ6' : rev3 ? 'ESP32-D0WDQ6-V3' : 'ESP32-D0WDQ6';
+    case 1: return singleCore ? 'ESP32-S0WD' : rev3 ? 'ESP32-D0WD-V3' : 'ESP32-D0WD';
+    case 2: return 'ESP32-D2WD';
+    case 4: return 'ESP32-U4WDH';
+    case 5: return rev3 ? 'ESP32-PICO-V3' : 'ESP32-PICO-D4';
+    case 6: return 'ESP32-PICO-V3-02';
+    case 7: return 'ESP32-D0WDR2-V3';
+    default: return 'Unknown ESP32';
+  }
+}
+
+function crystalFromUart({ uartDivider, uartBaudRate }: Esp32Fields): number | undefined {
+  if (
+    uartDivider === undefined || !Number.isInteger(uartDivider) || uartDivider <= 0 || uartDivider > 0xffffffff ||
+    uartBaudRate === undefined || !Number.isInteger(uartBaudRate) || uartBaudRate <= 0
+  ) return undefined;
+
+  // UART_CLKDIV_REG holds the integer in bits 19:0 and sixteenths in 23:20.
+  const divider = (uartDivider & UART_CLKDIV_MASK) + ((uartDivider >>> 20) & 0xf) / 16;
+  const measured = (uartBaudRate * divider) / 1_000_000 / XTAL_CLK_DIVIDER;
+  // Use esptool's 1 MHz tolerance. Leave ambiguous or implausible readings unset.
+  const matches = [24, 26, 40].filter(mhz => Math.abs(measured - mhz) <= 1);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function describeEsp32(fields: Esp32Fields): ChipMetadata {
+  const { macAddress, pkgVersion, majorVersion, minorVersion, ratedMHz } = fields;
+  const features = ['Wi-Fi'];
+  if (!fields.bluetoothDisabled) features.push('BT');
+  features.push(fields.singleCore ? 'Single Core' : 'Dual Core');
+  if (ratedMHz !== undefined) features.push(`${ratedMHz}MHz`);
+  if ([2, 4, 5, 6].includes(pkgVersion)) features.push('Embedded Flash');
+  if (pkgVersion === 6 || pkgVersion === 7) features.push('Embedded PSRAM');
+  if (fields.vrefCalibrated) features.push('VRef calibration in efuse');
+  if (fields.blk3PartiallyReserved) features.push('BLK3 partially reserved');
+  // ESP-IDF esp_efuse_table.csv maps both 0 and 3 to uncoded blocks.
+  const scheme = ['None', '3/4', 'Repeat (UNSUPPORTED)', 'None'][fields.codingScheme];
+  if (scheme) features.push(`Coding Scheme ${scheme}`);
+
+  const variant = esp32Variant(fields);
+  return {
+    variant,
+    description: `${variant} (revision v${majorVersion}.${minorVersion})`,
+    features,
+    crystalFreq: crystalFromUart(fields),
+    macAddress,
+    pkgVersion,
+    // ESPConnect's classic ECO labels use the major revision alone.
+    chipRevision: majorVersion,
+    majorVersion,
+    minorVersion,
+    flashVendor: undefined,
+    psramVendor: undefined,
+    flashCap: undefined,
+    psramCap: undefined,
+    blockVersionMajor: undefined,
+    blockVersionMinor: undefined,
+  };
+}
 
 export async function readEsp32Metadata(loader: ESPLoader, baud: number): Promise<ChipMetadata> {
   const readEfuse = async (offset: number) => loader.readRegister(EFUSE_RD_REG_BASE + 4 * offset);

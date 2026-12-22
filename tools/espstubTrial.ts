@@ -1,6 +1,8 @@
 // Linked only by the ESPStub development server. The application owns the port
 // selection. inspectDevice owns open/reset, the single RAM upload and cleanup.
 import { inspectDevice as detectDevice, type DeviceInspection } from '../../ESPStub/client/src/auto';
+import * as esp32 from '../../ESPStub/client/src/esp32';
+import * as esp32Diagnostics from '../../ESPStub/client/src/esp32-diagnostics';
 import * as s3 from '../../ESPStub/client/src/assembly';
 import * as h2 from '../../ESPStub/client/src/h2';
 import * as c6 from '../../ESPStub/client/src/c6';
@@ -18,19 +20,27 @@ import { filesystemEditor, filesystemView } from './espstubFilesystem';
 import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
+import { describeEsp32, IMAGE_CHIP_ID as ESP32 } from '../src/services/chipMetadata/esp32';
 import { describeEsp32S3, IMAGE_CHIP_ID as S3 } from '../src/services/chipMetadata/esp32s3';
 import { describeEsp32H2, IMAGE_CHIP_ID as H2 } from '../src/services/chipMetadata/esp32h2';
 import { describeEsp32C6, IMAGE_CHIP_ID as C6 } from '../src/services/chipMetadata/esp32c6';
-import { buildSecurityFacts } from '../src/services/securityInfo';
-import { checkFirmwareTarget, maxProgramBytes, planFlash, sectorSize } from '../src/utils/flashProgram';
+import { buildEsp32SecurityFacts, buildSecurityFacts } from '../src/services/securityInfo';
+import { maxProgramBytes, planFlash, sectorSize } from '../src/utils/flashProgram';
 import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReader, InspectBoard } from '../src/services/deviceBackend';
 
 // Detect once. Every later session uses the chip-specific entry point, including
 // the refresh after a write. A different chip on the same port must fail in ROM.
-type TrialDevice = s3.DeviceInspection | h2.DeviceInspection | c6.DeviceInspection;
-type TrialScan = s3.Scan | h2.Scan | c6.Scan;
-const supportedChipIds = [S3, H2, C6] as const;
+type TrialDevice = (esp32.DeviceInspection | s3.DeviceInspection | h2.DeviceInspection | c6.DeviceInspection)
+  & Pick<DeviceInspection, 'esp32Details'>;
+type TrialScan = esp32.Scan | s3.Scan | h2.Scan | c6.Scan;
+const supportedChipIds = [ESP32, S3, H2, C6] as const;
 const targets = {
+  [ESP32]: {
+    inspector: esp32,
+    diagnostics: esp32Diagnostics,
+    registers: esp32Diagnostics.esp32Registers,
+    loadWriter: () => import('../../ESPStub/client/src/esp32-programmer'),
+  },
   [S3]: {
     inspector: s3,
     diagnostics: s3Diagnostics,
@@ -88,8 +98,9 @@ function requireTrialTarget(device: DeviceInspection): asserts device is TrialDe
   }
 }
 
-function describeDevice({ metadata, mac }: TrialDevice) {
+function describeDevice({ metadata, mac, esp32Details }: TrialDevice) {
   switch (metadata.chipId) {
+    case ESP32: return describeEsp32({ ...metadata, ...esp32Details, macAddress: mac });
     case S3: return describeEsp32S3({ ...metadata, macAddress: mac });
     case H2: return describeEsp32H2({ ...metadata, macAddress: mac });
     case C6: return describeEsp32C6({ ...metadata, macAddress: mac });
@@ -101,6 +112,7 @@ function createReader(
   device: TrialDevice,
   log: Log,
   selectedRate: () => (typeof uartBaudRates)[number],
+  waitForReset?: ScanOptions['waitForReset'],
 ): InspectionReader {
   const { table, mac, jedec } = device;
   const { inspector, diagnostics, registers, loadWriter } = targets[device.metadata.chipId];
@@ -148,7 +160,7 @@ function createReader(
     fromTable: boolean,
     cancel: AbortSignal | undefined,
     run: (options: Pick<ScanOptions, 'expectedMac' | 'expectedJedec' | 'tableOffset' | 'expectedTable' |
-      'signal' | 'uartSyncBaudRate'>) => Promise<T>,
+      'signal' | 'uartSyncBaudRate' | 'waitForReset'>) => Promise<T>,
   ): Promise<T> {
     return exclusive(async () => {
       const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
@@ -156,7 +168,7 @@ function createReader(
       if (fromTable && !layout) throw new Error('Partition table unavailable');
       const uartSyncBaudRate = selectedRate();
       log('info', device.transport === 'uart' ? `Opening UART at ${uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
-      const result = await run({ ...identity, ...(fromTable && layout), signal: active, uartSyncBaudRate });
+      const result = await run({ ...identity, ...(fromTable && layout), signal: active, uartSyncBaudRate, waitForReset });
       active.throwIfAborted();
       return result;
     });
@@ -174,13 +186,7 @@ function createReader(
     !capacity || capacity > maxProgramBytes || device.security.unknownFlags ? null : {
       capacity,
       async run(change, cancel, onProgress) {
-        // Equal-capacity backups can belong to different chips. Keep arbitrary
-        // data partitions writable, even if their contents include a firmware file.
-        if (change.kind === 'restore' || (change.kind === 'write' && (change.offset === 0 ||
-            entries.some(entry => entry.type === 0 && entry.offset === change.offset)))) {
-          checkFirmwareTarget(change.bytes, device.metadata.chipId);
-        }
-        const operations = planFlash(change, capacity);
+        const operations = planFlash(change, capacity, device.metadata.chipId, entries);
         return session(Boolean(layout), cancel, async settings => {
           // A failed write can also change the layout. Never reuse the old reader after an attempt.
           retired = true;
@@ -196,7 +202,7 @@ function createReader(
           onProgress({ phase: 'refresh', completed: verifiedBytes, total: verifiedBytes });
           log('info', 'Flash verified. Inspecting the updated partition table.');
           const updated = await inspector.inspectDevice(port, log, {
-            signal, expectedMac: mac, uartSyncBaudRate, detectFilesystems: true,
+            signal, expectedMac: mac, uartSyncBaudRate, waitForReset, detectFilesystems: true,
           });
           requireTrialTarget(updated);
           if (updated.metadata.chipId !== device.metadata.chipId || updated.jedec !== jedec ||
@@ -206,7 +212,7 @@ function createReader(
           return {
             verifiedBytes,
             snapshot: {
-              reader: createReader(port, updated, log, selectedRate),
+              reader: createReader(port, updated, log, selectedRate, waitForReset),
               flashBytes: updated.metadata.flashBytes,
               table: updated.table,
             },
@@ -233,12 +239,12 @@ function createReader(
       registers,
       read(address) {
         return session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-          diagnostics.readRegister(port, address, { expectedMac: mac, signal, uartSyncBaudRate }));
+          diagnostics.readRegister(port, address, { expectedMac: mac, signal, uartSyncBaudRate, waitForReset }));
       },
       async test(address, value, mask) {
         try {
           const result = await session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-            diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate }));
+            diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate, waitForReset }));
           return { status: 'ok', ...result };
         } catch (error) {
           if (error instanceof RegisterTestRefusedError) return { status: 'refused' };
@@ -347,7 +353,7 @@ function createReader(
   };
 }
 
-export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud) => {
+export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud, waitForReset) => {
   // Each short session opens at the current preference. Native USB ignores the UART rate.
   function selectedRate() {
     const value = selectedBaud();
@@ -361,7 +367,7 @@ export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud
   };
   const snapshot = await detectDevice(port, onLog, {
     // ESPStub can support additional chips before this adapter has their metadata and tools.
-    signal, supportedChipIds, detectFilesystems: true, uartSyncBaudRate: selectedRate(),
+    signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: true, uartSyncBaudRate: selectedRate(), waitForReset,
   }).catch(error => {
     if (error instanceof Timeout) throw new DOMException('Device inspection timed out', 'TimeoutError');
     if (error instanceof Error && (error.message === 'Unsupported ROM chip ID' ||
@@ -390,11 +396,13 @@ export const inspectBoard: InspectBoard = async (port, signal, log, selectedBaud
       chipId: metadata.chipId,
       macAddress: mac,
       flashSize,
-      securityFacts: buildSecurityFacts(security, chipName),
+      securityFacts: security.chipId === ESP32
+        ? buildEsp32SecurityFacts(security)
+        : buildSecurityFacts(security, chipName),
     },
     metadata: describeDevice(snapshot),
     transport: snapshot.transport,
-    reader: createReader(port, snapshot, onLog, selectedRate),
+    reader: createReader(port, snapshot, onLog, selectedRate, waitForReset),
     flashId: jedec,
     flashBytes,
     table,

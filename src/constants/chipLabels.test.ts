@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { PACKAGE_LABELS, EMBEDDED_FLASH_CAPACITY, packageFormFactor } from './chipLabels';
-import { buildSecurityFacts } from '../services/securityInfo';
+import { buildEsp32SecurityFacts, buildSecurityFacts } from '../services/securityInfo';
+
+it('uses all seven classic ESP32 counter bits without inferring newer security capabilities', () => {
+  const facts = buildEsp32SecurityFacts({
+    flashCryptCnt: 0x60, flashEncryptionEnabled: false, secureBootEnabled: false, hardJtagDisabled: true,
+  });
+  expect(Object.fromEntries(facts.map(({ label, value }) => [label, value]))).toEqual({
+    'Flash Encryption': 'disabled',
+    'Flash Encryption Details': 'FLASH_CRYPT_CNT=0x60 (set bits=2)',
+    'Secure Boot': 'disabled',
+    'JTAG Protection': 'HARD disabled',
+  });
+});
 
 describe('ESP32-C6 device details', () => {
   it('distinguishes the two embedded flash variants sharing package code one', () => {

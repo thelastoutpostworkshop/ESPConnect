@@ -16,9 +16,9 @@ npm install
 npm run dev
 ```
 
-### ESPStub trial for ESP32-S3, ESP32-H2 and ESP32-C6
+### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `75496f6` or a compatible revision with physical image capture and conditional writes for all three chips. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `57d748d` or a compatible revision with all four chips, `includeEsp32Details` and `waitForReset`. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -27,7 +27,9 @@ npm run test:espstub
 npm run dev:espstub
 ```
 
-Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Select either native USB Serial/JTAG or CH343 UART (`1a86:55d3`, often shown as **USB Single Serial**) for ESP32-S3, ESP32-H2 or ESP32-C6. C6 has been tested on hardware over native USB and in simulation over CH343 UART. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM chip ID selects the inspector automatically, even when two boards use identical USB identifiers. Unsupported chips and bridges stop before upload.
+Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Use a CH340 (`1a86:7523`) or CH343 (`1a86:55d3`) UART bridge for classic ESP32. ESP32-S3, ESP32-H2 and ESP32-C6 also support native USB Serial/JTAG. C6 has been tested on hardware over native USB and in simulation over CH343 UART. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM response selects the inspector automatically, even when two boards use identical USB identifiers. For classic ESP32 the adapter verifies the ROM signature and eFuse security settings before upload. Unsupported chips and bridges stop before upload.
+
+For a D1 R32 or another board where DTR holds BOOT but RESET requires a button press, open [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1). Choose **Connect** and select the UART port. Wait for the prompt, press and release RESET, then select **Continue**. Each new ROM session needs a press, including the refresh after programming. Cancel or a two-minute timeout releases the port. Serial Monitor and native USB connections do not use this prompt.
 
 A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
 
@@ -39,7 +41,7 @@ node --import tsx ../ESPConnect-espstub-s3/tests/espstub/dual-port.hardware.ts U
 
 Inspection resets the board, uploads the matching RAM inspector, collects Device Info and Partitions, probes eligible filesystem signatures in the same session, resets to the application and releases the port. **Disconnect** clears the displayed result. A failed inspection stops without switching loaders. Disconnect before swapping boards. Each later session checks the original chip and identity before using target-specific operations.
 
-CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
+CH340 flash sessions use 115200 or 460800 baud. A higher preference is restored on disconnect. CH343 UART defaults to 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
 
 In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. The detected format comes from the volume itself. The trial displays the LittleFS disk version or FAT width when known. **Unknown** means the probe found no reliable match, including erased data. A dash marks a skipped row, such as an application or encrypted partition. The directory tree is validated when the filesystem tab loads the selected partition.
 
@@ -82,11 +84,11 @@ Without a valid partition table, the trial still supports raw regions, full back
 
 #### Programming and recovery
 
-**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted ESP32-S3, ESP32-H2 and ESP32-C6 devices with a known flash capacity up to 16 MiB. Every action needs confirmation.
+**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6 devices with a known flash capacity up to 16 MiB. Every action needs confirmation.
 
 - **Flash Firmware** writes a nonempty `.bin` file at a decimal or hexadecimal byte offset. A partition preset limits the file to the selected partition. On a blank device enter the offset manually. Ordinary writes preserve bytes outside the image, including partial sectors. **Erase entire flash before writing** erases the data outside the image too.
 - Choose **Erase Selected Partition**, **Erase Flash Region** or **Erase Entire Flash** as needed. A custom offset and length must both be multiples of 4,096 bytes. Erasing the entire chip removes the installed application.
-- To restore, choose a trusted full-chip `.bin` from this board in the same file picker. An exact capacity match locks the offset at zero and changes the button to **Restore Entire Flash**. The writer verifies the boot sector last. This works even when the partition table is missing. The trial checks full backup sizes against ESPConnect’s original filenames when available. A raw file cannot prove which board it came from.
+- To restore, choose a trusted full-chip `.bin` from this board in the same file picker. An exact capacity match locks the offset at zero and changes the button to **Restore Entire Flash**. The writer verifies the bootloader header sector last. The classic ESP32 bootloader preset starts at `0x1000`. The other three targets use `0x0`. This works even when the partition table is missing. The trial checks full backup sizes against ESPConnect’s original filenames when available. A raw file cannot prove which board it came from.
 
 For a full restore, a write at offset zero or a write at the start of an application partition, the trial checks the chip ID in a recognizable ESP firmware header. It rejects a conflicting ID before loading the writer. Raw data and files without a recognizable header carry no such check. Always verify the file and destination.
 
@@ -100,7 +102,7 @@ Under **Flash Tools → Register Access**, select a register by name or enter it
 
 **Test Write** requires a value, a nonzero mask within the displayed allowed mask, and confirmation. For a reversible test, read `GPIO_DATE_REG` and enter a mask of `0x1`. Choose value `1` if the low bit was clear or `0` if it was set. Keep the board connected until the original value has been restored and verified. The result shows all three values. If restoration cannot be verified, reset the board before reconnecting.
 
-The H2 catalog includes 70 registers and the C6 catalog includes 76. On both chips, only `GPIO_DATE_REG` allows a test write. After sampling, H2 UART sessions perform the same temporary USB disconnect as the UART inspector when a live native port is detected. The S3 catalog includes 108 registers and also permits selected disabled, unrouted output latches in `GPIO_OUT_REG`. The remaining entries are read only.
+The 81 classic ESP32 registers are read-only. The H2 catalog includes 70 registers and the C6 catalog includes 76. On both chips, only `GPIO_DATE_REG` allows a test write. After sampling, H2 UART sessions perform the same temporary USB disconnect as the UART inspector when a live native port is detected. The S3 catalog includes 108 registers and also permits selected disabled, unrouted output latches in `GPIO_OUT_REG`. The remaining entries are read only.
 
 #### Serial Monitor
 
@@ -110,7 +112,7 @@ After **Connect**, open **Serial Monitor**. For UART, set **Monitor baud rate** 
 
 **Stop** releases both streams, retains the terminal history and leaves the application running. The next inspection checks device identity again. If the port is busy, release it and try again. If the board disappears, the selection changes or the port cannot be released, reconnect and inspect again. **Disconnect** clears the monitor.
 
-Browser tests use simulated serial traffic. To check an actual board, use a valid partition table and application startup markers. For a configured board use ESPStub's ignored `boards.local.json`. For a one-off USB or CH343 board, pass `--boot-marker` with a distinctive startup message from the installed application. Run the following **from ESPStub** with the ESPConnect trial checkout path and one configured port. The test resets the board several times, compares the partition table and confirms startup without saving output, sending application commands or programming flash.
+Browser tests use simulated serial traffic. To check an actual board, use a valid partition table and application startup markers. For a configured board use ESPStub's ignored `boards.local.json`. For a one-off USB or UART board, pass `--boot-marker` with a distinctive startup message from the installed application. For manual RESET, append `--manual-reset` and follow the prompts at 115200 baud. Run the following **from ESPStub** with the ESPConnect trial checkout path and one configured port. The test resets the board several times, compares the partition table and confirms startup without saving output, sending application commands or programming flash.
 
 ```sh
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts PORT

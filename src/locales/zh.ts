@@ -103,7 +103,9 @@ const zh = {
     chipId: 'Chip ID: {chipId}',
   },
   dialogs: {
-    trialTarget: 'ESP32-C6、ESP32-H2 和 ESP32-S3 均支持 USB Serial/JTAG 或通过 CH343 连接的 UART。',
+    trialTarget: 'ESP32-C6、ESP32-H2 和 ESP32-S3 支持 USB Serial/JTAG 或 UART。初代 ESP32 仅支持通过 CH340 或 CH343 连接 UART。',
+    manualReset: '按一下开发板上的 RESET 按钮并松开，然后选择“继续”。请保持 USB 线连接。',
+    ch340Baud: '已检测到 CH340。本次连接使用 {baud} bps。',
     inspectionTimeout: '开发板未及时响应。请检查连接并重新连接开发板。',
     portBusyTitle: '串口正忙',
     portUnavailableTitle: '串口不可用',

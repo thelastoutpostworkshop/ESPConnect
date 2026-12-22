@@ -120,6 +120,7 @@ export type InspectBoard = (
   signal: AbortSignal,
   log: (message: string) => void,
   selectedBaud: () => number,
+  waitForReset?: (signal?: AbortSignal) => Promise<void>,
 ) => Promise<InspectionResult>;
 
 // Select one implementation before the port picker opens. A failed inspection

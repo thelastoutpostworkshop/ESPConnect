@@ -104,7 +104,9 @@ const es = {
     },
   },
   dialogs: {
-    trialTarget: 'Para ESP32-C6, ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART con CH343.',
+    trialTarget: 'Para ESP32-C6, ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART. El ESP32 original solo admite UART mediante CH340 o CH343.',
+    manualReset: 'Pulse y suelte el botón RESET de la placa una vez y luego seleccione Continuar. Deje el cable USB conectado.',
+    ch340Baud: 'Se detectó un CH340. Se usarán {baud} bps para esta conexión.',
     inspectionTimeout: 'La placa no respondió a tiempo. Comprueba la conexión y vuelve a conectar la placa.',
     portBusyTitle: 'Puerto ocupado',
     portUnavailableTitle: 'Puerto serie no disponible',

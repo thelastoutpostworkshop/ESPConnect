@@ -178,6 +178,26 @@ export interface SecurityFact {
   kind?: "status" | "detail" | "note";
 }
 
+// Original ESP32 has a seven-bit counter and no modern security report.
+// Keep these labels aligned with the translated identifiers in deviceFacts.ts.
+export function buildEsp32SecurityFacts(info: {
+  flashCryptCnt: number;
+  flashEncryptionEnabled: boolean;
+  secureBootEnabled: boolean;
+  hardJtagDisabled: boolean;
+}): SecurityFact[] {
+  return [
+    { label: "Flash Encryption", value: info.flashEncryptionEnabled ? "ENABLED" : "disabled", kind: "status" },
+    {
+      label: "Flash Encryption Details",
+      value: `FLASH_CRYPT_CNT=0x${info.flashCryptCnt.toString(16)} (set bits=${countSetBits(info.flashCryptCnt)})`,
+      kind: "detail",
+    },
+    { label: "Secure Boot", value: info.secureBootEnabled ? "ENABLED" : "disabled", kind: "status" },
+    { label: "JTAG Protection", value: info.hardJtagDisabled ? "HARD disabled" : "enabled", kind: "status" },
+  ];
+}
+
 /**
  * Build a reusable list of labeled security facts.
  * This is what you'll feed into pushFact().

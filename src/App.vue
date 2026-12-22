@@ -4046,7 +4046,8 @@ function resolveRevisionLabel(
 ): string | null {
   if (chipKey === 'ESP32' && typeof chipRevision === 'number' && !Number.isNaN(chipRevision)) {
     const eco = ECO_LABELS[chipRevision];
-    return eco ? `${eco} (r${chipRevision})` : `r${chipRevision}`;
+    const revision = typeof minorVersion === 'number' ? `v${chipRevision}.${minorVersion}` : `r${chipRevision}`;
+    return eco ? `${eco} (${revision})` : revision;
   }
   if (
     typeof majorVersion === 'number' &&
@@ -4147,6 +4148,8 @@ const isE2E =
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
 const serialSupported = isE2E || 'serial' in navigator;
 const espstubTrial = deviceBackend.kind === 'espstub';
+const manualReset = espstubTrial && typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('manualReset') === '1';
 let pendingInspection: AbortController | null = null;
 const inspectionReader = shallowRef<InspectionReader | null>(null);
 const recordedOta = shallowRef<RecordedOta | null>(null);
@@ -4174,8 +4177,13 @@ let eraseFillBlock: number[] | null = null;
 const trialNativeUsb = ref(false);
 // Native USB has no UART line rate. Keep the toolbar preference independent of the port setting.
 const selectedBaud = ref<BaudRate>(DEFAULT_FLASH_BAUD);
-const inspectionBaud = computed(() => trialNativeUsb.value ? null : selectedBaud.value);
-const baudrateOptions = deviceBackend.kind === 'espstub' ? deviceBackend.uartBaudRates : SUPPORTED_BAUDRATES;
+// Apply the bridge limit to this connection only. Retain the requested speed for the next board.
+const trialBaudLimit = ref<number | null>(null);
+const effectiveBaud = computed(() => Math.min(selectedBaud.value, trialBaudLimit.value ?? Infinity));
+const inspectionBaud = computed(() => trialNativeUsb.value ? null : effectiveBaud.value);
+const baudrateOptions = computed(() => deviceBackend.kind === 'espstub'
+  ? deviceBackend.uartBaudRates.filter(rate => rate <= (trialBaudLimit.value ?? Infinity))
+  : SUPPORTED_BAUDRATES);
 const flashOffset = ref('0x0');
 const partitionTableOffset = ref(0x8000);
 const eraseFlash = ref(false);
@@ -4522,7 +4530,7 @@ const selectingMonitorBaud = computed(() =>
   espstubTrial && connected.value && activeTab.value === 'console' && !trialNativeUsb.value
 );
 const toolbarBaud = computed<number>({
-  get: () => selectingMonitorBaud.value ? monitorBaud.value : selectedBaud.value,
+  get: () => selectingMonitorBaud.value ? monitorBaud.value : effectiveBaud.value,
   set(value) {
     if (selectingMonitorBaud.value) monitorBaud.value = value;
     else selectedBaud.value = value as BaudRate;
@@ -5330,6 +5338,35 @@ function applyRegisterGuide(chipKey: string | null | undefined, diagnostics?: In
   });
 }
 
+// Opt-in for boards with DTR wired to BOOT and a physical RESET button.
+// This runs only at UART download entry, never for final reset or Serial Monitor.
+async function waitForBoardReset(signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (connectDialogTimer) {
+    clearTimeout(connectDialogTimer);
+    connectDialogTimer = null;
+  }
+  const connecting = !!pendingInspection;
+  if (connecting) connectDialog.visible = false;
+  const cancel = () => resolveConfirmation(false);
+  const timeout = setTimeout(cancel, 120000);
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    const ready = await showConfirmation({
+      title: t('dialogs.handshakingBootloader'),
+      message: t('dialogs.manualReset'),
+      confirmText: t('dialogs.continue'),
+      cancelText: t('dialogs.cancel'),
+    });
+    signal?.throwIfAborted();
+    if (!ready) throw new DOMException('Manual reset cancelled', 'AbortError');
+    if (connecting) connectDialog.visible = true;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
 // Open a confirmation dialog and return the user's decision.
 function showConfirmation(options: ConfirmationOptions = {}) {
   return new Promise<boolean>(resolve => {
@@ -5468,12 +5505,13 @@ const RESERVED_SEGMENTS = computed(() => {
   const ptOffset = Number.isSafeInteger(partitionTableOffset.value) && partitionTableOffset.value > 0
     ? partitionTableOffset.value
     : 0x8000;
+  const bootOffset = espstubTrial && chipDetails.value?.name === 'ESP32' ? 0x1000 : 0;
   return [
     {
       key: 'bootloader',
       label: 'Bootloader',
-      offset: 0x0,
-      size: ptOffset,
+      offset: bootOffset,
+      size: ptOffset - bootOffset,
       color: '#546e7a',
     },
     {
@@ -6478,6 +6516,7 @@ async function disconnectTransport() {
     fatfsState.selectedId = null;
     resetNvsState();
     trialNativeUsb.value = false;
+    trialBaudLimit.value = null;
     currentBaud.value = espstubTrial ? selectedBaud.value : DEFAULT_FLASH_BAUD;
     baudChangeBusy.value = false;
     activeTab.value = 'info';
@@ -6491,7 +6530,8 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     const controller = new AbortController();
     pendingInspection = controller;
     connectDialog.message = t('dialogs.handshakingBootloader');
-    const result = await deviceBackend.inspect(port, controller.signal, appendLog, () => selectedBaud.value);
+    const result = await deviceBackend.inspect(port, controller.signal, appendLog,
+      () => effectiveBaud.value, manualReset ? waitForBoardReset : undefined);
     controller.signal.throwIfAborted();
     trialNativeUsb.value = result.transport === 'usb';
     lastConnectionWasH2Uart = result.esp.chipId === 16 && result.transport === 'uart';
@@ -6644,6 +6684,14 @@ async function connect() {
         ? getUsbDeviceInfo(portDetails.usbVendorId, portDetails.usbProductId)
         : undefined;
 
+    if (espstubTrial && bridge?.productName === 'CH340' && typeof bridge.maxBaudrate === 'number') {
+      trialBaudLimit.value = bridge.maxBaudrate;
+      if (desiredBaud > bridge.maxBaudrate) {
+        showToast(t('dialogs.ch340Baud', { baud: bridge.maxBaudrate }), { color: 'warning' });
+        appendLog(`CH340 detected. Limiting flash operations to ${bridge.maxBaudrate} bps.`, '[ESPConnect-Debug]');
+      }
+    }
+
     if (!espstubTrial && bridge && bridge.productName === 'CH340' && typeof bridge.maxBaudrate === 'number' && desiredBaud > bridge.maxBaudrate) {
       // Reduce baud rate for CH340 to the highest supported value under its max.
       const cappedBaud =
@@ -6761,7 +6809,7 @@ async function connect() {
         translationKey: getFactLabelKey(label),
       });
     };
-    const packageLabel = resolvePackageLabel(esp.chipName, metadata.pkgVersion, metadata.chipRevision, metadata.flashCap);
+    const packageLabel = metadata.variant ?? resolvePackageLabel(esp.chipName, metadata.pkgVersion, metadata.chipRevision, metadata.flashCap);
     pushFact('Chip Variant', packageLabel);
     const packageMatch = packageLabel?.match(/\(([^)]+)\)$/);
     if (packageMatch) {
