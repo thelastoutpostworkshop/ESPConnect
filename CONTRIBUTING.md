@@ -16,20 +16,25 @@ npm install
 npm run dev
 ```
 
-### ESPStub trial for ESP8266, classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
+### ESPStub trial
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use a revision with ESP8266 detection in `/auto`, the `/esp8266` UART inspector, matching 32 MiB S3 inspector and writer images, alternate capacity decoding in the ESP32 assembly inspectors, `flashProgramCapacity(jedec, chipId)`, generic UART selection, `IS_ERASED` in the ESP32 inspectors, `detectFilesystems: 'signatures'`, `isErased`, partition `readOnly` flags, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Use the `espstub-s3` branch of ESPConnect alongside an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `../ESPStub`. The tested ESPStub revision is `ebe228f` on `codex/espstub-lab`. It includes the ESP8266 UART inspector, Web Serial recovery and connection diagnostics. The trial imports client sources and generated firmware directly from that checkout.
+
+Run `npm ci` once in each checkout. In the ESPConnect trial worktree, install Chromium for Playwright if needed and run the following checks. The browser tests simulate Web Serial on port 4183. The last command starts the interactive trial on port 5183.
 
 ```sh
+npx playwright install chromium
 npm run typecheck:espstub
 npm run test:espstub:unit
 npm run test:espstub
 npm run dev:espstub
 ```
 
+#### Connecting a board
+
 Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Choose the port connected to the target. Connect drives the reset lines and sends ROM commands. All five targets accept UART bridges, including CH340/341/343, CH910x, CP210x, FTDI, [ESP USB Bridge](https://github.com/espressif/esp-usb-bridge#serial-bridge) (`303a:1002`) and adapters with unfamiliar or missing USB IDs. ESP32-S3, ESP32-H2 and ESP32-C6 also support native USB Serial/JTAG (`303a:1001`). Other Espressif USB modes and identified Bluetooth ports are excluded. C6 has been tested on hardware over native USB and in simulation over CH343 UART. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM response selects the inspector automatically, even when two boards use identical USB identifiers. For classic ESP32 the adapter verifies the ROM signature and eFuse security settings before upload. Unsupported chips stop before upload.
 
-**ESP8266 and ESP8285** use UART. Connect checks the two-byte ROM response and the ESP8266 signature before uploading the LX106 inspector. Device Info shows the model, crystal frequency, MAC, flash ID and capacity. Use Flash Tools to download a raw range, compare two full reads for a backup or compute MD5 by offset. Serial Monitor also works with the installed firmware. This trial skips ESP-IDF partition discovery and ESP32 security fields. It disables programming, erasing, restoration and register access for this family.
+**ESP8266 and ESP8285** use UART. Connect checks the two-byte ROM response and the ESP8266 signature before uploading the LX106 inspector. Device Info shows the model, crystal frequency, MAC, flash ID and capacity. Use Flash Tools to download a raw range, compare two full reads for a backup or compute MD5 by offset. Serial Monitor also works with the installed firmware. This trial skips ESP-IDF partition discovery, Apps, OTA, NVS, filesystem tools and ESP32 security fields. It disables programming, erasing, restoration and register access for this family. ESP8266EX has passed a physical browser connection test. ESP8285 identification has simulated coverage.
 
 The simulated browser suite covers each catalogued UART interface and checks identification, baud negotiation and application reads. On a physical S3, the Node adapter repeated the test with the CH343 USB IDs and in-place rate change hidden. All four speeds returned matching identity and partition checksums. Other bridges can differ in reset wiring and reliable speeds. Try 115200 if the faster transfer fails.
 
@@ -54,6 +59,14 @@ Inspection resets the board, uploads the matching RAM inspector, and collects De
 UART sessions start at 115200 baud for ROM identification, except CH343 (`1a86:55d3`) which synchronizes at the selected speed. The trial limits transfers to **460800** on CH340 and **921600** on CP2102 (`10c4:ea60`). These are connection settings. The CP2102 family shares a USB identifier and the tested board rejected an upload at 1500000. For faster transfers on ESP32 targets, the trial asks the ROM to switch, reopens the same port without another reset and verifies the chip, security and MAC before uploading the assembly stub. On ESP8266 the RAM inspector changes speed after upload. The trial then verifies the MAC, flash ID and chip identity again. The rate change needs no extra button press. At **115200** the original port stays open through the transfer. Register Access uses the ROM entry speed. Disconnect restores any higher preference.
 
 The default UART preference is 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
+
+#### Connection diagnostics
+
+For a connection failure, collect the browser and OS versions, board model, selected port type and the **Session Log** from port selection through the failure. Look for USB vendor and product IDs, sync and transfer rates, reset method, ROM SYNC attempts, chip detection and the last command. The failure summary includes elapsed time and transmitted and received byte counts. Redact private details before sharing. Keep device identifiers, raw serial output, NVS data and flash contents out of reports and test fixtures.
+
+A UART `FramingError` or `BreakError` during ROM SYNC can invalidate the Web Serial reader. If the browser provides a new stream, ESPStub replaces the reader and retries SYNC on the same port. A subsequent successful SYNC means recovery worked. A framing error after SYNC stops the operation. To reproduce both cases without hardware, run `npm run test:espstub -- --grep "ESP8266 CP2102"`.
+
+#### ESP32 partitions and filesystems
 
 In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. Connect and subsequent refreshes sample signatures to recognize LittleFS versions, SPIFFS and FAT widths. When all samples are `0xFF`, the row offers **Check if erased**. The inspector checks the entire physical range only when requested. You can cancel and retry. A completed check is remembered for this connection and layout.
 
@@ -99,7 +112,9 @@ Download a backup once per filesystem partition to enable **Format** and **Save 
 
 FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bundled WebAssembly engine on demand for file operations. Its formatter and the shared validation of staged images use TypeScript.
 
-The ESP32 targets recognize the 23 flash capacity codes used by ESPConnect v1.1.26. Device Info reports the physical capacity and raw flash ID. The alternate codes `0x20–0x22` and `0x32–0x3A` allow inspection only, including on smaller devices. The trial checks write support independently of detected size. A full backup requires the entire device to be readable.
+#### Flash capacity and backups
+
+The ESP32 targets recognize the 23 flash capacity codes used by ESPConnect v1.1.26. Device Info reports the physical capacity and raw flash ID. The alternate codes `0x20–0x22` and `0x32–0x3A` allow inspection only, except for the qualified ESP32-S3 part `0x3980C2`. The trial checks write support independently of detected size. A full backup requires the entire device to be readable.
 
 On ESP32-S3 the trial uses the ROM chip ID and full flash ID for separate read and programming limits. The 32 MiB parts with raw IDs `0x3980C2`, `0x1940C8` and `0x1970EF` support the full range in Flash Tools, including erase, program, restore and filesystem changes. `0x1940EF` supports 32 MiB reads and backups only. Other larger devices remain limited to reads in the first 16 MiB. The decoder limit for a single application or filesystem image or NVS partition stays at 16 MiB.
 

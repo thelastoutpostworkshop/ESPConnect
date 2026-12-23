@@ -1,7 +1,16 @@
 # AGENTS.md
 
 ## Project scope
-ESPConnect is a desktop application for connecting to and monitoring ESP devices, including serial communication and device management. Automated agents are authorized to modify code and assets within this repository.
+ESPConnect is a browser application with an Electron desktop build for connecting to and monitoring ESP devices. Automated agents are authorized to modify code and assets within this repository.
+
+## ESPStub trial on `espstub-s3`
+- Keep integration changes on this branch in the `ESPConnect-espstub-s3` worktree. Check `git status -sb` before editing. Preserve the production navigation, styling and familiar workflows.
+- Start with `../ESPStub/HANDOFF.md` and `../ESPStub/AGENTS.md`. Keep the plan and compatibility record in `../ESPStub/docs/espconnect-integration.md` and `../ESPStub/docs/espconnect-compatibility.md`.
+- Assembly, ROM transport and generated firmware belong in ESPStub. The trial adapter lives in `tools/espstubTrial.ts`. Keep NVS and filesystem decoding on the host.
+- Follow [trial setup](CONTRIBUTING.md#espstub-trial). Run `npm run dev:espstub` for the interactive trial on port 5183. Version 1.2.0 is unreleased. Normal `npm run dev` and `npm run build` still use `tasmota-webserial-esptool`.
+- ROM detection selects ESP8266 or classic ESP32 over UART, plus ESP32-S3, H2 and C6 over UART or native USB Serial/JTAG. ESP8266 flash access is read-only here. Keep chip capabilities, transport behavior and individual board quirks separate. A USB bridge ID cannot identify the MCU.
+- Preserve English Session Log diagnostics and their privacy checks. UART reader recovery applies only during initial ROM synchronization. Never automatically replay a failed flash change. See [connection diagnostics](CONTRIBUTING.md#connection-diagnostics).
+- Run `npm run typecheck:espstub`, `npm run test:espstub:unit` and `npm run test:espstub` for trial changes. The browser tests simulate Web Serial. Check shared changes with the regular build and test suites as well. For real boards confirm the current target and scope before any write. COM numbers can be reused.
 
 ## Code modification authority
 Agents may create, edit, move, and delete files; refactor code when instructed; and apply migrations or architectural changes. Agents do not need confirmation for normal code changes. Do not modify or exfiltrate secrets, credentials, licenses, signing material, or CI/CD keys.

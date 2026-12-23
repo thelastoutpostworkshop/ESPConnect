@@ -1,5 +1,9 @@
 ## littlefs-wasm
 
+> ESPConnect bundles prebuilt modules here. For the current APIs see the [LittleFS](littlefs/index.d.ts), [FatFS](fatfs/index.d.ts) and [SPIFFS](spiffs/index.d.ts) declarations. The ESPStub trial uses TypeScript for reads and loads the LittleFS module for file edits. See [trial filesystem behavior](../../CONTRIBUTING.md#esp32-partitions-and-filesystems).
+>
+> The package examples, source tree and build commands below describe the upstream LittleFS and FatFS project. ESPConnect's root `npm run build` builds the app using the bundled assets.
+
 Tiny, dependency-free LittleFS **and FatFS** bindings compiled with Emscripten for browsers. Both modules keep their data in RAM-backed block devices so you can mount raw flash images, mutate them entirely in the browser, and export the updated bytes without any native shims.
 
 ### Features
