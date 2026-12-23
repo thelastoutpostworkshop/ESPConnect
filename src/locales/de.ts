@@ -342,7 +342,7 @@ const de = {
       'Firmware-Tools sind für fortgeschrittene Benutzer gedacht. Das Schreiben oder Löschen von Flash kann dauerhaft Daten entfernen oder den Mikrocontroller unbootbar machen. Prüfe die Einstellungen sorgfältig, bevor du fortfährst.',
     inspection: {
       invalidRange: 'Gib einen gültigen Offset und eine positive Länge innerhalb des Flash-Speichers ein.',
-      unsupported: 'Für diesen Vorgang muss die Flash-Größe bekannt sein und der Bereich innerhalb der ersten 16 MiB liegen.',
+      unsupported: 'Die Flash-Größe muss bekannt sein. Wählen Sie auf diesem Gerät einen Bereich innerhalb der ersten {limit} MiB.',
       progress: '{target} wird mit {baud} bps gelesen - {read} von {total} Bytes',
       pass: 'Vollständiges Backup, Durchlauf {number} von 2',
       calculating: 'MD5 für {size} Bytes wird berechnet...',
@@ -408,7 +408,7 @@ const de = {
       writeMessage: '{file} ({size} Bytes) ab Offset {offset} schreiben? Die Daten im ausgewählten Bereich werden ersetzt.',
       eraseFirst: 'Der gesamte Flash-Speicher wird gelöscht. Alle Daten außerhalb dieses Images gehen verloren.',
       caution: 'Lass das Board angeschlossen. Bei einem Abbruch kann das Image unvollständig bleiben.',
-      unsupported: 'Zum Programmieren sind eine unterstützte Flash-ID, höchstens 16 MiB Flash-Speicher und uneingeschränkter ROM-Zugriff erforderlich.',
+      unsupported: 'Zum Programmieren sind uneingeschränkter ROM-Zugriff und eine unterstützte Flash-ID erforderlich. Die Grenze liegt bei 16 MiB, beim ESP32-S3 mit bestimmten Flash-IDs bei 32 MiB.',
       fileError: 'Wähle eine nicht leere .bin-Datei, die in den Flash-Speicher passt.',
       targetMismatch: 'Diese Firmware ist für einen anderen Chip bestimmt. Wählen Sie ein passendes Image.',
       backupMismatch: 'Die Größe der vollständigen Sicherung muss mit der Angabe im Dateinamen und der Flash-Kapazität dieses Boards übereinstimmen.',

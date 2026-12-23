@@ -90,7 +90,7 @@ export function useFlashInspection(
     const readLimit = device.flashReadLimit ?? defaultReadLimit;
     const files = flashTargets(request, size);
     if (!size || (size > readLimit && files.some(({ offset, length }) => offset + length > readLimit))) {
-      status.value = t('flashFirmware.inspection.unsupported');
+      status.value = t('flashFirmware.inspection.unsupported', { limit: readLimit / (1024 * 1024) });
       return;
     }
     if (!files.length || files.some(({ offset, length }) =>

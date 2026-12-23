@@ -340,7 +340,7 @@ const zh = {
       '固件工具适用于高级用户。写入或擦除闪存可能会永久删除数据或导致微控制器无法启动。操作前请再次核对设置。',
     inspection: {
       invalidRange: '请输入有效的起始偏移和大于零的长度，且范围不能超出闪存容量。',
-      unsupported: '此操作要求已知闪存容量，且所选范围必须位于前 16 MiB 内。',
+      unsupported: '必须已知闪存容量。在此设备上，请选择前 {limit} MiB 内的范围。',
       progress: '正在以 {baud} bps 读取 {target} - 已读取 {read} 字节，共 {total} 字节',
       pass: '完整备份，第 {number} 次读取，共 2 次',
       calculating: '正在计算 {size} 字节的 MD5...',
@@ -406,7 +406,7 @@ const zh = {
       writeMessage: '确定要从偏移 {offset} 处写入 {file}（{size} 字节）吗？所选范围内的数据将被替换。',
       eraseFirst: '将擦除整个闪存。此镜像范围外的所有数据都将丢失。',
       caution: '请保持开发板连接。中途停止可能导致镜像不完整。',
-      unsupported: '烧录要求写入工具支持该闪存 ID，闪存容量不超过 16 MiB，且 ROM 访问不受限。',
+      unsupported: '烧录需要不受限制的 ROM 访问权限和受支持的闪存 ID。容量上限为 16 MiB，使用特定闪存 ID 的 ESP32-S3 可达 32 MiB。',
       fileError: '请选择非空的 .bin 文件，文件大小不能超过闪存容量。',
       targetMismatch: '此固件适用于其他芯片。请选择匹配的固件。',
       backupMismatch: '完整备份的大小必须与文件名中标注的大小和此开发板的闪存容量一致。',

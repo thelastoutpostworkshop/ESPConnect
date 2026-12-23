@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `b50142b` or a compatible revision with alternate capacity decoding in all four assembly inspectors, `flashProgramCapacity`, generic UART selection, `IS_ERASED` in all four inspectors, `detectFilesystems: 'signatures'`, `isErased`, partition `readOnly` flags, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `88c3603` or a compatible revision with matching 32 MiB S3 inspector and writer images, alternate capacity decoding in all four assembly inspectors, `flashProgramCapacity(jedec, chipId)`, generic UART selection, `IS_ERASED` in all four inspectors, `detectFilesystems: 'signatures'`, `isErased`, partition `readOnly` flags, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -99,7 +99,9 @@ FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bu
 
 All four targets recognize the 23 flash capacity codes used by ESPConnect v1.1.26. Device Info reports the physical capacity and raw flash ID. The alternate codes `0x20–0x22` and `0x32–0x3A` allow inspection only, including on smaller devices. The trial checks write support independently of detected size. A full backup requires the entire device to be readable.
 
-On ESP32-S3 with Macronix flash ID `0x3980C2` (wire order `C2 80 39`), the assembly inspector can read all 32 MiB. The trial uses the detected chip and flash ID to select the address limit. Other combinations retain the first 16 MiB limit. Programming, erasing, restoring and filesystem edits stay disabled on devices larger than 16 MiB.
+On ESP32-S3 the trial uses the ROM chip ID and full flash ID for separate read and programming limits. The 32 MiB parts with raw IDs `0x3980C2`, `0x1940C8` and `0x1970EF` support the full range in Flash Tools, including erase, program, restore and filesystem changes. `0x1940EF` supports 32 MiB reads and backups only. Other larger devices remain limited to reads in the first 16 MiB. The decoder limit for a single application or filesystem image or NVS partition stays at 16 MiB.
+
+The physical Macronix board (`0x3980C2`) passed reads across 16 MiB and at the end of flash through this adapter on native USB and CH343 UART at 921600. Using ESPStub directly over USB, one erased upper sector was programmed, read back and restored. All 32 MiB then matched the verified backup. Full-chip restoration and other 32 MiB IDs have simulated coverage.
 
 Native USB tests on the 32 MiB S3 verified all six partition entries, Apps and OTA, NVS, reads across 16 MiB and checksums through the last byte. Connect took about one second. On request, `IS_ERASED` confirmed all 6.75 MiB at `0x1910000` were erased in 13.38 seconds. The adapter created and validated all five empty images locally. Browser tests use a populated LittleFS image at that offset to check preview and download.
 
@@ -114,7 +116,7 @@ Without a valid partition table, the trial still supports raw regions, full back
 
 #### Programming and recovery
 
-**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6 devices with a supported flash ID and a raw capacity code from `0x10` to `0x18` (up to 16 MiB). Every action needs confirmation.
+**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6 devices with a supported flash ID and a raw capacity code from `0x10` to `0x18` (up to 16 MiB), plus the three writable S3 IDs above. The writer must successfully read the last byte on a 32 MiB device before the first erase. Every action needs confirmation.
 
 - **Flash Firmware** writes a nonempty `.bin` file at a decimal or hexadecimal byte offset. A partition preset limits the file to the selected partition. On a blank device enter the offset manually. Ordinary writes preserve bytes outside the image, including partial sectors. **Erase entire flash before writing** erases the data outside the image too.
 - Choose **Erase Selected Partition**, **Erase Flash Region** or **Erase Entire Flash** as needed. A custom offset and length must both be multiples of 4,096 bytes. Erasing the entire chip removes the installed application.

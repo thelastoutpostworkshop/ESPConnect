@@ -342,7 +342,7 @@ const fr = {
       'Les outils de gestion du firmware sont destinés à des usagers avertis. Des mauvais usages peuvent abîmer voire détruire le micro-contrôleur. Vérifiez deux fois avant d`appliquer vos modifications.',
     inspection: {
       invalidRange: 'Saisissez une adresse de départ valide et une longueur positive dans les limites de la mémoire Flash.',
-      unsupported: 'Cette opération nécessite une capacité Flash connue et une plage comprise dans les 16 premiers Mio.',
+      unsupported: 'La capacité de la mémoire Flash doit être connue. Sur cet appareil, sélectionnez une plage dans les {limit} premiers Mio.',
       progress: 'Lecture de {target} à {baud} bps - {read} sur {total} octets',
       pass: 'Sauvegarde complète, passage {number} sur 2',
       calculating: 'Calcul du MD5 de {size} octets...',
@@ -408,7 +408,7 @@ const fr = {
       writeMessage: 'Écrire {file} ({size} octets) à l’adresse {offset} ? Les données de la plage sélectionnée seront remplacées.',
       eraseFirst: 'Toute la mémoire Flash sera effacée. Les données en dehors de cette image seront perdues.',
       caution: 'Gardez la carte connectée. Un arrêt en cours d’opération peut laisser une image incomplète.',
-      unsupported: 'La programmation nécessite un identifiant de mémoire flash pris en charge, une capacité maximale de 16 Mio et un accès sans restriction à la ROM.',
+      unsupported: 'La programmation nécessite un accès sans restriction à la ROM et un identifiant de mémoire Flash pris en charge. La limite est de 16 Mio, ou de 32 Mio sur ESP32-S3 avec certains identifiants Flash.',
       fileError: 'Sélectionnez un fichier .bin non vide dont la taille ne dépasse pas la capacité de la mémoire Flash.',
       targetMismatch: 'Ce micrologiciel est destiné à une autre puce. Sélectionnez une image compatible.',
       backupMismatch: 'La taille de la sauvegarde complète doit correspondre à celle indiquée dans son nom et à la capacité de la mémoire Flash de cette carte.',

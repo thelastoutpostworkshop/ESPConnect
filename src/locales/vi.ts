@@ -342,7 +342,7 @@ const vi = {
       'Các công cụ firmware chỉ dành cho người dùng nâng cao. Viết hoặc xóa flash có thể xóa vĩnh viễn dữ liệu hoặc làm cho vi điều khiển không thể khởi động lại. Kiểm tra kỹ cài đặt trước khi tiếp tục.',
     inspection: {
       invalidRange: 'Nhập offset hợp lệ và độ dài dương trong phạm vi bộ nhớ flash.',
-      unsupported: 'Thao tác này yêu cầu biết dung lượng bộ nhớ flash và chọn vùng nằm trong 16 MiB đầu tiên.',
+      unsupported: 'Cần xác định được dung lượng flash. Trên thiết bị này, hãy chọn vùng trong {limit} MiB đầu tiên.',
       progress: 'Đang đọc {target} ở tốc độ {baud} bps - {read} trên {total} byte',
       pass: 'Sao lưu toàn bộ, lượt {number} trên 2',
       calculating: 'Đang tính MD5 cho {size} byte...',
@@ -408,7 +408,7 @@ const vi = {
       writeMessage: 'Ghi {file} ({size} byte) từ offset {offset}? Dữ liệu trong phạm vi đã chọn sẽ bị thay thế.',
       eraseFirst: 'Toàn bộ flash sẽ bị xóa. Mọi dữ liệu ngoài phạm vi ảnh này sẽ bị mất.',
       caution: 'Giữ kết nối với bo mạch. Nếu dừng, ảnh có thể không được ghi đầy đủ.',
-      unsupported: 'Để lập trình, cần có ID flash được hỗ trợ, dung lượng flash tối đa 16 MiB và quyền truy cập ROM không hạn chế.',
+      unsupported: 'Để lập trình, cần có quyền truy cập ROM không hạn chế và ID flash được hỗ trợ. Giới hạn là 16 MiB, hoặc 32 MiB trên ESP32-S3 với một số ID flash.',
       fileError: 'Chọn một tệp .bin không rỗng có kích thước không vượt quá dung lượng bộ nhớ flash.',
       targetMismatch: 'Firmware này dành cho một chip khác. Hãy chọn tệp phù hợp.',
       backupMismatch: 'Kích thước bản sao lưu toàn bộ phải khớp với kích thước ghi trong tên tệp và dung lượng bộ nhớ flash của bo mạch này.',

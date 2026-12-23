@@ -342,7 +342,7 @@ const cs = {
       'Nástroje pro firmware jsou určeny pro pokročilé uživatele. Zápis nebo mazání paměti flash může trvale odstranit data nebo způsobit, že mikrokontrolér nebude možné spustit. Před pokračováním pečlivě zkontrolujte nastavení.',
     inspection: {
       invalidRange: 'Zadejte platný offset a kladnou délku v mezích paměti flash.',
-      unsupported: 'Tato operace vyžaduje známou kapacitu paměti flash a rozsah v prvních 16 MiB.',
+      unsupported: 'Kapacita paměti flash musí být známá. Na tomto zařízení vyberte rozsah v prvních {limit} MiB.',
       progress: 'Čtení {target} rychlostí {baud} bps - {read} z {total} bajtů',
       pass: 'Úplná záloha, průchod {number} ze 2',
       calculating: 'Počítám MD5 pro {size} bajtů...',
@@ -408,7 +408,7 @@ const cs = {
       writeMessage: 'Zapsat soubor {file} ({size} bajtů) na offset {offset}? Data ve vybraném rozsahu budou nahrazena.',
       eraseFirst: 'Celá paměť flash bude vymazána. Veškerá data mimo tento obraz budou ztracena.',
       caution: 'Ponechte desku připojenou. Při zastavení operace může obraz zůstat neúplný.',
-      unsupported: 'Programování vyžaduje podporované ID paměti flash, kapacitu nejvýše 16 MiB a neomezený přístup k paměti ROM.',
+      unsupported: 'Programování vyžaduje neomezený přístup k paměti ROM a podporované ID paměti flash. Limit je 16 MiB, nebo 32 MiB na ESP32-S3 s vybranými ID paměti flash.',
       fileError: 'Vyberte neprázdný soubor .bin, který se vejde do paměti flash.',
       targetMismatch: 'Tento firmware je určen pro jiný čip. Vyberte odpovídající obraz.',
       backupMismatch: 'Velikost úplné zálohy musí odpovídat velikosti uvedené v názvu souboru a kapacitě paměti flash této desky.',

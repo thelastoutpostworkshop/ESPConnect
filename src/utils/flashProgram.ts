@@ -2,7 +2,8 @@ import type { FlashChange } from '../services/deviceBackend';
 import { BOOTLOADER_FLASH_OFFSET as esp32BootOffset, IMAGE_CHIP_ID as ESP32 } from '../services/chipMetadata/esp32';
 
 export const sectorSize = 4096;
-export const maxProgramBytes = 0x1000000;
+// The trial adapter applies the chip and flash ID limits before calling the planner.
+export const maxProgramBytes = 0x2000000;
 
 export function flashNumber(input: string | number | null | undefined) {
   const text = String(input ?? '').trim();

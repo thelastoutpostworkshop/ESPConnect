@@ -342,7 +342,7 @@ const tr = {
       'Bellenim araçları ileri düzey kullanıcılar içindir. Flaşı yazmak veya silmek verileri kalıcı olarak silebilir veya mikro denetleyiciyi önyüklenemez hale getirebilir. Devam etmeden önce ayarları iki kez kontrol edin.',
     inspection: {
       invalidRange: 'Flaş belleğin sınırları içinde geçerli bir ofset ve pozitif bir uzunluk girin.',
-      unsupported: 'Bu işlem için flaş kapasitesi bilinmeli ve aralık ilk 16 MiB içinde olmalıdır.',
+      unsupported: 'Flaş kapasitesi bilinmelidir. Bu cihazda ilk {limit} MiB içinde bir aralık seçin.',
       progress: '{target} {baud} bps hızında okunuyor - {total} baytın {read} baytı okundu',
       pass: 'Tam yedekleme, geçiş {number}/2',
       calculating: '{size} bayt için MD5 hesaplanıyor...',
@@ -408,7 +408,7 @@ const tr = {
       writeMessage: '{file} ({size} bayt) dosyası {offset} ofsetinden başlayarak yazılsın mı? Seçili aralıktaki verilerin üzerine yazılacak.',
       eraseFirst: 'Tüm flaş bellek silinecek. Bu imajın dışında kalan tüm veriler kaybolacak.',
       caution: 'Kartın bağlantısını kesmeyin. İşlemi durdurursanız imaj eksik kalabilir.',
-      unsupported: 'Programlama için desteklenen bir flaş bellek kimliği, en fazla 16 MiB kapasite ve sınırsız ROM erişimi gerekir.',
+      unsupported: 'Programlama için sınırsız ROM erişimi ve desteklenen bir flaş bellek kimliği gerekir. Sınır 16 MiB, belirli flaş bellek kimliklerine sahip ESP32-S3 cihazlarında ise 32 MiB olarak belirlenmiştir.',
       fileError: 'Flaş belleğe sığan ve boş olmayan bir .bin dosyası seçin.',
       targetMismatch: 'Bu ürün yazılımı farklı bir çip içindir. Uygun bir dosya seçin.',
       backupMismatch: 'Tam yedek boyutu, dosya adında belirtilen boyutla ve bu kartın flaş bellek kapasitesiyle eşleşmelidir.',

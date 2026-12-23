@@ -108,6 +108,36 @@ describe('ESPStub flash programming', () => {
     expect(plan).toEqual([{ type: 'write', offset: 4095, bytes: new Uint8Array([11, 22, 33]) }]);
   });
 
+  it('preserves the full address across 16 MiB and enforces the 32 MiB boundary', () => {
+    const size = 0x2000000;
+    const bytes = Uint8Array.of(1, 2);
+    const write = { kind: 'write', bytes, eraseFirst: false } as const;
+    for (const offset of [0xffffff, 0x1000000, size - bytes.length]) {
+      expect(planFlash({ ...write, offset }, size, 9)).toEqual([{ type: 'write', offset, bytes }]);
+    }
+    expect(() => planFlash({ ...write, offset: size - 1 }, size, 9)).toThrow(RangeError);
+    expect(() => planFlash({ ...write, offset: 0xffffff }, size / 2, 9)).toThrow(RangeError);
+    expect(planFlash({ ...erase, length: size }, size, 9)).toEqual([{ type: 'erase', offset: 0, length: size }]);
+    expect(planFlash({ ...erase, offset: size - sectorSize }, size, 9)[0].offset).toBe(0x1fff000);
+    expect(() => planFlash({ ...erase, offset: size }, size, 9)).toThrow(RangeError);
+  });
+
+  it('restores the upper half of a complete 32 MiB backup before the S3 boot header', () => {
+    const bytes = new Uint8Array(0x2000000);
+    bytes.set(firmware(9));
+    bytes.set([7, 8], 0xffffff);
+    bytes[bytes.length - 1] = 9;
+    expect(() => planFlash({ kind: 'restore', bytes: bytes.subarray(0, 0x1000000) }, bytes.length, 9)).toThrow(RangeError);
+    const plan = planFlash({ kind: 'restore', bytes }, bytes.length, 9);
+    expect(plan.map(op => op.offset)).toEqual([sectorSize, 0]);
+    const data = plan[0];
+    if (data.type !== 'write') throw new Error('Expected a write');
+    expect(data.bytes.length).toBe(bytes.length - sectorSize);
+    expect(data.bytes[0xffffff - sectorSize]).toBe(7);
+    expect(data.bytes[0x1000000 - sectorSize]).toBe(8);
+    expect(data.bytes.at(-1)).toBe(9);
+  });
+
   it('requires a complete image for restore and commits the boot sector last', () => {
     const bytes = new Uint8Array(capacity);
     bytes.fill(9, 0, sectorSize);

@@ -344,7 +344,7 @@ const es = {
       'Las herramientas de firmware están pensadas para usuarios avanzados. Escribir o borrar el flash puede eliminar permanentemente datos o dejar el microcontrolador sin poder arrancar. Revisa bien la configuración antes de continuar.',
     inspection: {
       invalidRange: 'Introduce un offset válido y una longitud positiva dentro de los límites de la memoria flash.',
-      unsupported: 'Esta operación requiere conocer la capacidad de la memoria flash y seleccionar un rango dentro de los primeros 16 MiB.',
+      unsupported: 'La capacidad de la memoria flash debe ser conocida. En este dispositivo, seleccione un rango dentro de los primeros {limit} MiB.',
       progress: 'Leyendo {target} a {baud} bps - {read} de {total} bytes',
       pass: 'Copia de seguridad completa, pasada {number} de 2',
       calculating: 'Calculando el MD5 de {size} bytes...',
@@ -413,7 +413,7 @@ const es = {
       writeMessage: '¿Escribir {file} ({size} bytes) a partir del offset {offset}? Se reemplazarán los datos del rango seleccionado.',
       eraseFirst: 'Se borrará toda la memoria flash. Se perderán todos los datos que queden fuera de esta imagen.',
       caution: 'Mantén la placa conectada. Detener la operación puede dejar la imagen incompleta.',
-      unsupported: 'Para programar, se requiere un ID de memoria flash compatible, una capacidad máxima de 16 MiB y acceso sin restricciones a la ROM.',
+      unsupported: 'Para programar, se necesita acceso sin restricciones a la ROM y un ID de memoria flash compatible. El límite es de 16 MiB, o de 32 MiB en el ESP32-S3 con ciertos ID de memoria flash.',
       fileError: 'Selecciona un archivo .bin que no esté vacío y que quepa en la memoria flash.',
       targetMismatch: 'Este firmware está destinado a otro chip. Seleccione una imagen compatible.',
       backupMismatch: 'El tamaño de la copia completa debe coincidir con el indicado en el nombre del archivo y con la capacidad de la memoria flash de esta placa.',

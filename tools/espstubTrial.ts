@@ -203,9 +203,10 @@ function createReader(
   }
 
   // An inspector may recognize a capacity encoding the assembly writer cannot use.
-  const capacity = flashProgramCapacity(jedec);
+  const capacity = flashProgramCapacity(jedec, device.metadata.chipId);
   const programmer: FlashProgrammer | null =
-    !capacity || capacity !== device.metadata.flashBytes || capacity > maxProgramBytes || device.security.unknownFlags ? null : {
+    !capacity || capacity !== device.metadata.flashBytes || capacity > readLimit ||
+      capacity > maxProgramBytes || device.security.unknownFlags ? null : {
       capacity,
       async run(change, cancel, onProgress) {
         const operations = planFlash(change, capacity, device.metadata.chipId, entries);

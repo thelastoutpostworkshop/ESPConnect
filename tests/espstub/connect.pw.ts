@@ -53,7 +53,7 @@ type Scenario =
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-table-changed' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
-  | 'lfs-mxic-usb' | 'lfs-24bit-usb' | 'erased-mxic-usb'
+  | 'lfs-32-usb' | 'erased-mxic-usb' | 'create-32-usb' | 'flash-32-uart' | 'flash-32-legacy-uart'
   | 'create-usb' | 'create-uart' | 'spi-readonly'
   | 'lfs-usb' | 'lfs-uart' | 'lfs-baud-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
   | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-refresh'
@@ -135,8 +135,11 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
   const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
   // Exercise the fixed GET_PARTITIONS command and the alternate-table READ_FLASH guard.
   const tableAddress = scenario === 'nvs-assisted-uart' ? 0x8000 : 0xc000;
-  // The same upper partitions on several 32 MiB parts. Only the exact MXIC ID supports a four-byte read.
-  const largeFlashId = scenario.endsWith('-mxic-usb') ? 0x3980c2 : scenario === 'lfs-24bit-usb' ? 0x194068 : undefined;
+  // The same upper partitions can be advertised with a different chip or raw flash ID.
+  const largeFlashId = scenario.startsWith('flash-32-') ? 0x1970ef : scenario === 'create-32-usb' ? 0x1940c8
+    : scenario === 'lfs-32-usb' || scenario === 'erased-mxic-usb' ? 0x3980c2 : undefined;
+  // Keep two distinct sectors at the 16 MiB boundary, independent of the low flash fixture.
+  const boundary = scenario === 'flash-32-uart' ? new Uint8Array(8192).fill(0x5a).fill(0xa5, 4096) : undefined;
   const littlefsBase = largeFlashId ? 0x1910000 : 0x320000;
   let passes = 0;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
@@ -246,7 +249,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
     { offset: 0x1910000, subtype: 0x82, label: 'spiffs', image: new Uint8Array(0x6c0000).fill(0xff) },
     { offset: 0x1fd0000, subtype: 0x83, label: 'littlefs', image: new Uint8Array(0x10000).fill(0xff, 0, -1) },
   ] : scenario.startsWith('create-') ? [
-    { offset: 0x320000, subtype: 0x82, label: 'blank', image: new Uint8Array(0x10000).fill(0xff) },
+    { offset: scenario === 'create-32-usb' ? 0x1ff0000 : 0x320000, subtype: 0x82, label: 'blank', image: new Uint8Array(0x10000).fill(0xff) },
   ] : scenario.startsWith('spi-') ? [
     { offset: 0x320000, subtype: 0x83, label: 'littlefs', image: spiffsImage('First snapshot\n') },
     { offset: 0x330000, subtype: 0x81, label: 'fat', image: new Uint8Array(0x10000).fill(0xff) },
@@ -265,6 +268,13 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
   // The editor cases target the same first partition used by the reader.
   // Keep writes confined to its backing array, including for wear-levelled FAT.
   const volume = scenario.startsWith('lfs-') ? demo : volumesByOffset[0]?.image;
+  const volumeBase = scenario.startsWith('lfs-') ? littlefsBase : volumesByOffset[0]?.offset;
+
+  function storage(offset: number) {
+    if (boundary && offset >= 0xfff000) return { image: boundary, start: offset - 0xfff000 };
+    if (chip) return { image: chip, start: offset };
+    return { image: volume, start: offset - volumeBase };
+  }
 
   function partitionTable() {
     const table = new Uint8Array(3072).fill(0xff);
@@ -421,9 +431,14 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
   function readFlash(frame: Uint8Array) {
     const [offset, length] = flashRange(frame);
     window.trial.reads.push([offset, length]);
+    if (largeFlashId && offset === 0x1ffffff && length === 1 && scenario !== 'create-32-usb') {
+      // The 32 MiB writer must prove it can read the last address, even for a low write.
+      return scenario === 'flash-32-legacy-uart' ? new Uint8Array() : Uint8Array.of(0xff);
+    }
     if (chip) {
-      if (offset + length > chip.length) throw Error('Read beyond flash');
-      const bytes = chip.slice(offset, offset + length);
+      const { image, start } = storage(offset);
+      if (start + length > image.length) throw Error('Read beyond flash');
+      const bytes = image.slice(start, start + length);
       if (scenario === 'flash-mismatch' && offset === 0 && ++passes === 2) bytes[0] ^= 1;
       return bytes;
     }
@@ -638,8 +653,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       case 0xe5: case 0xe6: case 0xe7: {
         const body = commandBody(frame, true);
         const offset = new DataView(body.buffer).getUint32(0, true);
-        const targetImage = chip ?? volume;
-        const start = chip ? offset : offset - 0x320000;
+        const { image: targetImage, start } = storage(offset);
         if (!started || !targetImage || offset % 4096 || start < 0 || start + 4096 > targetImage.length) {
           throw Error('Invalid sector');
         }
@@ -842,7 +856,8 @@ async function connect(page: Page, scenario: Scenario, baudRate?: number, target
   if (scenario.startsWith('flash-')) {
     const blank = scenario === 'flash-blank';
     const image = flashImage(blank);
-    const range = blank ? image.subarray(0x1f0db) : image.subarray(0xd000, 0xe000);
+    const range = scenario === 'flash-32-uart' ? Buffer.from([0x5a, 0xa5])
+      : blank ? image.subarray(0x1f0db) : image.subarray(0xd000, 0xe000);
     flash = { image: image.toString('base64'), digest: [...createHash('md5').update(range).digest()] };
   }
   await page.addInitScript(installSerial, { scenario, target, volumes, flash, ...overrides });
@@ -2546,6 +2561,62 @@ test('Flash programming preserves both edges, uses raw and compressed sectors an
   await checkChip(page, expected);
 });
 
+test('32 MiB UART flash on ESP32-S3 supports backup, MD5, write and erase across 16 MiB', async ({ page }) => {
+  const { backup, integrity, compute, files, forbidden } = await openFlashTools(page, 'flash-32-uart');
+  // Exercise the actual two-pass backup plan but stop before transferring a full test image.
+  await pauseReadAt(page, 3072);
+  await backup.getByTestId('tool-backup-full').click();
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('3,072 of 67,108,864 bytes');
+  await dialog.getByRole('button', { name: 'Stop' }).click();
+  await resumeRead(page);
+  await expect(backup).toContainText('Download cancelled.');
+  expect(files).toHaveLength(0);
+
+  await integrity.getByPlaceholder('0x0', { exact: true }).fill('0xFFFFFF');
+  await integrity.getByPlaceholder('0x100000').fill('2');
+  await compute.click();
+  await expect(integrity.locator('code')).toHaveText(createHash('md5').update(Buffer.from([0x5a, 0xa5])).digest('hex'));
+  expect(await page.evaluate(() => window.trial.hashes)).toEqual([[0xffffff, 2]]);
+  expect(forbidden).toEqual([]);
+
+  const offset = backup.getByPlaceholder('0x0', { exact: true });
+  const length = backup.getByPlaceholder('0x100000');
+  async function checkBoundary(expected: Buffer) {
+    await offset.fill('0xFFF000');
+    await length.fill('8192');
+    const pending = page.waitForEvent('download');
+    await backup.getByRole('button', { name: 'Download Flash Region' }).click();
+    await checkBinary(await pending, 'manual_flash_region_0xFFF000_0x2000.bin', expected);
+  }
+  const expected = Buffer.alloc(8192, 0x5a).fill(0xa5, 4096);
+  await checkBoundary(expected);
+  const bytes = Buffer.from([0xc0, 0xdb]);
+  const program = await selectBinary(page, bytes, '0xFFFFFF');
+  await confirmMutation(page, program, 'Flash Firmware');
+  await expect(page.getByTestId('program-status')).toContainText(/Verified.*921,600 bps/);
+  bytes.copy(expected, 4095);
+  await checkBoundary(expected);
+  await confirmMutation(page, backup.getByRole('button', { name: 'Erase Flash Region' }), 'Erase Flash');
+  await expect(backup).toContainText(/Verified.*921,600 bps/);
+  await checkBoundary(expected.fill(0xff));
+  const mutations = await page.evaluate(() => window.trial.mutations);
+  expect(mutations.filter(([op]) => op === 0xe5).map(([, at]) => at)).toEqual([0xfff000, 0x1000000, 0xfff000, 0x1000000]);
+  expect(mutations.filter(([op]) => op !== 0xe5).map(([, at]) => at)).toEqual([0xfff000, 0x1000000]);
+});
+
+test('refuses a low erase when a stale 32 MiB writer cannot read above 16 MiB', async ({ page }) => {
+  const { backup } = await openFlashTools(page, 'flash-32-legacy-uart');
+  await backup.getByPlaceholder('0x0', { exact: true }).fill('0x1000');
+  await backup.getByPlaceholder('0x100000').fill('4096');
+  await confirmMutation(page, backup.getByRole('button', { name: 'Erase Flash Region' }), 'Erase Flash');
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  const { reads, mutations } = await page.evaluate(() => window.trial);
+  expect(reads.at(-1)).toEqual([0x1ffffff, 1]);
+  expect(mutations).toEqual([]);
+});
+
 test('Flash programming validates ranges and verifies both a region and a partition erase', async ({ page }) => {
   const { backup } = await openFlashTools(page, 'flash-erase');
   const offset = backup.getByPlaceholder('0x0', { exact: true });
@@ -2942,10 +3013,10 @@ async function volumeBytes(page: Page) {
   return Buffer.from(await page.evaluate(() => window.trial.volumeImage()), 'base64');
 }
 
-async function backupVolume(page: Page, panel: Locator, fs: BrowserFs, original: Buffer) {
+async function backupVolume(page: Page, panel: Locator, fs: BrowserFs, original: Buffer, offset = 0x320000) {
   const pending = page.waitForEvent('download');
   await fsButton(panel, 'Backup').click();
-  await checkBinary(await pending, fs + '-320000.bin', original);
+  await checkBinary(await pending, fs + '-' + offset.toString(16) + '.bin', original);
   await expect(fsButton(panel, 'Format')).toBeEnabled();
 }
 
@@ -3217,11 +3288,10 @@ test('checks erased partitions on demand and caches both results on a 32 MiB MXI
   expect(reads.slice(before)).toEqual([[0xc000, 3072], [0xc000, 3072]]);
   expect(mutations).toEqual([]);
 
-  // The 32 MiB inspector supports image export, but cannot write this device.
+  // A supported 32 MiB part still requires a backup before any flash change.
   const dialog = await chooseCreationFormat(page, detectedFilesystemCell(page, 'spiffs'), 'Raw FAT16', true);
-  await expect(dialog).toContainText('This partition is read-only.');
-  await expect(fsButton(dialog, 'Backup')).toHaveCount(0);
-  await expect(fsButton(dialog, 'Save to Flash')).toHaveCount(0);
+  await expect(fsButton(dialog, 'Backup')).toBeEnabled();
+  await expect(fsButton(dialog, 'Save to Flash')).toBeDisabled();
   const image = await downloadCreatedImage(page, dialog, 'fat16_0x1910000.bin');
   expect(image.length).toBe(0x6c0000);
   expect(image.toString('ascii', 54, 59)).toBe('FAT16');
@@ -3232,8 +3302,9 @@ test('checks erased partitions on demand and caches both results on a 32 MiB MXI
   expect(forbidden).toEqual([]);
 });
 
-async function prepareNewFilesystem(page: Page, target: TrialChip, choice: string) {
-  const forbidden = await connect(page, target === 'ESP32' ? 'create-uart' : 'create-usb', undefined, target);
+async function prepareNewFilesystem(page: Page, target: TrialChip, choice: string, upper = false) {
+  const scenario = upper ? 'create-32-usb' : target === 'ESP32' ? 'create-uart' : 'create-usb';
+  const forbidden = await connect(page, scenario, undefined, target);
   await expect(page.getByTestId('device-summary')).toContainText(target);
   await page.getByText('Partitions', { exact: true }).click();
   const cell = detectedFilesystemCell(page, 'blank');
@@ -3245,10 +3316,10 @@ async function prepareNewFilesystem(page: Page, target: TrialChip, choice: strin
   return { cell, dialog, save, forbidden };
 }
 
-async function backUpErasedPartition(page: Page, dialog: Locator) {
+async function backUpErasedPartition(page: Page, dialog: Locator, offset = 0x320000) {
   const download = page.waitForEvent('download');
   await fsButton(dialog, 'Backup').click();
-  await checkBinary(await download, 'erased_0x320000.bin', Buffer.alloc(0x10000, 0xff));
+  await checkBinary(await download, 'erased_0x' + offset.toString(16) + '.bin', Buffer.alloc(0x10000, 0xff));
   await expect(fsButton(dialog, 'Save to Flash')).toBeEnabled();
 }
 
@@ -3297,6 +3368,22 @@ for (const [target, choice, kind, fs, detected] of [
     expect(await page.evaluate(() => window.trial.requests)).toBe(1);
   });
 }
+
+test('creates a filesystem ending exactly at 32 MiB on ESP32-S3 with 0x1940C8', async ({ page }) => {
+  const { cell, dialog, save, forbidden } = await prepareNewFilesystem(page, 'ESP32-S3', 'LittleFS v2.1', true);
+  const image = await downloadCreatedImage(page, dialog, 'littlefs21_0x1ff0000.bin');
+  await backUpErasedPartition(page, dialog, 0x1ff0000);
+  expect(forbidden).toEqual([]);
+  await confirmMutation(page, save, 'Confirm');
+  await expect(cell).toHaveText('LittleFS v2.1');
+  expect((await volumeBytes(page)).equals(image)).toBe(true);
+  const { erasedChecks, mutations, reads } = await page.evaluate(() => window.trial);
+  expect(erasedChecks).toEqual([[0x1ff0000, 0x10000]]);
+  expect(mutations.length).toBeGreaterThan(0);
+  expect(mutations.every(([, at]) => at >= 0x1ff0000 && at < 0x2000000)).toBe(true);
+  expect(reads).toContainEqual([0x1ffffff, 1]);
+  expect(reads.some(([at, length]) => length > 1 && at + length === 0x2000000)).toBe(true);
+});
 
 test('protects a read-only erased partition and a populated SPIFFS volume on a writable chip', async ({ page }) => {
   const forbidden = await connect(page, 'spi-readonly');
@@ -3415,7 +3502,7 @@ for (const [jedec, capacity, target] of [
   const raw = '0x' + jedec.toString(16).toUpperCase();
   test('recognizes alternate flash capacity ' + raw + ' on ' + target + ' as ' + capacity, async ({ page }) => {
     const upper = jedec === 0x3980c8; // Same capacity and memory type as the MXIC exception, different vendor.
-    const scenario = upper ? 'lfs-24bit-usb' : target === 'ESP32-C6' || target === 'ESP32' ? 'uart' : 'usb';
+    const scenario = upper ? 'lfs-32-usb' : target === 'ESP32-C6' || target === 'ESP32' ? 'uart' : 'usb';
     const forbidden = await connect(page, scenario, undefined, target, { jedec });
     const summary = page.getByTestId('device-summary');
     await expect(summary).toContainText(target);
@@ -3440,12 +3527,12 @@ for (const [jedec, capacity, target] of [
   });
 }
 
-test('reads a 32 MiB MXIC LittleFS partition at 0x1910000 on ESP32-S3 native USB without a writer', async ({ page }) => {
-  const forbidden = await connect(page, 'lfs-mxic-usb');
+test('reads 32 MiB LittleFS on ESP32-S3 with 0x1940EF but refuses every programming path', async ({ page }) => {
+  const forbidden = await connect(page, 'lfs-32-usb', undefined, 'ESP32-S3', { jedec: 0x1940ef });
   const summary = page.getByTestId('device-summary');
   await expect(summary).toContainText('ESP32-S3');
   await expect(summary).toContainText('USB Serial/JTAG');
-  await expect(summary).toContainText('0x3980C2');
+  await expect(summary).toContainText('0x1940EF');
   await expect(summary.locator('.summary-value').first()).toHaveText('32MB');
   await expect(summary.locator('.detail-card__item').filter({ hasText: 'Flash Device' })).toContainText('32 MB');
   await checkDetectedFilesystems(page, { spiffs: 'LittleFS v2.0' });
@@ -3478,19 +3565,56 @@ test('reads a 32 MiB MXIC LittleFS partition at 0x1910000 on ESP32-S3 native USB
   expect(forbidden).toEqual([]);
 });
 
-test('keeps 24-bit read bounds for a different 32 MiB ESP32-S3 flash on native USB', async ({ page }) => {
-  const forbidden = await connect(page, 'lfs-24bit-usb');
-  await expect(page.getByTestId('device-summary')).toContainText('32MB');
-  await checkDiscovery(page, []); // No signature reads outside the 24-bit window.
-  await expect(filesystemMenu(page, 'LittleFS')).toHaveClass(/v-list-item--disabled/);
-  await page.getByText('Flash Tools', { exact: true }).click();
-  const backup = page.getByTestId('tool-backup-card');
-  await selectFlashPartition(page, backup, 'spiffs');
-  await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
-  await expect(backup).toContainText('within the first 16 MiB');
-  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+test('backs up and edits 32 MiB MXIC LittleFS at 0x1910000 on ESP32-S3', async ({ page }) => {
+  const forbidden = await connect(page, 'lfs-32-usb');
+  await expect(page.getByTestId('device-summary')).toContainText('0x3980C2');
+  await checkDetectedFilesystems(page, { spiffs: 'LittleFS v2.0' });
+  await checkDiscovery(page, [0x1910000, 0x1920000]);
+  const { panel, table, read } = await openFilesystem(page, 'LittleFS');
+  await expect(table).toContainText('hello.txt');
+  await checkEditControls(panel, 'LittleFS');
+  const original = await volumeBytes(page);
+  await backupVolume(page, panel, 'LittleFS', original, 0x1910000);
+  await confirmMutation(page, fsButton(table, 'Delete hello.txt'), 'Confirm');
+  const save = fsButton(panel, 'Save to Flash');
+  await expect(save).toBeEnabled();
   expect(forbidden).toEqual([]);
+  await confirmMutation(page, save, 'Confirm');
+  await expect(panel).not.toContainText('Unsaved changes');
+  const { mutations, reads } = await page.evaluate(() => window.trial);
+  expect(mutations.length).toBeGreaterThan(0);
+  expect(mutations.every(([, at]) => at >= 0x1910000 && at < 0x1920000)).toBe(true);
+  const start = reads.map(([at]) => at).lastIndexOf(0xc000) + 1;
+  expect(reads[start]).toEqual([0x1ffffff, 1]);
+  const end = reads.findIndex(([at, length], i) => i > start && at + length === 0x1920000);
+  expect(ranges(reads.slice(start + 1, end + 1))).toEqual([[0x1910000, original.length]]);
+  await read.click();
+  await expect.poll(() => page.evaluate(() => window.trial.closes)).toBe(4);
+  await expect(table).not.toContainText('hello.txt');
+  await checkFilesystemReads(page, 16, 0x1910000);
 });
+
+for (const [target, jedec] of [
+  ['ESP32-S3', 0x194068], ['ESP32', 0x3980c2], ['ESP32-C6', 0x1940c8], ['ESP32-H2', 0x1970ef],
+] as const) {
+  test('keeps 24-bit read bounds for 32 MiB flash 0x' + jedec.toString(16) + ' on ' + target, async ({ page }) => {
+    const forbidden = await connect(page, 'lfs-32-usb', undefined, target, { jedec });
+    await expect(page.getByTestId('device-summary')).toContainText('32MB');
+    await checkDiscovery(page, []); // No signature reads outside the 24-bit window.
+    await expect(filesystemMenu(page, 'LittleFS')).toHaveClass(/v-list-item--disabled/);
+    await page.getByText('Flash Tools', { exact: true }).click();
+    const backup = page.getByTestId('tool-backup-card');
+    await expect(backup.getByRole('button', { name: 'Erase Entire Flash' })).toBeDisabled();
+    await expect(page.getByTestId('firmware-input').locator('input[type=file]')).toBeDisabled();
+    await backup.getByTestId('tool-backup-full').click();
+    await expect(backup).toContainText('within the first 16 MiB');
+    await selectFlashPartition(page, backup, 'spiffs');
+    await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+    await expect(backup).toContainText('within the first 16 MiB');
+    expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+    expect(forbidden).toEqual([]);
+  });
+}
 
 test('reports LittleFS v2.1 geometry and clears it during a refresh', async ({ page }) => {
   await connect(page, 'lfs-v21');

@@ -342,7 +342,7 @@ const en = {
       'Firmware tools are intended for advanced users. Writing or erasing flash can permanently remove data or render the microcontroller unbootable. Double-check settings before proceeding.',
     inspection: {
       invalidRange: 'Enter a valid offset and a positive length within flash.',
-      unsupported: 'This operation requires known flash capacity and a range within the first 16 MiB.',
+      unsupported: 'Flash capacity must be known. On this device, keep the range within the first {limit} MiB.',
       progress: "Reading {target} {'@'} {baud} bps - {read} of {total} bytes",
       pass: 'Full backup, pass {number} of 2',
       calculating: 'Calculating MD5 for {size} bytes...',
@@ -408,7 +408,7 @@ const en = {
       writeMessage: 'Write {file} ({size} bytes) at {offset}? This replaces data in the selected range.',
       eraseFirst: 'The entire flash will be erased. All data outside this image will be lost.',
       caution: 'Keep the board connected. Stopping can leave a partial image.',
-      unsupported: 'Programming requires a flash ID supported by the writer, at most 16 MiB of flash and unrestricted ROM access.',
+      unsupported: 'Programming requires unrestricted ROM access and a supported flash ID. The limit is 16 MiB, or 32 MiB on ESP32-S3 with select flash IDs.',
       fileError: 'Select a nonempty .bin file that fits in flash.',
       targetMismatch: 'This firmware targets a different chip. Select a matching image.',
       backupMismatch: 'The full backup size must match its filename and the flash capacity of this board.',
