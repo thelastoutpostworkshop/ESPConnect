@@ -107,7 +107,7 @@ export interface InspectionReader {
   /** Exclusive read address limit in bytes. Readers without an override use 24-bit addresses. */
   readonly flashReadLimit?: number;
   readonly programmer: FlashProgrammer | null;
-  readonly diagnostics: RegisterDiagnostics;
+  readonly diagnostics: RegisterDiagnostics | null;
   readFlash(request: FlashDownloadRequest): Promise<Uint8Array[]>;
   flashMd5(range: FlashRange, fromTable: boolean, signal: AbortSignal): Promise<string>;
   readApplications(): Promise<ApplicationInspection>;
@@ -133,7 +133,7 @@ export interface InspectionResult {
         tableOffset: number;
         entries: PartitionTableEntry[];
       }
-    | { status: 'unavailable'; reason: 'not-found' | 'invalid' };
+    | { status: 'unavailable'; reason: 'not-found' | 'invalid' | 'unsupported' };
 }
 
 export type InspectBoard = (

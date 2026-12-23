@@ -103,7 +103,7 @@ const de = {
     },
   },
   dialogs: {
-    trialTarget: 'Verwende für ESP32-C6, ESP32-H2 oder ESP32-S3 USB Serial/JTAG oder UART. Der ursprüngliche ESP32 unterstützt nur UART.',
+    trialTarget: 'Verwende für ESP32-C6, ESP32-H2 oder ESP32-S3 USB Serial/JTAG oder UART. Der ursprüngliche ESP32 und der ESP8266 unterstützen nur UART.',
     manualReset: 'Falls dein Board eine BOOT-Taste hat, halte sie gedrückt. Drücke RESET (EN) und lass die Taste wieder los. Lass dann BOOT los und wähle Weiter. Lass das USB-Kabel angeschlossen.',
     bridgeBaud: '{bridge} erkannt. Diese Verbindung verwendet {baud} bps.',
     inspectionTimeout: 'Das Board hat nicht rechtzeitig geantwortet. Prüfe die Verbindung und verbinde das Board erneut.',
@@ -402,6 +402,7 @@ const de = {
       flashButton: 'Firmware flashen',
     },
     programming: {
+      readOnly8266: 'Für den ESP8266 unterstützt diese Testversion nur das Lesen des Flash-Speichers, Backups und MD5-Prüfsummen.',
       hint: 'Wähle eine vertrauenswürdige .bin-Sicherung dieses Boards. Entspricht die Dateigröße der Flash-Kapazität, wird automatisch die Wiederherstellung ab Offset 0x0 ausgewählt.',
       restore: 'Gesamten Flash wiederherstellen',
       restoreMessage: 'Gesamten Flash aus {file} ({size} Bytes) wiederherstellen? Verwende eine vertrauenswürdige Sicherung dieses Boards. Alle vorhandenen Daten werden ersetzt.',

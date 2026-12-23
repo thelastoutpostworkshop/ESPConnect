@@ -3,7 +3,7 @@
     {{ espstubTrial ? t('flashFirmware.backup.inspectionHint') : t('flashFirmware.warning') }}
   </v-alert>
   <v-alert v-if="espstubTrial && !canProgram" type="info" variant="tonal" density="comfortable" class="mb-4">
-    {{ t('flashFirmware.programming.unsupported') }}
+    {{ t(chipName === 'ESP8266' ? 'flashFirmware.programming.readOnly8266' : 'flashFirmware.programming.unsupported') }}
   </v-alert>
   <v-card class="tools-card mb-6" variant="tonal" prepend-icon="mdi-archive-arrow-down" data-testid="tool-backup-card">
     <template v-slot:title>
@@ -158,7 +158,7 @@
 
 
 
-  <v-card class="tools-card mt-6" variant="tonal" prepend-icon="mdi-chip" data-testid="tool-register-card">
+  <v-card v-if="!espstubTrial || registerOptions.length" class="tools-card mt-6" variant="tonal" prepend-icon="mdi-chip" data-testid="tool-register-card">
     <template v-slot:title>
       <span class="font-weight-black">{{ t('flashFirmware.registerAccess.title') }}</span>
     </template>

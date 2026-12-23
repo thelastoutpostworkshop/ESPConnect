@@ -103,7 +103,7 @@ const tr = {
     },
   },
   dialogs: {
-    trialTarget: 'ESP32-C6, ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da UART kullanın. Orijinal ESP32 yalnızca UART bağlantısını destekler.',
+    trialTarget: 'ESP32-C6, ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da UART kullanın. Orijinal ESP32 ve ESP8266 yalnızca UART bağlantısını destekler.',
     manualReset: 'Kartınızda BOOT düğmesi varsa basılı tutun. RESET (EN) düğmesine basıp bırakın, ardından BOOT düğmesini bırakın ve Devam Et seçeneğini seçin. USB kablosu bağlı kalsın.',
     bridgeBaud: '{bridge} algılandı. Bu bağlantı için {baud} bps kullanılıyor.',
     inspectionTimeout: 'Kart zamanında yanıt vermedi. Bağlantıyı kontrol edip kartı yeniden bağlayın.',
@@ -402,6 +402,7 @@ const tr = {
       flashButton: 'Bellenimi Flaşla',
     },
     programming: {
+      readOnly8266: 'Bu deneme sürümünde ESP8266 için yalnızca flaş okuma, yedekleme ve MD5 sağlama toplamı hesaplama desteklenir.',
       hint: 'Bu karta ait güvenilir bir .bin yedeği seçin. Dosya boyutu flaş bellek kapasitesiyle eşleşirse 0x0 adresinden geri yükleme otomatik olarak seçilir.',
       restore: 'Tüm Flaş Belleği Geri Yükle',
       restoreMessage: '{file} ({size} bayt) dosyasından tüm flaş bellek geri yüklensin mi? Bu karttan alınmış güvenilir bir yedek kullanın. Tüm mevcut verilerin üzerine yazılacak.',

@@ -103,7 +103,7 @@ const fr = {
     },
   },
   dialogs: {
-    trialTarget: 'Pour l’ESP32-C6, l’ESP32-H2 ou l’ESP32-S3, utilisez USB Serial/JTAG ou UART. L’ESP32 d’origine prend uniquement en charge la liaison UART.',
+    trialTarget: 'Pour l’ESP32-C6, l’ESP32-H2 ou l’ESP32-S3, utilisez USB Serial/JTAG ou UART. L’ESP32 d’origine et l’ESP8266 prennent uniquement en charge la liaison UART.',
     manualReset: 'Si votre carte possède un bouton BOOT, maintenez-le enfoncé. Appuyez sur RESET (EN) et relâchez-le, puis relâchez BOOT et sélectionnez Continuer. Laissez le câble USB branché.',
     bridgeBaud: '{bridge} détecté. Cette connexion utilise un débit de {baud} bps.',
     inspectionTimeout: 'La carte n’a pas répondu à temps. Vérifiez la connexion et reconnectez la carte.',
@@ -402,6 +402,7 @@ const fr = {
       flashButton: 'Flasher le firmware',
     },
     programming: {
+      readOnly8266: 'Pour l’ESP8266, cette version d’essai permet uniquement de lire la mémoire flash, de la sauvegarder et de calculer des sommes de contrôle MD5.',
       hint: 'Choisissez une sauvegarde .bin fiable de cette carte. Si sa taille correspond à la capacité de la mémoire Flash, la restauration à l’adresse 0x0 est sélectionnée automatiquement.',
       restore: 'Restaurer toute la mémoire Flash',
       restoreMessage: 'Restaurer {file} ({size} octets) sur toute la mémoire Flash ? Utilisez une sauvegarde de confiance provenant de cette carte. Toutes les données actuelles seront remplacées.',

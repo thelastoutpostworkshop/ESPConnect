@@ -4606,14 +4606,16 @@ const toolbarBaud = computed<number>({
   },
 });
 const sessionLogRef = ref<SessionLogTabRef | null>(null);
+// ESP8266 has no ESP-IDF table. A blank ESP32 still has a Partitions view.
+const noIdfLayout = computed(() => espstubTrial && chipDetails.value?.name === 'ESP8266');
 const navigationItems = computed(() => [
   { title: t('navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
-  { title: t('navigation.partitions'), value: 'partitions', icon: 'mdi-table', disabled: !connected.value },
+  { title: t('navigation.partitions'), value: 'partitions', icon: 'mdi-table', disabled: !connected.value || noIdfLayout.value },
   {
     title: t('navigation.apps'),
     value: 'apps',
     icon: 'mdi-application',
-    disabled: !connected.value || (espstubTrial
+    disabled: !connected.value || noIdfLayout.value || (espstubTrial
       ? maintenanceBusy.value || ((nvsState.loading || filesystemLoading.value) && !appMetadataLoaded.value)
       : maintenanceNavigationLocked.value),
   },
@@ -7390,7 +7392,7 @@ function handleSelectRegister(address: string | null) {
 async function runRegisterDiagnostic(operation: 'read' | 'test') {
   const reader = inspectionReader.value;
   const selected = selectedRegisterInfo.value;
-  if (!reader || !selected || busy.value || inspectionBusy.value) return;
+  if (!reader?.diagnostics || !selected || busy.value || inspectionBusy.value) return;
   const address = Number(selected.address);
   const test = operation === 'test' ? registerTest.value : null;
   if (operation === 'test' && !test) return;

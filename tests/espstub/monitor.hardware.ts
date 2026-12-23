@@ -30,7 +30,7 @@ async function checkMonitor(reader: InspectionReader, address: number, markers: 
   };
   try {
     await confirmBoot();
-    assert(commands);
+    assert(commands && reader.diagnostics);
     await assert.rejects(reader.diagnostics.read(address), /in progress/);
     if (!disconnect) {
       boot.start(output);
@@ -77,7 +77,7 @@ async function run(path: string, manual: boolean, marker?: string) {
 
   phase = 'initial inspection';
   const { reader, table, esp, flashId, transport } = await inspect();
-  assert(reader && table.status === 'ok');
+  assert(reader?.diagnostics && table.status === 'ok');
   released(true);
   assert.equal(transport, transportOf(device));
   const preset = esp.chipId === 0 ? 'GPIO_STRAP_REG' : 'GPIO_DATE_REG';

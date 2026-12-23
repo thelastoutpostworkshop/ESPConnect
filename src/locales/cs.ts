@@ -103,7 +103,7 @@ const cs = {
     },
   },
   dialogs: {
-    trialTarget: 'Pro ESP32-C6, ESP32-H2 nebo ESP32-S3 použijte USB Serial/JTAG nebo UART. Původní ESP32 podporuje pouze UART.',
+    trialTarget: 'Pro ESP32-C6, ESP32-H2 nebo ESP32-S3 použijte USB Serial/JTAG nebo UART. Původní ESP32 a ESP8266 podporují pouze UART.',
     manualReset: 'Pokud má deska tlačítko BOOT, podržte ho stisknuté. Stiskněte a uvolněte tlačítko RESET (EN), poté uvolněte BOOT a zvolte Pokračovat. Kabel USB nechte připojený.',
     bridgeBaud: 'Byl zjištěn {bridge}. Pro toto připojení se použije rychlost {baud} bps.',
     inspectionTimeout: 'Deska neodpověděla včas. Zkontrolujte připojení a desku znovu připojte.',
@@ -402,6 +402,7 @@ const cs = {
       flashButton: 'Zapsat firmware (Flash)',
     },
     programming: {
+      readOnly8266: 'Pro ESP8266 je v této verzi k dispozici pouze čtení paměti flash, zálohování a výpočet MD5.',
       hint: 'Vyberte důvěryhodnou zálohu .bin z této desky. Pokud velikost souboru odpovídá kapacitě paměti flash, automaticky se zvolí obnovení od adresy 0x0.',
       restore: 'Obnovit celou paměť flash',
       restoreMessage: 'Obnovit celou paměť flash ze souboru {file} ({size} bajtů)? Použijte důvěryhodnou zálohu z této desky. Všechna stávající data budou nahrazena.',

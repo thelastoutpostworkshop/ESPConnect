@@ -103,7 +103,7 @@ const vi = {
     },
   },
   dialogs: {
-    trialTarget: 'Dùng USB Serial/JTAG hoặc UART cho ESP32-C6, ESP32-H2 hoặc ESP32-S3. ESP32 đời đầu chỉ hỗ trợ UART.',
+    trialTarget: 'Dùng USB Serial/JTAG hoặc UART cho ESP32-C6, ESP32-H2 hoặc ESP32-S3. ESP32 đời đầu và ESP8266 chỉ hỗ trợ UART.',
     manualReset: 'Nếu bo mạch có nút BOOT, hãy nhấn giữ nút này. Nhấn rồi thả nút RESET (EN), sau đó thả nút BOOT và chọn Tiếp tục. Giữ nguyên kết nối cáp USB.',
     bridgeBaud: 'Đã phát hiện {bridge}. Kết nối này dùng tốc độ {baud} bps.',
     inspectionTimeout: 'Bo mạch không phản hồi kịp thời. Hãy kiểm tra kết nối và kết nối lại bo mạch.',
@@ -402,6 +402,7 @@ const vi = {
       flashButton: 'Flash Firmware',
     },
     programming: {
+      readOnly8266: 'Trong bản thử nghiệm này, ESP8266 chỉ hỗ trợ đọc và sao lưu bộ nhớ flash cùng với tính tổng kiểm tra MD5.',
       hint: 'Chọn bản sao lưu .bin đáng tin cậy của bo mạch này. Nếu kích thước tệp bằng dung lượng bộ nhớ flash, chế độ khôi phục từ địa chỉ 0x0 sẽ tự động được chọn.',
       restore: 'Khôi phục toàn bộ flash',
       restoreMessage: 'Khôi phục toàn bộ flash từ {file} ({size} byte)? Hãy dùng bản sao lưu đáng tin cậy của chính bo mạch này. Tất cả dữ liệu hiện có sẽ bị thay thế.',

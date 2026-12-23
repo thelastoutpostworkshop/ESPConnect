@@ -3,6 +3,8 @@ import type { ESPLoader } from 'tasmota-webserial-esptool';
 
 // ESP8266 constants and metadata helpers (mirrors legacy target structure)
 export const CHIP_NAME = 'ESP8266';
+// Family ID for the ESP8266 ROM signature. Its image header has no chip ID.
+export const FAMILY_ID = 0x8266;
 export const CHIP_DETECT_MAGIC_VALUE = [0xfff0c101];
 export const EFUSE_RD_REG_BASE = 0x3ff00050;
 export const UART_CLKDIV_REG = 0x60000014;
@@ -90,18 +92,21 @@ export async function readEsp8266Metadata(loader: ESPLoader, baud: number): Prom
     return normXtal;
   };
 
-  const pkgVersion = undefined;
   const description = (await safeCall(getChipDescription)) ?? loader.chipName ?? CHIP_NAME;
   const features = await safeCall(getChipFeatures);
   const crystalFreq = await safeCall(getCrystalFreq);
 
+  return describeEsp8266({
+    description, features, crystalFreq, macAddress: undefined, chipRevision: loader.chipRevision ?? undefined,
+  });
+}
+
+export function describeEsp8266(
+  fields: Pick<ChipMetadata, 'description' | 'features' | 'crystalFreq' | 'macAddress' | 'chipRevision'>,
+): ChipMetadata {
   return {
-    description,
-    features,
-    crystalFreq,
-    macAddress: undefined,
-    pkgVersion,
-    chipRevision: loader.chipRevision ?? undefined,
+    ...fields,
+    pkgVersion: undefined,
     majorVersion: undefined,
     minorVersion: undefined,
     flashVendor: undefined,

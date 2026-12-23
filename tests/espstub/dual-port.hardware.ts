@@ -22,6 +22,7 @@ async function run(uart: string, usb: string) {
       assert(esp.macAddress && reader && table.status === 'ok');
       if (readRegister) {
         phase = 'UART ROM register read';
+        assert(reader.diagnostics);
         const date = reader.diagnostics.registers.find(entry => entry.name === 'GPIO_DATE_REG');
         assert(date && Number.isInteger(await reader.diagnostics.read(date.address)));
       }

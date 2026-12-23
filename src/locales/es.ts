@@ -104,7 +104,7 @@ const es = {
     },
   },
   dialogs: {
-    trialTarget: 'Para ESP32-C6, ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART. El ESP32 original solo admite UART.',
+    trialTarget: 'Para ESP32-C6, ESP32-H2 o ESP32-S3, use USB Serial/JTAG o UART. El ESP32 original y el ESP8266 solo admiten UART.',
     manualReset: 'Si la placa tiene un botón BOOT, manténgalo pulsado. Pulse y suelte RESET (EN), luego suelte BOOT y seleccione Continuar. Deje el cable USB conectado.',
     bridgeBaud: 'Se detectó un {bridge}. Se usarán {baud} bps para esta conexión.',
     inspectionTimeout: 'La placa no respondió a tiempo. Comprueba la conexión y vuelve a conectar la placa.',
@@ -407,6 +407,7 @@ const es = {
       flashButton: 'Flashear firmware',
     },
     programming: {
+      readOnly8266: 'En esta versión de prueba, las herramientas de flash para ESP8266 solo permiten lecturas, copias de seguridad y sumas de verificación MD5.',
       hint: 'Selecciona una copia de seguridad .bin de confianza de esta placa. Si el tamaño coincide con la capacidad de la memoria flash, se seleccionará automáticamente la restauración desde 0x0.',
       restore: 'Restaurar toda la memoria flash',
       restoreMessage: '¿Restaurar toda la memoria flash desde {file} ({size} bytes)? Usa una copia de seguridad de confianza de esta placa. Se reemplazarán todos los datos actuales.',

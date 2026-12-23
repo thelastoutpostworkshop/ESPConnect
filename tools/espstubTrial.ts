@@ -2,6 +2,7 @@
 // selection. Assisted classic connections transfer UART ownership to the reader.
 import { createEsp32Session, inspectDevice as detectDevice, usesRomBaudChange, type DeviceInspection, type Esp32Session } from '../../ESPStub/client/src/auto';
 import * as esp32 from '../../ESPStub/client/src/esp32';
+import * as esp8266 from '../../ESPStub/client/src/esp8266';
 import * as esp32Diagnostics from '../../ESPStub/client/src/esp32-diagnostics';
 import * as s3 from '../../ESPStub/client/src/assembly';
 import * as h2 from '../../ESPStub/client/src/h2';
@@ -22,6 +23,7 @@ import { nvsDetails } from './espstubNvs';
 import { applyAppHeader, createAppPartition } from '../src/utils/applications';
 import type { ApplicationInspection } from '../src/types/app-partitions';
 import { describeEsp32, IMAGE_CHIP_ID as ESP32 } from '../src/services/chipMetadata/esp32';
+import { describeEsp8266, CHIP_NAME as ESP8266_FAMILY, FAMILY_ID as ESP8266 } from '../src/services/chipMetadata/esp8266';
 import { describeEsp32S3, IMAGE_CHIP_ID as S3 } from '../src/services/chipMetadata/esp32s3';
 import { describeEsp32H2, IMAGE_CHIP_ID as H2 } from '../src/services/chipMetadata/esp32h2';
 import { describeEsp32C6, IMAGE_CHIP_ID as C6 } from '../src/services/chipMetadata/esp32c6';
@@ -31,11 +33,12 @@ import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReade
 
 // Detect once. Every later session uses the chip-specific entry point, including
 // the refresh after a write. A different chip on the same port must fail in ROM.
-type TrialDevice = (esp32.DeviceInspection | s3.DeviceInspection | h2.DeviceInspection | c6.DeviceInspection)
+type TrialDevice = (esp8266.DeviceInspection | esp32.DeviceInspection | s3.DeviceInspection | h2.DeviceInspection | c6.DeviceInspection)
   & Pick<DeviceInspection, 'esp32Details'>;
 type TrialScan = esp32.Scan | s3.Scan | h2.Scan | c6.Scan;
-const supportedChipIds = [ESP32, S3, H2, C6] as const;
-const targets = {
+// ESP8266 has raw flash access only. It has no ESP-IDF partition or register workflows.
+const supportedChipIds = [ESP8266, ESP32, S3, H2, C6] as const;
+const esp32Targets = {
   [ESP32]: {
     inspector: esp32,
     diagnostics: esp32Diagnostics,
@@ -97,10 +100,17 @@ function requireTrialTarget(device: DeviceInspection): asserts device is TrialDe
   if (!supportedChipIds.some(chipId => chipId === id) || device.security.chipId !== id) {
     throw new DOMException('Unsupported ROM chip ID', 'NotSupportedError');
   }
+  if (id === ESP8266 && (device.transport !== 'uart' || device.table.status !== 'unavailable' ||
+      device.table.reason !== 'unsupported')) throw new Error('Unexpected ESP8266 inspection');
 }
 
 function describeDevice({ metadata, mac, esp32Details }: TrialDevice) {
   switch (metadata.chipId) {
+    case ESP8266: return describeEsp8266({
+      description: metadata.chipName,
+      features: ['WiFi', 'Single Core', '160MHz', ...(metadata.embeddedFlash ? ['Embedded Flash'] : [])],
+      macAddress: mac, crystalFreq: metadata.crystalFreq, chipRevision: undefined,
+    });
     case ESP32: return describeEsp32({ ...metadata, ...esp32Details, macAddress: mac });
     case S3: return describeEsp32S3({ ...metadata, macAddress: mac });
     case H2: return describeEsp32H2({ ...metadata, macAddress: mac });
@@ -127,7 +137,8 @@ function createReader(
   const portState = () => connection?.active ? 'Session retained.' : 'Port released.';
   const { table, mac, jedec } = device;
   const readLimit = flashReadLimit(device.metadata.chipId, jedec);
-  const { inspector, diagnostics, registers, loadWriter } = targets[device.metadata.chipId];
+  const esp32Target = device.metadata.chipId === ESP8266 ? null : esp32Targets[device.metadata.chipId];
+  const inspector = esp32Target?.inspector ?? esp8266;
   const layout = table.status === 'ok'
     ? { tableOffset: table.tableOffset, expectedTable: table.bytes.slice() }
     : null;
@@ -177,18 +188,15 @@ function createReader(
     fromTable: boolean,
     cancel: AbortSignal | undefined,
     run: (options: Pick<ScanOptions, 'expectedMac' | 'expectedJedec' | 'tableOffset' | 'expectedTable' |
-      'signal' | 'uartSyncBaudRate' | 'uartBaudRate' | 'waitForReset' | 'session'>) => Promise<T>,
+      'signal' | 'uartSyncBaudRate' | 'uartBaudRate' | 'waitForReset' | 'session' | 'log'>) => Promise<T>,
   ): Promise<T> {
     return exclusive(async () => {
       const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
       active.throwIfAborted();
       if (fromTable && !layout) throw new Error('Partition table unavailable');
       const rates = uartRates(port, selectedRate());
-      if (!connection?.active) {
-        log('info', device.transport === 'uart' ? `Opening UART at ${rates.uartSyncBaudRate} bps.` : 'Opening USB Serial/JTAG.');
-      }
       const result = await run({
-        ...identity, ...(fromTable && layout), signal: active, ...rates, waitForReset, session: connection,
+        ...identity, ...(fromTable && layout), signal: active, ...rates, waitForReset, session: connection, log,
       });
       active.throwIfAborted();
       return result;
@@ -199,21 +207,22 @@ function createReader(
     options: Pick<ScanOptions, 'firmware' | 'nvs' | 'filesystems' | 'onFilesystemProgress'>,
     cancel?: AbortSignal,
   ) {
-    return session<TrialScan>(true, cancel, settings => inspector.inspect(port, log, { ...settings, ...options }));
+    if (!esp32Target) throw new Error('Partition inspection unavailable');
+    return session<TrialScan>(true, cancel, settings => esp32Target.inspector.inspect(port, log, { ...settings, ...options }));
   }
 
   // An inspector may recognize a capacity encoding the assembly writer cannot use.
   const capacity = flashProgramCapacity(jedec, device.metadata.chipId);
   const programmer: FlashProgrammer | null =
-    !capacity || capacity !== device.metadata.flashBytes || capacity > readLimit ||
-      capacity > maxProgramBytes || device.security.unknownFlags ? null : {
+    !esp32Target || device.security.chipId === ESP8266 || device.security.unknownFlags ||
+      !capacity || capacity !== device.metadata.flashBytes || capacity > readLimit || capacity > maxProgramBytes ? null : {
       capacity,
       async run(change, cancel, onProgress) {
         const operations = planFlash(change, capacity, device.metadata.chipId, entries);
         return session(Boolean(layout), cancel, async settings => {
           // A failed write can also change the layout. Never reuse the old reader after an attempt.
           retired = true;
-          const { programFlash } = await loadWriter();
+          const { programFlash } = await esp32Target.loadWriter();
           const { signal, uartSyncBaudRate, uartBaudRate } = settings;
           log('info', 'Starting a verified flash operation with the separate ESPStub writer.');
           const { verifiedBytes } = await programFlash(port, operations, {
@@ -224,7 +233,7 @@ function createReader(
           });
           onProgress({ phase: 'refresh', completed: verifiedBytes, total: verifiedBytes });
           log('info', 'Flash verified. Inspecting the updated partition table.');
-          const updated = await inspector.inspectDevice(port, log, {
+          const updated = await esp32Target.inspector.inspectDevice(port, log, {
             signal, expectedMac: mac, uartSyncBaudRate, uartBaudRate, waitForReset,
             detectFilesystems: 'signatures', session: connection,
           });
@@ -247,10 +256,10 @@ function createReader(
 
   // Initialization and ordinary edits have the same device, table and whole-region guards.
   function commitFilesystem(offset: number, name: string): FilesystemCommit {
-    if (readOnly.has(offset)) throw new Error('Read-only partition');
+    if (!esp32Target || readOnly.has(offset)) throw new Error('Read-only partition');
     return (original, writes, progress) =>
       session(true, undefined, async settings => {
-        const { programFlash, FlashRegionChangedError } = await loadWriter();
+        const { programFlash, FlashRegionChangedError } = await esp32Target.loadWriter();
         if (!FlashRegionChangedError) throw new Error('ESPStub lacks guarded programming');
         try {
           const result = await programFlash(port, writes, {
@@ -291,18 +300,18 @@ function createReader(
     flashReadLimit: readLimit,
     programmer,
     // These sessions use the ROM directly. No flash layout or RAM upload is needed.
-    diagnostics: {
-      registers,
+    diagnostics: !esp32Target ? null : {
+      registers: esp32Target.registers,
       read(address) {
         return session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-          diagnostics.readRegister(port, address, {
-            expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection,
+          esp32Target.diagnostics.readRegister(port, address, {
+            expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection, log,
           }));
       },
       async test(address, value, mask) {
         try {
           const result = await session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-            diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection }));
+            esp32Target.diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection, log }));
           return { status: 'ok', ...result };
         } catch (error) {
           if (error instanceof RegisterTestRefusedError) return { status: 'refused' };
@@ -497,21 +506,24 @@ export const inspectBoard: InspectBoard = async (
       : `${flashBytes / 1024}KB`;
 
     const owner = connection?.active ? connection : undefined;
+    log(`Flash JEDEC 0x${jedec.toString(16).padStart(6, '0')} · ${flashBytes ?? 'unknown'} bytes.`);
     log(`ESPStub ${chipName} ${snapshot.transport} inspection complete. ${owner
       ? 'Inspector connected. The application is paused until disconnect or Serial Monitor.'
       : 'Port released.'}`);
     if (table.status === 'ok') {
       log(`Partition table at 0x${table.tableOffset.toString(16)}, ${table.entries.length} entries, checksum ${table.checksum}.`);
+    } else if (table.reason === 'unsupported') {
+      log('Skipping ESP-IDF partition discovery for ESP8266. Raw flash reads are available.');
     } else {
       log(`Partition table unavailable (${table.reason}). Device identity verified.`);
     }
     return {
       esp: {
-        chipName,
+        chipName: metadata.chipId === ESP8266 ? ESP8266_FAMILY : chipName,
         chipId: metadata.chipId,
         macAddress: mac,
         flashSize,
-        securityFacts: security.chipId === ESP32
+        securityFacts: security.chipId === ESP8266 ? [] : security.chipId === ESP32
           ? buildEsp32SecurityFacts(security)
           : buildSecurityFacts(security, chipName),
       },

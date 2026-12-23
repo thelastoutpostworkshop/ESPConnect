@@ -4,6 +4,7 @@ import { expect, test, type Download, type Locator, type Page } from '@playwrigh
 import { USB_BRIDGE_CAPABILITIES } from '../../src/constants/usb';
 import { uartFirmware as s3UartFirmware } from '../../../ESPStub/client/src/firmware-uart';
 import { esp32UartFirmware } from '../../../ESPStub/client/src/firmware-esp32-uart';
+import { esp8266UartFirmware } from '../../../ESPStub/client/src/firmware-esp8266-uart';
 import { esp32UartWriterFirmware } from '../../../ESPStub/client/src/firmware-esp32-writer-uart';
 import { h2Firmware } from '../../../ESPStub/client/src/firmware-h2';
 import { h2UartFirmware } from '../../../ESPStub/client/src/firmware-h2-uart';
@@ -14,7 +15,7 @@ import { c6UartFirmware } from '../../../ESPStub/client/src/firmware-c6-uart';
 import { c6WriterFirmware } from '../../../ESPStub/client/src/firmware-c6-writer';
 import { c6UartWriterFirmware } from '../../../ESPStub/client/src/firmware-c6-writer-uart';
 
-type TrialChip = 'ESP32' | 'ESP32-S3' | 'ESP32-H2' | 'ESP32-C6';
+type TrialChip = 'ESP8266' | 'ESP32' | 'ESP32-S3' | 'ESP32-H2' | 'ESP32-C6';
 
 const riscvChips = [
   {
@@ -34,6 +35,8 @@ const classicChip = {
 const additionalChips = [...riscvChips, classicChip] as const;
 
 type Scenario =
+  | 'cp2102-esp8266-framing-uart' | 'cp2102-esp8266-framing-after-sync-uart'
+  | 'flash-esp8266-uart' | 'cp2102-esp8285-uart' | 'cp2102-esp8266-mac-uart'
   | 'cp2102-uart' | 'cp2102-assisted-uart'
   | 'nvs-assisted-uart' | 'lfs-assisted-uart' | 'flash-assisted-uart' | 'classic-stale-assisted-uart'
   | 'flash-swap-assisted-uart' | 'monitor-assisted-uart'
@@ -130,7 +133,8 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
   scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture;
 }) {
   // All three native USB targets share the same port identifiers, MAC and flash.
-  let chipId = { 'ESP32': 0, 'ESP32-S3': 9, 'ESP32-H2': 16, 'ESP32-C6': 13 }[target];
+  let chipId = { 'ESP8266': 0x8266, 'ESP32': 0, 'ESP32-S3': 9, 'ESP32-H2': 16, 'ESP32-C6': 13 }[target];
+  const esp8266 = () => chipId === 0x8266;
   const riscv = () => chipId === 16 || chipId === 13;
   const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
   // Exercise the fixed GET_PARTITIONS command and the alternate-table READ_FLASH guard.
@@ -151,6 +155,14 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
     return data;
   };
   let rx: ReadableStreamDefaultController<Uint8Array>;
+  let failedStream: ReadableStream<Uint8Array> | null = null;
+  function framingError() {
+    // Chrome replaces only the readable stream. The port and writer stay open.
+    failedStream = port.readable;
+    rx.error(new DOMException('Framing error', 'FramingError'));
+    port.readable = new ReadableStream({ start(controller) { rx = controller; } });
+    rx.enqueue(encoder.encode('private boot banner\n'));
+  }
   let started = false;
   let downloadMode = false;
   let resetAsserted = false;
@@ -541,31 +553,43 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       }
     }
     function reply(data = new Uint8Array(), value = 0) {
-      const status = new Uint8Array(started ? 2 : 4);
+      const status = new Uint8Array(started || esp8266() ? 2 : 4);
       const header = words(1 | (op << 8) | ((data.length + status.length) << 16), value);
       send(Uint8Array.of(...header, ...data, ...status));
     }
     switch (op) {
       case 8:
         if (transferRate && window.trial.baudRates.at(-1) !== 115200) throw Error('Expected SYNC at 115200');
+        if (scenario === 'cp2102-esp8266-framing-uart' && window.trial.commands.length === 1) {
+          // The boot banner can invalidate the active reader before the first ROM reply.
+          return framingError();
+        }
         if (scenario.endsWith('-assisted-uart') && window.trial.commands.length <= 5) return;
         if (scenario === 'classic-later-timeout-uart' && window.trial.opens > 1) return;
         if (scenario === 'classic-silent-uart' || scenario === 'connect-timeout-usb') return;
         if (scenario === 'monitor-connect-timeout-uart' && window.trial.opens === 1) return;
         if (scenario === 'monitor-timeout-uart' && window.trial.opens === 3) return;
         return reply();
-      case 0x0f: { // CHANGE_BAUDRATE is acknowledged on the original handle.
+      case 0x0f: { // ESP8266 changes baud in the RAM inspector. Other targets change it in ROM.
         const [rate, previous] = commandWords(frame, 2);
-        if (started || window.trial.baudRates.at(-1) !== 115200 || rate !== transferRate || previous !== 0) {
-          throw Error('Invalid ROM baud change');
+        if (started !== esp8266() || window.trial.baudRates.at(-1) !== 115200 ||
+            rate !== transferRate || previous !== (esp8266() ? 115200 : 0)) {
+          throw Error('Invalid UART baud change');
         }
         if (scenario === 'classic-baud-rejected-uart') return send(words(0x40f01, 0, 0x501));
         changePending = true;
         return reply();
       }
+      case 2: { // ESP8266 initializes SPI with a zero-length FLASH_BEGIN.
+        if (!esp8266() || started || commandWords(frame, 4).join(',') !== '0,0,1024,0') {
+          throw Error('Unsafe FLASH_BEGIN');
+        }
+        return reply();
+      }
       case 13: return reply(); // SPI_ATTACH
       case 5: { // MEM_BEGIN
-        const [, , , address] = commandWords(frame, 4);
+        const [, , block, address] = commandWords(frame, 4);
+        if (esp8266() && block !== 1024) throw Error('Unexpected ESP8266 RAM block');
         if (riscv() && address !== 0x40800000) throw Error('Unexpected RISC-V load address');
         window.trial.uploads.push([]);
         return reply();
@@ -585,6 +609,13 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       }
       case 10: {
         const [address] = commandWords(frame, 1);
+        if (esp8266()) {
+          if (address === 0x40001000) return reply(undefined, 0xfff0c101);
+          if (address === 0x3ff00050) return reply(undefined, 0xff000000);
+          if (address === 0x3ff00054) return reply(undefined, 0xddee);
+          if (address === 0x3ff0005c) return reply(undefined, 0xaabbcc);
+          throw Error('Unexpected ESP8266 register');
+        }
         if (address === 0x40001000 || chipId === 0) {
           window.trial.classicReads.push(address);
           if (address === 0x40001000) return reply(undefined,
@@ -632,10 +663,19 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       case 0xe1:
         if (!started || tableAddress !== 0x8000 || commandBody(frame).length) throw Error('Unexpected table request');
         return reply(partitionTable());
+      case 0xec:
+        if (!esp8266() || !started || commandBody(frame).length) throw Error('Unexpected GET_MAC');
+        if (scenario === 'cp2102-esp8266-framing-after-sync-uart') return framingError();
+        return reply(words(0xff000000, 0xddee, scenario === 'cp2102-esp8266-mac-uart' ? 0xaabbcd : 0xaabbcc));
       case 0xe2: {
         const changed = (scenario === 'changed-flash' && window.trial.opens > 1) ||
           (scenario === 'classic-stale-assisted-uart' && window.trial.commands.includes(0xe9));
         const flashId = jedec ?? largeFlashId ?? (chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068);
+        if (esp8266()) {
+          const embedded = scenario === 'cp2102-esp8285-uart';
+          const divider = Math.round((embedded ? 80_000_000 : 52_000_000) / window.trial.baudRates.at(-1)!);
+          return reply(words(flashId, chipId, 1, 0, 0, divider, embedded ? 0x10000 : 0, 0));
+        }
         if (chipId === 0) return reply(words(changed ? 0x164069 : flashId, 0, 1, 0x8000,
           0xa000, 0x01100000, 0x80000000, 0)); // Dual-core ESP32 rev 3.1
         // H2 uses BLK1 W3 for flash capacity. On C6 bits 24..26 select the package instead.
@@ -776,8 +816,8 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       if (changePending) {
         if (baudRate !== transferRate) throw Error('Host speed differs from CHANGE_BAUDRATE');
         changePending = false;
-        // The pinned ROM must recheck security and MAC before SPI attach.
-        recheck = chipId === 9 ? ['security', 0x60007044, 0x60007048]
+        // ESP8266 already runs the stub, rechecking its MAC and flash ID instead.
+        recheck = esp8266() ? undefined : chipId === 9 ? ['security', 0x60007044, 0x60007048]
           : [0x40001000, 0x3ff5a000, 0x3ff5a018, 0x3ff5a000, 0x3ff5a018, 0x3ff5a004, 0x3ff5a008];
       } else {
         if (transferRate && baudRate !== 115200 && !scenario.startsWith('monitor-')) throw Error('Expected ROM rate');
@@ -790,7 +830,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       this.writable = new WritableStream({ write });
     },
     close() {
-      if (this.readable?.locked || this.writable?.locked) throw Error('Port still locked');
+      if (failedStream?.locked || this.readable?.locked || this.writable?.locked) throw Error('Port still locked');
       window.trial.closedRates.push(window.trial.baudRates.at(-1)!);
       if (!changePending) window.trial.closes++;
       this.readable = this.writable = null;
@@ -799,7 +839,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       }
     },
   };
-  const cp2102 = scenario.startsWith('cp2102-');
+  const cp2102 = scenario.startsWith('cp2102-') || scenario === 'flash-esp8266-uart';
   const ch340 = !cp2102 && target === 'ESP32' && !scenario.startsWith('classic-ch343-');
   const transferRate = bridge ? bridge.transferRate : cp2102 ? 921600 : ch340 ? 460800 : undefined;
   const uartInfo = bridge?.info ?? (cp2102
@@ -837,7 +877,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
 async function connect(page: Page, scenario: Scenario, baudRate?: number, target: TrialChip = 'ESP32-S3', overrides: SerialOverrides = {}) {
   const forbidden: string[] = [];
   page.on('request', request => {
-    if (/firmware-(?:(?:esp32|h2|c6)-)?writer|\/(?:(?:esp32|h2|c6)-)?programmer\.ts|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
+    if (/firmware-(?:(?:esp8266|esp32|h2|c6)-)?writer|\/(?:(?:esp8266|esp32|h2|c6)-)?programmer\.ts|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
       forbidden.push(request.url());
     }
   });
@@ -1114,6 +1154,95 @@ for (const [name, info, expected] of [
 }
 
 const cp2102Rates = [115200, 921600];
+for (const embedded of [false, true]) {
+  test('ESP8266 UART identifies ' + (embedded ? 'ESP8285 at 40 MHz' : 'ESP8266EX at 26 MHz') + ' without ESP32 probes', async ({ page }) => {
+    const forbidden = await connect(page, embedded ? 'cp2102-esp8285-uart' : 'cp2102-uart',
+      embedded ? 115200 : undefined, 'ESP8266', { jedec: embedded ? 0x144085 : 0x162085 });
+    const summary = page.getByTestId('device-summary');
+    await expect(summary).toContainText(embedded ? 'ESP8285' : 'ESP8266EX');
+    await expect(summary).toContainText(embedded ? '40 MHz' : '26 MHz');
+    await expect(summary).toContainText(embedded ? '1MB' : '4MB');
+    await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
+    await expect(summary).not.toContainText(/Secure Boot|Flash Encryption|ESP32/);
+    for (const name of ['Partitions', 'Apps', 'NVS Inspector', 'LittleFS', 'SPIFFS', 'FATFS']) {
+      await expect(page.locator('.app-drawer__list-item').filter({ hasText: name })).toHaveClass(/v-list-item--disabled/);
+    }
+    await page.getByText('Session Log', { exact: true }).click();
+    await expect(page.locator('.log-output')).toContainText('Skipping ESP-IDF partition discovery');
+    const { opens, closes, commands, reads, uploads, baudRates, closedRates } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual([1, 1]);
+    expect(baudRates).toEqual(embedded ? [115200] : cp2102Rates);
+    expect(closedRates).toEqual(baudRates);
+    expect(commands.filter(op => op !== 5 && op !== 7)).toEqual([
+      8, 10, 10, 10, 10, 2, 6, 0xe2, ...(embedded ? [] : [0x0f, 0xec, 0xe2]),
+    ]);
+    expect(uploads).toEqual(esp8266UartFirmware.segments.map(segment => [...segment.data]));
+    expect(reads).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+for (const rate of [115200, 921600]) {
+  test('ESP8266 CP2102 recovers from a framing error at 115200 SYNC before transfer at ' + rate, async ({ page }) => {
+    const forbidden = await connect(page, 'cp2102-esp8266-framing-uart',
+      rate === 115200 ? rate : undefined, 'ESP8266', { jedec: 0x162085 });
+    const summary = page.getByTestId('device-summary');
+    await expect(summary).toContainText('ESP8266EX');
+    await expect(summary).toContainText('26 MHz');
+    await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
+    await page.getByText('Session Log', { exact: true }).click();
+    const log = page.locator('.log-output');
+    await expect(log).toContainText('USB 10c4:ea60');
+    await expect(log).toContainText(`UART sync 115200 bps, transfer ${rate} bps`);
+    await expect(log).toContainText('UART SYNC attempt 1/5: FramingError. Replaced the Web Serial reader.');
+    await expect(log).toContainText('ROM SYNC succeeded on attempt 2/5 (2 status bytes).');
+    await expect(log).toContainText('ESPStub ESP8266EX');
+    await expect(log).not.toContainText(/Waiting for manual bootloader entry|private boot banner|aa:bb:cc:dd:ee:ff|aabbcc|ffeedd/i);
+    const { requests, opens, closes, baudRates, closedRates, signals, commands, uploads, reads } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 1, 1]);
+    expect(baudRates).toEqual(rate === 115200 ? [rate] : cp2102Rates);
+    expect(closedRates).toEqual(baudRates);
+    expect(signals).toEqual([...ch340Entry, ...ch340Reset]);
+    expect(commands.filter(op => op !== 5 && op !== 7)).toEqual([
+      8, 8, 10, 10, 10, 10, 2, 6, 0xe2, ...(rate === 115200 ? [] : [0x0f, 0xec, 0xe2]),
+    ]);
+    expect(uploads).toEqual(esp8266UartFirmware.segments.map(segment => [...segment.data]));
+    expect(reads).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('ESP8266 CP2102 stops on a framing error after SYNC without repeating the upload', async ({ page }) => {
+  const forbidden = await connect(page, 'cp2102-esp8266-framing-after-sync-uart', undefined, 'ESP8266');
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Processing Error' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/framing error/i);
+  await expect(page.getByTestId('device-summary')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Got it' }).click();
+  await page.getByText('Session Log', { exact: true }).click();
+  const log = page.locator('.log-output');
+  await expect(log).toContainText('0xec GET_MAC');
+  await expect(log).toContainText('FramingError');
+  await expect(log).not.toContainText(/Replaced the Web Serial reader|private boot banner|aa:bb:cc:dd:ee:ff|aabbcc|ffeedd/i);
+  const { commands, closedRates, reads, uploads } = await page.evaluate(() => window.trial);
+  expect(commands.filter(op => op !== 5 && op !== 7)).toEqual([8, 10, 10, 10, 10, 2, 6, 0xe2, 0x0f, 0xec]);
+  expect(closedRates).toEqual(cp2102Rates);
+  expect(uploads).toEqual(esp8266UartFirmware.segments.map(segment => [...segment.data]));
+  expect(reads).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
+test('ESP8266 UART rejects a different MAC after Web Serial reopens', async ({ page }) => {
+  const forbidden = await connect(page, 'cp2102-esp8266-mac-uart', undefined, 'ESP8266');
+  await expect(page.getByRole('dialog').filter({ hasText: 'Board changed' })).toBeVisible();
+  await expect(page.getByTestId('device-summary')).toHaveCount(0);
+  const { commands, closedRates, reads } = await page.evaluate(() => window.trial);
+  expect(commands.at(-1)).toBe(0xec);
+  expect(closedRates).toEqual(cp2102Rates);
+  expect(reads).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
 for (const target of ['ESP32', 'ESP32-S3'] as const) {
   test('detects ' + target + ' from the ROM behind a CP2102 and reads Apps after automatic reset', async ({ page }) => {
     const classic = target === 'ESP32';
@@ -1986,6 +2115,26 @@ for (const [transport, target] of [['usb', 'ESP32-S3'], ['uart', 'ESP32-S3'], ['
   });
 }
 
+test('ESP8266 Serial Monitor releases the port before a new raw flash read', async ({ page }) => {
+  const { forbidden, output, start, stop, nav } = await openMonitor(page, 'monitor-uart', undefined, 'ESP8266');
+  await start.click();
+  await expect(output).toContainText('Boot 1 ☃');
+  await stop.click();
+  await expect(start).toBeEnabled();
+  await nav('Flash Tools').click();
+  const backup = page.getByTestId('tool-backup-card');
+  await backup.getByPlaceholder('0x0', { exact: true }).fill('0x10000');
+  await backup.getByPlaceholder('0x100000').fill('176');
+  const download = page.waitForEvent('download');
+  await backup.getByRole('button', { name: 'Download Flash Region' }).click();
+  await checkBinary(await download, 'manual_flash_region_0x10000_0xB0.bin', Buffer.alloc(176, 0xff));
+  const { requests, opens, closes, baudRates, reads } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 3, 3]);
+  expect(baudRates).toEqual([921600, 115200, 921600]);
+  expect(reads).toEqual([[0x10000, 176]]);
+  expect(forbidden).toEqual([]);
+});
+
 test('Serial Monitor retries a busy port and EOF on the same selection', async ({ page }) => {
   const { forbidden, output, start, status, stop } = await openMonitor(page, 'monitor-busy');
   const alert = page.locator('.monitor-alert');
@@ -2384,6 +2533,42 @@ test('Flash Tools downloads selected, all and used ranges and hashes a partition
   expect(baudRates).toEqual([921600, 460800, 460800, 460800, 1500000]);
   expect(commands.filter(op => op === 6)).toHaveLength(5);
   expect(hashes).toEqual([[0xd000, 4096]]);
+  expect(forbidden).toEqual([]);
+});
+
+test('ESP8266 Flash Tools read raw bytes, back up and hash without partition discovery or a writer', async ({ page }) => {
+  const { backup, integrity, compute, files, forbidden } = await openFlashTools(page, 'flash-esp8266-uart', 'ESP8266');
+  // This synthetic chip contains an ESP-IDF table. The ESP8266 path must never look for it.
+  const image = flashImage();
+  const region = image.subarray(0xd000, 0xe000);
+  await expect(page.getByText(/Flash Tools on ESP8266/)).toBeVisible();
+  await expect(page.getByTestId('tool-register-card')).toHaveCount(0);
+  await expect(page.getByTestId('flash-program')).toBeDisabled();
+  await expect(backup.getByRole('button', { name: 'Erase Entire Flash' })).toBeDisabled();
+  for (const card of [backup, integrity]) {
+    await expect(card.locator('.v-select')).toHaveCount(0);
+    await card.getByPlaceholder('0x0', { exact: true }).fill('0xD000');
+    await card.getByPlaceholder('0x100000').fill('4096');
+  }
+  await backup.getByRole('button', { name: 'Download Flash Region' }).click();
+  await expect.poll(() => files.length).toBe(1);
+  await checkBinary(files[0], 'manual_flash_region_0xD000_0x1000.bin', region);
+  await compute.click();
+  await expect(integrity.locator('code')).toHaveText(createHash('md5').update(region).digest('hex'));
+  await backup.getByTestId('tool-backup-full').click();
+  await expect.poll(() => files.length).toBe(2);
+  await checkBinary(files[1], 'flash_0x0_0x20000.bin', image);
+  const { commands, reads, hashes, mutations, opens, closes } = await page.evaluate(() => window.trial);
+  expect([opens, closes]).toEqual([4, 4]);
+  expect(commands.filter(op => [0x14, 0x0d, 0xe1, 0xe4, 0xe9, 0xeb].includes(op))).toEqual([]);
+  expect(commands.filter(op => op === 0xec)).toHaveLength(4);
+  const first = reads.findIndex(([offset]) => offset === 0);
+  const second = reads.findIndex(([offset], i) => i > first && offset === 0);
+  expect(ranges(reads.slice(0, first))).toEqual([[0xd000, region.length]]);
+  expect(ranges(reads.slice(first, second))).toEqual([[0, image.length]]);
+  expect(ranges(reads.slice(second))).toEqual([[0, image.length]]);
+  expect(hashes).toEqual([[0xd000, region.length]]);
+  expect(mutations).toEqual([]);
   expect(forbidden).toEqual([]);
 });
 
