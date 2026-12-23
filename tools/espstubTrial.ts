@@ -11,7 +11,7 @@ import * as h2Diagnostics from '../../ESPStub/client/src/h2-diagnostics';
 import * as c6Diagnostics from '../../ESPStub/client/src/c6-diagnostics';
 import { RegisterTestRefusedError, RegisterRestoreError } from '../../ESPStub/client/src/diagnostics';
 import {
-  flashReadLimit, isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
+  flashProgramCapacity, flashReadLimit, isReadableNvsPartition, isReadableFilesystemPartition, uartBaudRates,
   type Log, type ScanOptions,
 } from '../../ESPStub/client/src/assembly';
 import { Timeout } from '../../ESPStub/client/src/serial';
@@ -202,9 +202,10 @@ function createReader(
     return session<TrialScan>(true, cancel, settings => inspector.inspect(port, log, { ...settings, ...options }));
   }
 
-  const capacity = device.metadata.flashBytes;
+  // An inspector may recognize a capacity encoding the assembly writer cannot use.
+  const capacity = flashProgramCapacity(jedec);
   const programmer: FlashProgrammer | null =
-    !capacity || capacity > maxProgramBytes || device.security.unknownFlags ? null : {
+    !capacity || capacity !== device.metadata.flashBytes || capacity > maxProgramBytes || device.security.unknownFlags ? null : {
       capacity,
       async run(change, cancel, onProgress) {
         const operations = planFlash(change, capacity, device.metadata.chipId, entries);

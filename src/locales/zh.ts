@@ -406,7 +406,7 @@ const zh = {
       writeMessage: '确定要从偏移 {offset} 处写入 {file}（{size} 字节）吗？所选范围内的数据将被替换。',
       eraseFirst: '将擦除整个闪存。此镜像范围外的所有数据都将丢失。',
       caution: '请保持开发板连接。中途停止可能导致镜像不完整。',
-      unsupported: '烧录需要已知的闪存容量，且容量不能超过 16 MiB。ROM 访问也不能受限。',
+      unsupported: '烧录要求写入工具支持该闪存 ID，闪存容量不超过 16 MiB，且 ROM 访问不受限。',
       fileError: '请选择非空的 .bin 文件，文件大小不能超过闪存容量。',
       targetMismatch: '此固件适用于其他芯片。请选择匹配的固件。',
       backupMismatch: '完整备份的大小必须与文件名中标注的大小和此开发板的闪存容量一致。',

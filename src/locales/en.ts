@@ -408,7 +408,7 @@ const en = {
       writeMessage: 'Write {file} ({size} bytes) at {offset}? This replaces data in the selected range.',
       eraseFirst: 'The entire flash will be erased. All data outside this image will be lost.',
       caution: 'Keep the board connected. Stopping can leave a partial image.',
-      unsupported: 'Programming requires a known flash capacity of at most 16 MiB and unrestricted ROM access.',
+      unsupported: 'Programming requires a flash ID supported by the writer, at most 16 MiB of flash and unrestricted ROM access.',
       fileError: 'Select a nonempty .bin file that fits in flash.',
       targetMismatch: 'This firmware targets a different chip. Select a matching image.',
       backupMismatch: 'The full backup size must match its filename and the flash capacity of this board.',

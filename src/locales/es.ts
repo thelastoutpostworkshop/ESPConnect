@@ -413,7 +413,7 @@ const es = {
       writeMessage: '¿Escribir {file} ({size} bytes) a partir del offset {offset}? Se reemplazarán los datos del rango seleccionado.',
       eraseFirst: 'Se borrará toda la memoria flash. Se perderán todos los datos que queden fuera de esta imagen.',
       caution: 'Mantén la placa conectada. Detener la operación puede dejar la imagen incompleta.',
-      unsupported: 'Para programar, la memoria flash debe tener una capacidad conocida de hasta 16 MiB y se requiere acceso sin restricciones a la ROM.',
+      unsupported: 'Para programar, se requiere un ID de memoria flash compatible, una capacidad máxima de 16 MiB y acceso sin restricciones a la ROM.',
       fileError: 'Selecciona un archivo .bin que no esté vacío y que quepa en la memoria flash.',
       targetMismatch: 'Este firmware está destinado a otro chip. Seleccione una imagen compatible.',
       backupMismatch: 'El tamaño de la copia completa debe coincidir con el indicado en el nombre del archivo y con la capacidad de la memoria flash de esta placa.',

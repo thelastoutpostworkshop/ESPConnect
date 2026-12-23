@@ -408,7 +408,7 @@ const fr = {
       writeMessage: 'Écrire {file} ({size} octets) à l’adresse {offset} ? Les données de la plage sélectionnée seront remplacées.',
       eraseFirst: 'Toute la mémoire Flash sera effacée. Les données en dehors de cette image seront perdues.',
       caution: 'Gardez la carte connectée. Un arrêt en cours d’opération peut laisser une image incomplète.',
-      unsupported: 'La programmation nécessite un accès sans restriction à la ROM. La capacité de la mémoire Flash doit être connue et ne pas dépasser 16 Mio.',
+      unsupported: 'La programmation nécessite un identifiant de mémoire flash pris en charge, une capacité maximale de 16 Mio et un accès sans restriction à la ROM.',
       fileError: 'Sélectionnez un fichier .bin non vide dont la taille ne dépasse pas la capacité de la mémoire Flash.',
       targetMismatch: 'Ce micrologiciel est destiné à une autre puce. Sélectionnez une image compatible.',
       backupMismatch: 'La taille de la sauvegarde complète doit correspondre à celle indiquée dans son nom et à la capacité de la mémoire Flash de cette carte.',

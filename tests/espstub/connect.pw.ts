@@ -124,8 +124,10 @@ type BridgeFixture = {
   transferRate?: number;
 };
 
-function installSerial({ scenario, target, volumes, flash, bridge }: {
-  scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture; bridge?: BridgeFixture;
+type SerialOverrides = { bridge?: BridgeFixture; jedec?: number };
+
+function installSerial({ scenario, target, volumes, flash, bridge, jedec }: SerialOverrides & {
+  scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture;
 }) {
   // All three native USB targets share the same port identifiers, MAC and flash.
   let chipId = { 'ESP32': 0, 'ESP32-S3': 9, 'ESP32-H2': 16, 'ESP32-C6': 13 }[target];
@@ -133,7 +135,7 @@ function installSerial({ scenario, target, volumes, flash, bridge }: {
   const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
   // Exercise the fixed GET_PARTITIONS command and the alternate-table READ_FLASH guard.
   const tableAddress = scenario === 'nvs-assisted-uart' ? 0x8000 : 0xc000;
-  // The same upper partitions on two 32 MiB parts. Only this MXIC supports a four-byte read.
+  // The same upper partitions on several 32 MiB parts. Only the exact MXIC ID supports a four-byte read.
   const largeFlashId = scenario.endsWith('-mxic-usb') ? 0x3980c2 : scenario === 'lfs-24bit-usb' ? 0x194068 : undefined;
   const littlefsBase = largeFlashId ? 0x1910000 : 0x320000;
   let passes = 0;
@@ -270,6 +272,11 @@ function installSerial({ scenario, target, volumes, flash, bridge }: {
       table.fill(0, at, at + 32);
       table.set(words(0x50aa | (type << 16) | (subtype << 24), offset, size), at);
       table.set(encoder.encode(label), at + 12);
+    }
+    // A single small application fits even the 256 KiB capacity fixture.
+    if (jedec !== undefined && !largeFlashId) {
+      entry(0, 0, 0, 0x10000, 0x10000, 'trial_factory');
+      return table;
     }
     const changed = (scenario === 'changed-table' || scenario === 'spi-table-changed') && window.trial.opens > 1;
     entry(0, 1, 0, 0xd000, 0x2000, 'otadata');
@@ -613,7 +620,7 @@ function installSerial({ scenario, target, volumes, flash, bridge }: {
       case 0xe2: {
         const changed = (scenario === 'changed-flash' && window.trial.opens > 1) ||
           (scenario === 'classic-stale-assisted-uart' && window.trial.commands.includes(0xe9));
-        const flashId = largeFlashId ?? (chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068);
+        const flashId = jedec ?? largeFlashId ?? (chip ? 0x114068 : volumesByOffset.length ? 0x174068 : 0x164068);
         if (chipId === 0) return reply(words(changed ? 0x164069 : flashId, 0, 1, 0x8000,
           0xa000, 0x01100000, 0x80000000, 0)); // Dual-core ESP32 rev 3.1
         // H2 uses BLK1 W3 for flash capacity. On C6 bits 24..26 select the package instead.
@@ -813,7 +820,7 @@ function installSerial({ scenario, target, volumes, flash, bridge }: {
   };
 }
 
-async function connect(page: Page, scenario: Scenario, baudRate?: number, target: TrialChip = 'ESP32-S3', bridge?: BridgeFixture) {
+async function connect(page: Page, scenario: Scenario, baudRate?: number, target: TrialChip = 'ESP32-S3', overrides: SerialOverrides = {}) {
   const forbidden: string[] = [];
   page.on('request', request => {
     if (/firmware-(?:(?:esp32|h2|c6)-)?writer|\/(?:(?:esp32|h2|c6)-)?programmer\.ts|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
@@ -838,7 +845,7 @@ async function connect(page: Page, scenario: Scenario, baudRate?: number, target
     const range = blank ? image.subarray(0x1f0db) : image.subarray(0xd000, 0xe000);
     flash = { image: image.toString('base64'), digest: [...createHash('md5').update(range).digest()] };
   }
-  await page.addInitScript(installSerial, { scenario, target, volumes, flash, bridge });
+  await page.addInitScript(installSerial, { scenario, target, volumes, flash, ...overrides });
   await page.goto(scenario === 'classic-manual-uart' ? '/?manualReset=1' : '/');
   if (baudRate !== undefined) {
     await expect(page.getByTestId('baud-select')).toContainText('921600');
@@ -1056,7 +1063,7 @@ bridgeCases.push(
 
 for (const [name, bridge] of bridgeCases) {
   test('UART bridge ' + name + ' identifies the S3 and reads Apps at the negotiated rate', async ({ page }) => {
-    const forbidden = await connect(page, 'uart', undefined, 'ESP32-S3', bridge);
+    const forbidden = await connect(page, 'uart', undefined, 'ESP32-S3', { bridge });
     const rates = bridge.transferRate ? [115200, bridge.transferRate] : [921600];
     await expect(page.getByTestId('baud-select')).toContainText(String(rates.at(-1)));
     await openApps(page);
@@ -1078,7 +1085,7 @@ for (const [name, info, expected] of [
   ['excludes native Espressif USB CDC before opening', { usbVendorId: 0x303a, usbProductId: 0x0002 }, []],
 ] as const) {
   test('UART bridge fallback ' + name, async ({ page }) => {
-    const forbidden = await connect(page, 'wrong-chip', undefined, 'ESP32-S3', { info, transferRate: 921600 });
+    const forbidden = await connect(page, 'wrong-chip', undefined, 'ESP32-S3', { bridge: { info, transferRate: 921600 } });
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByTestId('connect-btn')).toBeEnabled();
     const { requests, baudRates, closedRates, commands, uploads } = await page.evaluate(() => window.trial);
@@ -3394,6 +3401,44 @@ test('a Flash Tools refresh offers erased checks again without running them', as
   await expect(fat).toHaveText('Check if erased');
   expect(await page.evaluate(() => window.trial.erasedChecks)).toEqual([[0x330000, 0x10000]]);
 });
+
+// Independent size labels from the production loader. Recognition must preserve the raw
+// flash ID and must never grant high-address reads or enable a new writer by itself.
+for (const [jedec, capacity, target] of [
+  [0x3280c2, '256 KB', 'ESP32-S3'], [0x3380c2, '512 KB', 'ESP32-S3'],
+  [0x3480c2, '1 MB', 'ESP32-S3'], [0x3580c2, '2 MB', 'ESP32-S3'],
+  [0x3680c2, '4 MB', 'ESP32-H2'], [0x3780c2, '8 MB', 'ESP32'],
+  [0x3880c2, '16 MB', 'ESP32-C6'], [0x3980c8, '32 MB', 'ESP32-S3'],
+  [0x3a80c2, '64 MB', 'ESP32-S3'], [0x2040ef, '64 MB', 'ESP32-S3'],
+  [0x2140ef, '128 MB', 'ESP32-S3'], [0x2240ef, '256 MB', 'ESP32-S3'],
+] as const) {
+  const raw = '0x' + jedec.toString(16).toUpperCase();
+  test('recognizes alternate flash capacity ' + raw + ' on ' + target + ' as ' + capacity, async ({ page }) => {
+    const upper = jedec === 0x3980c8; // Same capacity and memory type as the MXIC exception, different vendor.
+    const scenario = upper ? 'lfs-24bit-usb' : target === 'ESP32-C6' || target === 'ESP32' ? 'uart' : 'usb';
+    const forbidden = await connect(page, scenario, undefined, target, { jedec });
+    const summary = page.getByTestId('device-summary');
+    await expect(summary).toContainText(target);
+    await expect(summary).toContainText(raw);
+    await expect(summary.locator('.summary-value').first()).toHaveText(capacity.replace(' ', ''));
+    await expect(summary.locator('.detail-card__item').filter({ hasText: 'Flash Device' })).toContainText(capacity);
+    await page.getByText('Partitions', { exact: true }).click();
+    await expect(page.getByRole('row', { name: /trial_factory/ })).toContainText('0x10000');
+    if (upper) await checkDiscovery(page, []);
+    await page.getByText('Flash Tools', { exact: true }).click();
+    const backup = page.getByTestId('tool-backup-card');
+    await expect(backup.getByRole('button', { name: 'Erase Entire Flash' })).toBeDisabled();
+    await expect(page.getByTestId('firmware-input').locator('input[type=file]')).toBeDisabled();
+    if (upper) {
+      await selectFlashPartition(page, backup, 'spiffs');
+      await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+      await expect(backup).toContainText('within the first 16 MiB');
+      expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+    }
+    expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
 
 test('reads a 32 MiB MXIC LittleFS partition at 0x1910000 on ESP32-S3 native USB without a writer', async ({ page }) => {
   const forbidden = await connect(page, 'lfs-mxic-usb');

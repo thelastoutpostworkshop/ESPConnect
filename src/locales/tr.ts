@@ -408,7 +408,7 @@ const tr = {
       writeMessage: '{file} ({size} bayt) dosyası {offset} ofsetinden başlayarak yazılsın mı? Seçili aralıktaki verilerin üzerine yazılacak.',
       eraseFirst: 'Tüm flaş bellek silinecek. Bu imajın dışında kalan tüm veriler kaybolacak.',
       caution: 'Kartın bağlantısını kesmeyin. İşlemi durdurursanız imaj eksik kalabilir.',
-      unsupported: 'Programlama için flaş bellek kapasitesi bilinmeli ve 16 MiB değerini aşmamalıdır. ROM erişimi kısıtlanmamış olmalıdır.',
+      unsupported: 'Programlama için desteklenen bir flaş bellek kimliği, en fazla 16 MiB kapasite ve sınırsız ROM erişimi gerekir.',
       fileError: 'Flaş belleğe sığan ve boş olmayan bir .bin dosyası seçin.',
       targetMismatch: 'Bu ürün yazılımı farklı bir çip içindir. Uygun bir dosya seçin.',
       backupMismatch: 'Tam yedek boyutu, dosya adında belirtilen boyutla ve bu kartın flaş bellek kapasitesiyle eşleşmelidir.',

@@ -408,7 +408,7 @@ const de = {
       writeMessage: '{file} ({size} Bytes) ab Offset {offset} schreiben? Die Daten im ausgewählten Bereich werden ersetzt.',
       eraseFirst: 'Der gesamte Flash-Speicher wird gelöscht. Alle Daten außerhalb dieses Images gehen verloren.',
       caution: 'Lass das Board angeschlossen. Bei einem Abbruch kann das Image unvollständig bleiben.',
-      unsupported: 'Zum Programmieren muss die Flash-Größe bekannt sein und darf höchstens 16 MiB betragen. Der ROM-Zugriff muss uneingeschränkt möglich sein.',
+      unsupported: 'Zum Programmieren sind eine unterstützte Flash-ID, höchstens 16 MiB Flash-Speicher und uneingeschränkter ROM-Zugriff erforderlich.',
       fileError: 'Wähle eine nicht leere .bin-Datei, die in den Flash-Speicher passt.',
       targetMismatch: 'Diese Firmware ist für einen anderen Chip bestimmt. Wählen Sie ein passendes Image.',
       backupMismatch: 'Die Größe der vollständigen Sicherung muss mit der Angabe im Dateinamen und der Flash-Kapazität dieses Boards übereinstimmen.',

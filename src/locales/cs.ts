@@ -408,7 +408,7 @@ const cs = {
       writeMessage: 'Zapsat soubor {file} ({size} bajtů) na offset {offset}? Data ve vybraném rozsahu budou nahrazena.',
       eraseFirst: 'Celá paměť flash bude vymazána. Veškerá data mimo tento obraz budou ztracena.',
       caution: 'Ponechte desku připojenou. Při zastavení operace může obraz zůstat neúplný.',
-      unsupported: 'Programování vyžaduje známou kapacitu paměti flash nejvýše 16 MiB a neomezený přístup k paměti ROM.',
+      unsupported: 'Programování vyžaduje podporované ID paměti flash, kapacitu nejvýše 16 MiB a neomezený přístup k paměti ROM.',
       fileError: 'Vyberte neprázdný soubor .bin, který se vejde do paměti flash.',
       targetMismatch: 'Tento firmware je určen pro jiný čip. Vyberte odpovídající obraz.',
       backupMismatch: 'Velikost úplné zálohy musí odpovídat velikosti uvedené v názvu souboru a kapacitě paměti flash této desky.',

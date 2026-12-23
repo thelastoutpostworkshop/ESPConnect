@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial for classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6
 
-Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `0b8138c` or a compatible revision with generic UART selection, `IS_ERASED` in all four inspectors, `detectFilesystems: 'signatures'`, `isErased`, partition `readOnly` flags, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
+Keep an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `ESPStub` next to this directory. Use ESPStub revision `b50142b` or a compatible revision with alternate capacity decoding in all four assembly inspectors, `flashProgramCapacity`, generic UART selection, `IS_ERASED` in all four inspectors, `detectFilesystems: 'signatures'`, `isErased`, partition `readOnly` flags, `flashReadLimit`, `includeEsp32Details`, `waitForReset`, `assistReset`, `usesRomBaudChange` and `createEsp32Session` with matching classic UART images. Run `npm ci` once in each checkout, then run the following in ESPConnect.
 
 ```sh
 npm run typecheck:espstub
@@ -97,6 +97,8 @@ Download a backup once per filesystem partition to enable **Format** and **Save 
 
 FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bundled WebAssembly engine on demand for file operations. Its formatter and the shared validation of staged images use TypeScript.
 
+All four targets recognize the 23 flash capacity codes used by ESPConnect v1.1.26. Device Info reports the physical capacity and raw flash ID. The alternate codes `0x20–0x22` and `0x32–0x3A` allow inspection only, including on smaller devices. The trial checks write support independently of detected size. A full backup requires the entire device to be readable.
+
 On ESP32-S3 with Macronix flash ID `0x3980C2` (wire order `C2 80 39`), the assembly inspector can read all 32 MiB. The trial uses the detected chip and flash ID to select the address limit. Other combinations retain the first 16 MiB limit. Programming, erasing, restoring and filesystem edits stay disabled on devices larger than 16 MiB.
 
 Native USB tests on the 32 MiB S3 verified all six partition entries, Apps and OTA, NVS, reads across 16 MiB and checksums through the last byte. Connect took about one second. On request, `IS_ERASED` confirmed all 6.75 MiB at `0x1910000` were erased in 13.38 seconds. The adapter created and validated all five empty images locally. Browser tests use a populated LittleFS image at that offset to check preview and download.
@@ -112,7 +114,7 @@ Without a valid partition table, the trial still supports raw regions, full back
 
 #### Programming and recovery
 
-**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6 devices with a known flash capacity up to 16 MiB. Every action needs confirmation.
+**Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2 and ESP32-C6 devices with a supported flash ID and a raw capacity code from `0x10` to `0x18` (up to 16 MiB). Every action needs confirmation.
 
 - **Flash Firmware** writes a nonempty `.bin` file at a decimal or hexadecimal byte offset. A partition preset limits the file to the selected partition. On a blank device enter the offset manually. Ordinary writes preserve bytes outside the image, including partial sectors. **Erase entire flash before writing** erases the data outside the image too.
 - Choose **Erase Selected Partition**, **Erase Flash Region** or **Erase Entire Flash** as needed. A custom offset and length must both be multiples of 4,096 bytes. Erasing the entire chip removes the installed application.

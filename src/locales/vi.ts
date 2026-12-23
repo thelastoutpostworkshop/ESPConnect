@@ -408,7 +408,7 @@ const vi = {
       writeMessage: 'Ghi {file} ({size} byte) từ offset {offset}? Dữ liệu trong phạm vi đã chọn sẽ bị thay thế.',
       eraseFirst: 'Toàn bộ flash sẽ bị xóa. Mọi dữ liệu ngoài phạm vi ảnh này sẽ bị mất.',
       caution: 'Giữ kết nối với bo mạch. Nếu dừng, ảnh có thể không được ghi đầy đủ.',
-      unsupported: 'Chỉ có thể lập trình khi đã xác định được dung lượng flash (tối đa 16 MiB) và có quyền truy cập ROM không hạn chế.',
+      unsupported: 'Để lập trình, cần có ID flash được hỗ trợ, dung lượng flash tối đa 16 MiB và quyền truy cập ROM không hạn chế.',
       fileError: 'Chọn một tệp .bin không rỗng có kích thước không vượt quá dung lượng bộ nhớ flash.',
       targetMismatch: 'Firmware này dành cho một chip khác. Hãy chọn tệp phù hợp.',
       backupMismatch: 'Kích thước bản sao lưu toàn bộ phải khớp với kích thước ghi trong tên tệp và dung lượng bộ nhớ flash của bo mạch này.',
