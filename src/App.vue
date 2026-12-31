@@ -355,6 +355,8 @@
                 @start-recording="monitorRecording.start" @stop-recording="monitorRecording.stop"
                 @save-recording="monitorRecording.save" @discard-recording="discardMonitorRecording"
                 :monitor-text="monitorText" :monitor-active="monitorActive"
+                :line-times="monitorLineTimes" :reconnecting="monitorReconnecting"
+                v-model:auto-reconnect="monitorAutoReconnect"
                 :monitor-error="monitorError" :monitor-starting="monitorStarting" :can-start="canStartMonitor"
                 :can-command="canIssueMonitorCommands" @start-monitor="startMonitor" @stop-monitor="stopMonitor()"
                 @clear-monitor="clearMonitorOutput" @send-monitor-text="sendMonitorText"
@@ -915,7 +917,8 @@ import type { FilePreviewInfo } from './types/filesystem';
 import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsEntryType, LittlefsUploadPayload } from './types/littlefs';
 import type { FormattedPartitionRow, PartitionSegment, PartitionTableEntry, UnusedFlashSummary } from './types/partitions';
 import type { SerialMonitorError } from './types/serial-monitor';
-import { reportsBusyPort, type MonitorCommands } from './services/serialMonitor';
+import { MonitorUsbReset, reportsBusyPort, type MonitorCommands } from './services/serialMonitor';
+import { MonitorBuffer } from './utils/monitorDisplay';
 import { useMonitorRecording } from './composables/useMonitorRecording';
 import type { SessionLogTabRef } from './types/session-log';
 import type {
@@ -4671,6 +4674,10 @@ const fatfsSelectedPartition = computed(() =>
 const hasFatfsPartitionSelected = computed(() => Boolean(fatfsSelectedPartition.value));
 const logBuffer = ref('');
 const monitorText = ref<string>('');
+const monitorLineTimes = shallowRef<number[]>([]);
+const monitorAutoReconnect = ref(false);
+const monitorReconnecting = ref(false);
+let monitorUsbReset: MonitorUsbReset | undefined;
 const monitorActive = ref<boolean>(false);
 const monitorRecording = useMonitorRecording(monitorActive, saveBinaryFile);
 const monitorError = ref<SerialMonitorError>(null);
@@ -4685,8 +4692,7 @@ const maintenanceReturnInProgress = ref(false);
 const maintenanceNavigationLocked = computed(
   () => monitorActive.value || maintenanceReturnInProgress.value
 );
-const MONITOR_BUFFER_LIMIT = 20000;
-let monitorPendingText = '';
+const monitorBuffer = new MonitorBuffer(20000);
 let monitorFlushHandle: ReturnType<typeof setTimeout> | number | null = null;
 let monitorFlushUsingAnimationFrame = false;
 const confirmationDialog = reactive({
@@ -6335,6 +6341,7 @@ const activeLink = computed(() => {
   return 'UART · ' + baud;
 });
 const portActivity = computed(() => {
+  if (monitorReconnecting.value) return t('serialUx.waiting');
   if (monitorActive.value) return t('serialMonitor.status.live');
   if (inspectionBusy.value || busy.value || maintenanceBusy.value || flashInProgress.value ||
       monitorStarting.value || baudChangeBusy.value) return t('boardUx.working');
@@ -6463,14 +6470,8 @@ function cancelMonitorFlush() {
 
 // Flush buffered monitor text into the displayed log.
 function flushPendingMonitorText() {
-  if (!monitorPendingText) {
-    return;
-  }
-  monitorText.value += monitorPendingText;
-  monitorPendingText = '';
-  if (monitorText.value.length > MONITOR_BUFFER_LIMIT) {
-    monitorText.value = monitorText.value.slice(-MONITOR_BUFFER_LIMIT);
-  }
+  monitorText.value = monitorBuffer.text;
+  monitorLineTimes.value = monitorBuffer.times.slice();
 }
 
 // Schedule a monitor flush on the next animation frame or a timer.
@@ -6551,18 +6552,15 @@ function appendMonitorChunk(bytes: Uint8Array) {
       monitorNoiseWarned = false;
     }
   }
-  monitorPendingText += text;
-  if (monitorPendingText.length > MONITOR_BUFFER_LIMIT * 2) {
-    monitorPendingText = monitorPendingText.slice(-MONITOR_BUFFER_LIMIT * 2);
-  }
+  monitorBuffer.append(text);
   scheduleMonitorFlush();
 }
 
 // Reset monitor buffers and noise/error tracking.
 function clearMonitorOutput() {
   cancelMonitorFlush();
-  monitorText.value = '';
-  monitorPendingText = '';
+  monitorBuffer.clear();
+  flushPendingMonitorText();
   monitorDecoder = null;
   monitorError.value = null;
   monitorNoiseChunks = 0;
@@ -6589,6 +6587,7 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
   if (!currentPort.value && !transport.value) {
     return;
   }
+  if (monitorUsbReset?.disconnected(eventPort)) return;
   if (espstubTrial && (flashInProgress.value || filesystemSaving.value)) {
     showToast(t('flashFirmware.programming.failed'), { color: 'error', timeout: 10000 });
   }
@@ -6626,7 +6625,6 @@ function prepareMonitorOutput() {
   monitorError.value = null;
   cancelMonitorFlush();
   flushPendingMonitorText();
-  monitorPendingText = '';
   monitorDecoder = new TextDecoder();
   monitorNoiseChunks = 0;
   monitorNoiseWarned = false;
@@ -6641,14 +6639,27 @@ function beginTrialMonitor(record: boolean) {
   maintenanceBusy.value = true;
   prepareMonitorOutput();
   const link = connectionLabel(trialNativeUsb.value ? null : monitorBaud.value);
+  monitorUsbReset = trialNativeUsb.value && currentPort.value
+    ? new MonitorUsbReset(currentPort.value, navigator.serial, () => monitorAutoReconnect.value, () => {
+        monitorCommands.value = null;
+        monitorReconnecting.value = true;
+        monitorCommandBusy.value = false;
+        monitorBuffer.append(monitorDecoder?.decode() ?? '');
+        flushPendingMonitorText();
+        appendLog('Serial monitor waiting for the selected USB port after reset.', '[ESPConnect-Debug]');
+      })
+    : undefined;
   monitorTask = reader.monitor({
     baudRate: monitorBaud.value,
     signal: controller.signal,
+    usbReset: monitorUsbReset,
     onReady(commands) {
       if (inspectionReader.value !== reader || controller.signal.aborted) return;
+      const firstStart = !monitorActive.value;
+      monitorReconnecting.value = false;
       monitorCommands.value = commands;
       monitorActive.value = true;
-      if (record) monitorRecording.start();
+      if (firstStart && record) monitorRecording.start();
       monitorStarting.value = false;
       appendLog(`Serial monitor started at ${link}.`, '[ESPConnect-Debug]');
     },
@@ -6657,7 +6668,10 @@ function beginTrialMonitor(record: boolean) {
     },
   }).catch(() => 'failed' as const).then(async exit => {
     cancelMonitorFlush();
-    monitorPendingText += monitorDecoder?.decode() ?? '';
+    monitorBuffer.append(monitorDecoder?.decode() ?? '');
+    monitorUsbReset = undefined;
+    const lostPort = monitorReconnecting.value;
+    monitorReconnecting.value = false;
     monitorDecoder = null;
     flushPendingMonitorText();
     monitorCommands.value = null;
@@ -6668,6 +6682,12 @@ function beginTrialMonitor(record: boolean) {
     monitorTask = null;
     maintenanceBusy.value = false;
     if (inspectionReader.value !== reader) return;
+    if (lostPort && exit !== 'closeFailed') {
+      noteUsbDrop();
+      await disconnect();
+      if (exit !== 'stopped') showToast(t('serialUx.expired'), { color: 'warning' });
+      return;
+    }
     if (exit === 'stopped') {
       appendLog('Serial monitor stopped. Port released.', '[ESPConnect-Debug]');
       return;
@@ -6815,7 +6835,6 @@ async function stopMonitor(options: StopMonitorOptions = {}) {
 
   cancelMonitorFlush();
   flushPendingMonitorText();
-  monitorPendingText = '';
   if (monitorDecoder) {
     try {
       monitorDecoder.decode(new Uint8Array(), { stream: false });
@@ -6935,7 +6954,6 @@ async function disconnectTransport() {
     }
     cancelMonitorFlush();
     flushPendingMonitorText();
-    monitorPendingText = '';
     if (transport.value) {
       await transport.value.disconnect();
     } else if (!espstubTrial && currentPort.value) {
@@ -6955,7 +6973,9 @@ async function disconnectTransport() {
     partitionTableReadError.value = null;
     flashSizeBytes.value = null;
     monitorError.value = null;
-    monitorText.value = '';
+    monitorBuffer.clear();
+    monitorAutoReconnect.value = false;
+    flushPendingMonitorText();
     monitorAutoResetPerformed = false;
     serialMonitorClosedPrompt.value = false;
     maintenanceReturnInProgress.value = false;

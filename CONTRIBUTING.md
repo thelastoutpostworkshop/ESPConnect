@@ -30,6 +30,20 @@ npm run test:espstub
 npm run dev
 ```
 
+#### Working offline
+
+Choose **Open image** on the welcome screen to inspect a full flash backup of up to 64 MiB. The trial looks for a complete ESP-IDF partition table at the same offsets as the board inspector. It checks bounds, overlaps and any table checksum before showing the map. Standalone firmware and single-partition images belong in **Flash Tools** or **Restore Image** instead.
+
+**Image details** shows the bootloader header when present. Use the partition actions to inspect apps, NVS and detected SPIFFS, LittleFS or FATFS volumes, or to download the original bytes. Offline inspection cannot establish which application ran. **Compare backups** pairs partitions by offset, compares the complete files and lists changed paths when both volumes can be read. Metadata or bytes outside partitions can change even if all files match. Both backups stay in this browser.
+
+#### Board settings and diagnostics
+
+Enter a nickname in **Board settings** while connected to store a profile in this browser. A profile includes the chip, MAC address, UART preference and guided reset setting. Select it before connecting to reuse the settings. **Forget profile** removes the entry. The port picker and device identity checks still apply.
+
+**Read-only mode** applies to the current window until turned off or reloaded. It blocks programming, erase, filesystem saves and initialization, register tests and serial commands. It still permits local edits and downloads. Reads and monitor startup may reset the board.
+
+**Read speed** reads and discards 128 KiB from offset zero. The time includes connection, transfer and verification. Compare results using the same board, link and port state. The last five measurements remain visible during the connection. **Startup check** and failed connections offer recovery steps when a problem is detected. A guided retry always requires user action.
+
 #### Connecting a board
 
 Open [the local trial](http://127.0.0.1:5183/) in a Web Serial browser and choose **Connect**. Close other serial monitors first. Choose the port connected to the target. Connect drives the reset lines and sends ROM commands. All six targets accept UART bridges, including CH340/341/343, CH910x, CP210x, FTDI, [ESP USB Bridge](https://github.com/espressif/esp-usb-bridge#serial-bridge) (`303a:1002`) and adapters with unfamiliar or missing USB IDs. ESP32-S3, ESP32-H2, ESP32-C3 and ESP32-C6 also support native USB Serial/JTAG (`303a:1001`). Other Espressif USB modes and identified Bluetooth ports are excluded. C6 has been tested on hardware over native USB and in simulation over CH343 UART. Use one port at a time on dual-port boards. Both can reset the same MCU. The ROM response selects the inspector automatically, even when two boards use identical USB identifiers. For classic ESP32 the adapter verifies the ROM signature and eFuse security settings before upload. Unsupported chips stop before upload.
@@ -124,6 +138,12 @@ Download a backup once per filesystem partition to enable **Format** and **Save 
 
 FAT12, FAT16 and SPIFFS use TypeScript writers. LittleFS loads ESPConnect’s bundled WebAssembly engine on demand for file operations. Its formatter and the shared validation of staged images use TypeScript.
 
+#### Working with files
+
+Select files or directories to download a ZIP or stage a bulk deletion. **Folder ZIP** includes nested files under the current folder. The editor accepts UTF-8 text up to 256 KiB. JSON files must validate before staging. Uploading a replacement lets you compare the incoming and current versions first.
+
+**Backup** downloads the original partition. **Export modified .bin** downloads the staged partition, including pending changes. Neither replaces the original backup. Changes stay pending until explicitly saved or undone. Offline sessions and read-only mode offer local exports only.
+
 #### Flash capacity and backups
 
 The ESP32 targets recognize the 23 flash capacity codes used by ESPConnect v1.1.26. Device Info reports the physical capacity and raw flash ID. The alternate codes `0x20–0x22` and `0x32–0x3A` allow inspection only, except for the qualified ESP32-S3 part `0x3980C2`. The trial checks write support independently of detected size. A full backup requires the entire device to be readable.
@@ -152,6 +172,7 @@ Without a valid partition table, the trial still supports raw regions, full back
 **Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2, ESP32-C3 and ESP32-C6 devices with a supported flash ID and a raw capacity code from `0x10` to `0x18` (up to 16 MiB), plus the three writable S3 IDs above. The writer must successfully read the last byte on a 32 MiB device before the first erase. Every action needs confirmation.
 
 - **Flash Firmware** writes a nonempty `.bin` file at a decimal or hexadecimal byte offset. A partition preset limits the file to the selected partition. On a blank device enter the offset manually. Ordinary writes preserve bytes outside the image, including partial sectors. **Erase entire flash before writing** erases the data outside the image too.
+- Select several binaries together for a single review. Check the header, build information, suggested offsets, affected sectors and target for each file. An ambiguous OTA layout requires an explicit app offset. A matching header does not establish bootability. Files cannot share an erase sector. The writer verifies each sector before continuing and stops on failure. A partial batch can leave earlier changes in flash. Never automatically replay it.
 - Expand **Erase flash** and choose **Erase Selected Partition**, **Erase Flash Region** or **Erase Entire Flash** as needed. A custom offset and length must both be multiples of 4,096 bytes. Erasing the entire chip removes the installed application.
 - To restore, choose a trusted full-chip `.bin` from this board in the same file picker. An exact capacity match locks the offset at zero and changes the button to **Restore Entire Flash**. The writer verifies the bootloader header sector last. The classic ESP32 bootloader preset starts at `0x1000`. The other four writable targets use `0x0`. This works even when the partition table is missing. The trial checks full backup sizes against ESPConnect’s original filenames when available. A raw file cannot prove which board it came from.
 
@@ -182,6 +203,10 @@ node --import tsx ../ESPConnect-espstub-s3/tests/espstub/esp8266.hardware.ts POR
 After **Connect**, open **Serial Monitor**. For UART, set **Monitor baud rate** to match the installed firmware before starting. It defaults to 115200 and is independent of the Flash Tools rate. Native USB uses USB Serial/JTAG and ignores the UART setting.
 
 **Start** opens the same port and resets the board into its application. **Reset** repeats the pulse without closing the port. **Pause** freezes the display while input continues. **Send** and Enter send UTF-8 text followed by the chosen line ending (LF by default, CR, CRLF or none). Scroll up to hold the current view and choose **Jump to latest** to resume following output. Ctrl+C in the input sends byte `0x03`. These commands go directly to the running firmware.
+
+Use the up and down arrow keys in the input field to recall recent commands. **Save locally** creates a one-click shortcut. Up to 12 shortcuts persist in this browser across boards. Avoid saving secrets. **Timestamps** shows receive times. Separate up to four literal filter terms with a vertical bar. **Plot numbers** graphs up to four numeric columns over the most recent 120 samples. Send one row per line, for example `temp=23.4,humidity=56`. These display options leave incoming bytes unchanged.
+
+For native USB Serial/JTAG, enable **Reconnect to this USB port after reset** before starting or resetting the monitor. A disconnect within two seconds of a reset opens a six-second wait for the original Web Serial port object. The monitor attempts one reopen without another reset or any command replay. If the browser assigns a new port, reconnect manually.
 
 Choose **Record from start** or begin recording during a live session. The optional recording includes incoming bytes, even filtered lines and ANSI sequences, up to 16 MiB. It stops on disconnect. Save the recording before closing or reloading the window. The log can contain private data.
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { monitorSerialPort, type MonitorCommands } from './serialMonitor';
+import { monitorSerialPort, MonitorUsbReset, type MonitorCommands } from './serialMonitor';
 
 const assertReset = { dataTerminalReady: false, requestToSend: true };
 const releaseReset = { dataTerminalReady: false, requestToSend: false };
@@ -10,7 +10,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function monitorFixture() {
+function monitorFixture(allowReconnect = false) {
   let input!: ReadableStreamDefaultController<Uint8Array>;
   const cancel = vi.fn();
   const write = vi.fn<(bytes: Uint8Array) => Promise<void>>().mockResolvedValue(undefined);
@@ -32,19 +32,104 @@ function monitorFixture() {
   const controller = new AbortController();
   const onData = vi.fn<(bytes: Uint8Array) => void>();
   const onReady = vi.fn<(commands: MonitorCommands) => void>();
-  const start = () => monitorSerialPort(port, { baudRate: 115200, signal: controller.signal, onReady, onData });
+  const serial = new EventTarget();
+  const waiting = vi.fn();
+  const usbReset = new MonitorUsbReset(port, serial, () => allowReconnect, waiting);
+  const reconnect = (returned: SerialPort) => serial.dispatchEvent(Object.assign(new Event('connect'), { port: returned }));
+  const start = () => monitorSerialPort(port, { baudRate: 115200, signal: controller.signal, onReady, onData, usbReset });
   async function listen() {
     const done = start();
     await vi.advanceTimersByTimeAsync(100);
     expect(onReady).toHaveBeenCalledOnce();
     return { commands: onReady.mock.calls[0][0], done };
   }
-  return { port, input, cancel, write, onData, onReady, start, listen, stop: () => controller.abort() };
+  return { port, input, cancel, write, onData, onReady, start, listen, stop: () => controller.abort(), usbReset, waiting, reconnect };
 }
 
 describe('serial monitor', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
+
+  it.each([true, false])('handles stream EOF before a USB notification, disconnect event = %s', async disconnected => {
+    const m = monitorFixture(true);
+    const { done } = await m.listen();
+    m.input.error(new DOMException('Lost connection', 'NetworkError'));
+    await vi.advanceTimersByTimeAsync(20);
+    if (disconnected) {
+      expect(m.usbReset.disconnected(m.port)).toBe(true);
+      m.port.open.mockRejectedValueOnce(new DOMException('Cannot open', 'NetworkError'));
+      m.reconnect(m.port);
+    }
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await done).toBe(disconnected ? 'failed' : 'ended');
+    expect(m.port.open).toHaveBeenCalledTimes(disconnected ? 2 : 1);
+    expect(m.port.setSignals).toHaveBeenCalledTimes(2);
+  });
+
+  it('resumes only after the same USB port returns, without a second reset or replay', async () => {
+    const m = monitorFixture(true);
+    const other = monitorFixture();
+    const { commands, done } = await m.listen();
+    await commands.write(Uint8Array.of(4));
+    const reset = commands.reset();
+    await vi.advanceTimersByTimeAsync(100);
+    await reset;
+    expect(m.usbReset.disconnected(other.port)).toBe(false);
+    expect(m.usbReset.disconnected(m.port)).toBe(true);
+    expect(m.waiting).toHaveBeenCalledOnce();
+    m.reconnect(other.port);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(m.port.open).toHaveBeenCalledOnce();
+    expect(other.port.open).not.toHaveBeenCalled();
+    const resumed = monitorFixture();
+    m.port.readable = resumed.port.readable;
+    m.port.writable = resumed.port.writable;
+    m.reconnect(m.port);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.onReady).toHaveBeenCalledTimes(2);
+    expect(m.port.open).toHaveBeenCalledTimes(2);
+    expect(m.port.setSignals).toHaveBeenCalledTimes(4);
+    await expect(commands.write(Uint8Array.of(2))).rejects.toThrow();
+    expect(m.write).toHaveBeenCalledOnce();
+    expect(resumed.write).not.toHaveBeenCalled();
+    resumed.input.enqueue(Uint8Array.of(7));
+    resumed.input.close();
+    expect(await done).toBe('ended');
+    expect(m.onData).toHaveBeenCalledWith(Uint8Array.of(7));
+    expect(m.usbReset.disconnected(m.port)).toBe(false);
+  });
+
+  it.each(['stop', 'timeout', 'failedClose', 'stalledOpen'])('bounds USB recovery during %s', async mode => {
+    const m = monitorFixture(true);
+    const { done } = await m.listen();
+    const stalled = deferred();
+    if (mode === 'failedClose') m.port.close.mockRejectedValueOnce(new Error('close failed'));
+    if (mode === 'stalledOpen') m.port.open.mockReturnValueOnce(stalled.promise);
+    expect(m.usbReset.disconnected(m.port)).toBe(true);
+    await vi.advanceTimersByTimeAsync(20);
+    if (mode === 'stop') m.stop();
+    if (mode === 'stalledOpen') m.reconnect(m.port);
+    await vi.advanceTimersByTimeAsync(6100);
+    expect(await done).toBe(mode === 'timeout' ? 'ended' : mode === 'stop' ? 'stopped' : 'closeFailed');
+    m.reconnect(m.port);
+    stalled.resolve();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(m.port.open).toHaveBeenCalledTimes(mode === 'stalledOpen' ? 2 : 1);
+    expect(m.port.close).toHaveBeenCalledTimes(mode === 'stalledOpen' ? 2 : 1);
+    expect(m.port.setSignals).toHaveBeenCalledTimes(2);
+    expect(m.onReady).toHaveBeenCalledOnce();
+  });
+
+  it.each(['disabled', 'late', 'write'])('does not reconnect after %s', async mode => {
+    const m = monitorFixture(mode !== 'disabled');
+    const { commands, done } = await m.listen();
+    if (mode === 'late') await vi.advanceTimersByTimeAsync(2500);
+    if (mode === 'write') await commands.write(Uint8Array.of(3));
+    expect(m.usbReset.disconnected(m.port)).toBe(false);
+    m.input.close();
+    expect(await done).toBe('ended');
+    expect(m.port.open).toHaveBeenCalledOnce();
+  });
 
   it('preserves split ANSI sequences and binary data in both directions without framing', async () => {
     const m = monitorFixture();

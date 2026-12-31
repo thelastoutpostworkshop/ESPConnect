@@ -103,6 +103,7 @@ declare global {
       opens: number;
       closes: number;
       unplug: () => void;
+      replug: () => void;
       resume?: () => void;
     };
   }
@@ -942,6 +943,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetB
     emitText: text => rx.enqueue(encoder.encode(text)),
     endStream: () => rx.close(),
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
+    replug: () => serial.dispatchEvent(Object.assign(new Event('connect'), { port })),
   };
 }
 
@@ -2374,6 +2376,71 @@ test('Serial Monitor records incoming bytes independently of filters, pause and 
   await expect(page.getByRole('checkbox', { name: 'Record from start' })).not.toBeChecked();
   await nav('Session Log').click();
   await expect(page.locator('.log-output')).not.toContainText(/private rx|tx-CR|serial data/);
+  expect(forbidden).toEqual([]);
+});
+
+test('Serial Monitor recalls drafts, saves only selected commands and highlights literal terms across ANSI colors', async ({ page }) => {
+  const { action, forbidden, input, nav, output, start, stop } = await openMonitor(page, 'monitor-usb');
+  await start.click();
+  await expect(output).toContainText('Boot 1');
+  await input.fill('private draft');
+  await input.press('Enter');
+  await input.fill('status');
+  await action('Save locally').click();
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('private draft');
+  await input.press('ArrowDown');
+  await expect(input).toHaveValue('status');
+  await action('Send status').click();
+  await expect.poll(() => page.evaluate(() => window.trial.monitorTx)).toEqual([...Buffer.from('private draft\nstatus\n')]);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('private draft');
+  await page.getByRole('checkbox', { name: 'Timestamps' }).check();
+  await page.getByRole('checkbox', { name: 'Plot numbers' }).check();
+  await page.evaluate(() => window.trial.emitText('E\x1b[31mRR\x1b[0m <img>\nT=12,H=40\nT=13,H=39\n'));
+  await expect(page.locator('.monitor-plot svg path')).toHaveCount(2);
+  await expect(page.locator('.monitor-plot__legend')).toContainText('T 13');
+  await page.getByPlaceholder('Filter output').fill('err | <img>');
+  await expect(output.locator('.monitor-time')).toHaveText(/^\d\d:\d\d:\d\d\.\d{3}\s*$/);
+  await expect(output.locator('.hit-0')).toHaveText(['E', 'RR']);
+  await expect(output.locator('.ansi-fg-31 .hit-0')).toHaveText('RR');
+  await expect(output.locator('.hit-1')).toHaveText('<img>');
+  await expect(output.locator('img')).toHaveCount(0);
+  await action('Remove status').click();
+  expect(await page.evaluate(() => localStorage.getItem('espconnect-monitor-commands'))).toBeNull();
+  await stop.click();
+  await nav('Session Log').click();
+  await expect(page.locator('.log-output')).not.toContainText(/private draft|T=13|<img>/);
+  expect(forbidden).toEqual([]);
+});
+
+test('Serial Monitor reconnects to the same USB port only after opt-in and reset', async ({ page }) => {
+  const { action, forbidden, input, output, start, status, stop } = await openMonitor(page, 'monitor-usb');
+  const reconnect = page.getByRole('checkbox', { name: 'Reconnect to this USB port after reset' });
+  await expect(reconnect).not.toBeChecked();
+  await reconnect.check();
+  await page.getByRole('checkbox', { name: 'Record from start' }).check();
+  await start.click();
+  await expect(output).toContainText('Boot 1');
+  await input.fill('once');
+  await input.press('Enter');
+  await action('Reset').click();
+  await expect(output).toContainText('Boot 2');
+  await page.evaluate(() => window.trial.unplug());
+  await expect(status).toHaveText('Waiting for USB');
+  await expect(input).toBeDisabled();
+  await page.evaluate(() => window.trial.replug());
+  await expect(status).toHaveText('Live');
+  await page.evaluate(() => window.trial.emitText('resumed\n'));
+  await expect(output).toContainText('resumed');
+  await stop.click();
+  await expect(start).toBeEnabled();
+  const { requests, opens, closes, monitorTx, monitorResets } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes, monitorResets]).toEqual([1, 3, 3, 2]);
+  expect(monitorTx).toEqual([...Buffer.from('once\n')]);
+  const saving = page.waitForEvent('download');
+  await action('Save recording').click();
+  const file = await saving;
+  expect(readFileSync(await file.path(), 'utf8')).toMatch(/Boot 1.*Boot 2.*resumed/s);
   expect(forbidden).toEqual([]);
 });
 

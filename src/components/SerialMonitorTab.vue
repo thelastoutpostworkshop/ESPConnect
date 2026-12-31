@@ -10,13 +10,13 @@
           </div>
           <v-chip
             class="monitor-card__status"
-            :color="monitorActive ? 'success' : 'grey-darken-1'"
+            :color="reconnecting ? 'warning' : monitorActive ? 'success' : 'grey-darken-1'"
             size="small"
             density="comfortable"
             label
           >
             <v-icon size="16" start>mdi-circle-medium</v-icon>
-            {{ monitorActive ? t('serialMonitor.status.live') : t('serialMonitor.status.stopped') }}
+            {{ reconnecting ? t('serialUx.waiting') : monitorActive ? t('serialMonitor.status.live') : t('serialMonitor.status.stopped') }}
           </v-chip>
         </div>
         <div class="monitor-card__actions">
@@ -36,7 +36,7 @@
             variant="text"
             size="small"
             prepend-icon="mdi-stop-circle"
-            :disabled="!monitorActive"
+            :disabled="!monitorActive && !reconnecting"
             @click="emit('stop-monitor')"
           >
             {{ t('serialMonitor.actions.stop') }}
@@ -89,6 +89,8 @@
             class="monitor-filter"
             hide-details
             :placeholder="t('serialMonitor.filterPlaceholder')"
+            :aria-label="t('serialMonitor.filterPlaceholder')"
+            maxlength="256"
             clearable
             prepend-inner-icon="mdi-filter"
             @keydown.stop
@@ -141,6 +143,33 @@
           <span class="text-medium-emphasis">{{ t('monitorUx.hint', { limit: recordingLimit }) }}</span>
         </template>
       </div>
+      <div class="monitor-options">
+        <v-checkbox v-model="timestamps" class="flex-grow-0" density="compact" hide-details :label="t('serialUx.times')" />
+        <v-checkbox v-model="plotting" class="flex-grow-0" density="compact" hide-details :label="t('serialUx.plot')" />
+        <v-checkbox v-if="trialBaud === null && connected" :model-value="autoReconnect"
+          :disabled="reconnecting" class="flex-grow-0" density="compact" hide-details
+          :label="t('serialUx.reconnect')" @update:model-value="emit('update:autoReconnect', Boolean($event))" />
+        <span class="text-medium-emphasis">{{ t('serialUx.filter', { separator: '“|”' }) }}</span>
+      </div>
+      <div v-if="plotting" class="monitor-plot">
+        <template v-if="plot">
+          <div class="monitor-plot__legend">
+            <span>{{ t('serialUx.samples', { count: plot.count }) }}</span>
+            <span v-for="(series, index) in plot.series" :key="series.name">
+              <i :class="'series-' + index" />{{ series.name }} {{ series.latest }}
+            </span>
+          </div>
+          <div class="monitor-plot__chart">
+            <div><span>{{ plot.max }}</span><span>{{ plot.min }}</span></div>
+            <svg viewBox="0 0 100 100" role="img" :aria-label="t('serialUx.plot')" preserveAspectRatio="none">
+              <path v-for="(series, index) in plot.series" :key="series.name" :class="'series-' + index"
+                :d="series.path" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+            </svg>
+          </div>
+        </template>
+        <span v-else>{{ t('serialUx.plotHint') }}</span>
+      </div>
       <v-divider />
       <div class="monitor-viewport">
         <v-card-text ref="terminalEl" class="monitor-terminal" @scroll.passive="onTerminalScroll">
@@ -163,6 +192,9 @@
           class="monitor-input"
           hide-details
           :placeholder="t('serialMonitor.inputPlaceholder')"
+          :aria-label="t('serialMonitor.inputPlaceholder')"
+          autocomplete="off"
+          :spellcheck="false"
           :disabled="!canSend"
           prepend-inner-icon="mdi-console-line"
           @keydown="handleInputKeydown"
@@ -180,6 +212,17 @@
         >
           {{ t('serialMonitor.actions.send') }}
         </v-btn>
+        <v-btn size="small" variant="text" prepend-icon="mdi-star-outline" :disabled="!canSave"
+          @click="persist([...saved, inputText])">{{ t('serialUx.save') }}</v-btn>
+      </div>
+      <div class="monitor-commands">
+        <span class="text-medium-emphasis">{{ t('serialUx.history') }}</span>
+        <div v-for="text in saved" :key="text" class="monitor-shortcut">
+          <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-send"
+            :disabled="!canSend" :aria-label="t('serialUx.send', { text })" @click="sendCommand(text)">{{ text }}</v-btn>
+          <v-btn size="x-small" variant="text" icon="mdi-close" :aria-label="t('serialUx.remove', { text })"
+            @click="persist(saved.filter(item => item !== text))" />
+        </div>
       </div>
     </v-card>
 
@@ -208,6 +251,7 @@
   import { useI18n } from 'vue-i18n';
   import { MONITOR_RECORDING_LIMIT } from '../composables/useMonitorRecording';
   import { formatBytes } from '../utils/formatBytes';
+  import { monitorFilter, monitorPlot } from '../utils/monitorDisplay';
   import type { SerialMonitorTabEmits, SerialMonitorTabProps } from '../types/serial-monitor';
 
 const props = withDefaults(defineProps<SerialMonitorTabProps>(), {
@@ -223,7 +267,9 @@ const props = withDefaults(defineProps<SerialMonitorTabProps>(), {
   const { t, locale } = useI18n();
 
 const terminalEl = ref<unknown>(null);
-const filterText = ref('');
+const filterText = ref<string | null>('');
+const timestamps = ref(false);
+const plotting = ref(false);
 const inputText = ref('');
 const lineEnding = ref('\n');
 const lineEndings = computed(() => [
@@ -237,6 +283,7 @@ const recordingLimit = formatBytes(MONITOR_RECORDING_LIMIT);
 const hold = ref<'manual' | 'scroll' | null>(null);
 const paused = computed(() => hold.value === 'manual');
 const pausedSnapshot = ref('');
+const pausedTimes = ref<number[]>([]);
 const copying = ref(false);
 const copyFeedback = ref({
   visible: false,
@@ -260,7 +307,6 @@ type AnsiSegment = {
 type ParsedLine = {
   segments: AnsiSegment[];
   plain: string;
-  plainLower: string;
 };
 
 const ANSI_FG_CLASSES: Record<number, string> = {
@@ -321,6 +367,7 @@ function scrollToBottom(): void {
 async function jumpToLatest() {
   hold.value = null;
   pausedSnapshot.value = '';
+  pausedTimes.value = [];
   await nextTick();
   scrollToBottom();
 }
@@ -331,6 +378,7 @@ function togglePause(): void {
     return;
   }
   pausedSnapshot.value = sourceText.value;
+  pausedTimes.value = sourceTimes.value;
   hold.value = 'manual';
 }
 
@@ -342,6 +390,7 @@ function onTerminalScroll(event: Event) {
   } else if (!hold.value) {
     // Freeze the current view even if newer data rolls out of the display buffer.
     pausedSnapshot.value = props.monitorText;
+    pausedTimes.value = props.lineTimes;
     hold.value = 'scroll';
   }
 }
@@ -487,7 +536,7 @@ function parseAnsiLines(text: string): ParsedLine[] {
     }
     if (char === '\n') {
       flushBuffer();
-      lines.push({ segments, plain, plainLower: plain.toLowerCase() });
+      lines.push({ segments, plain });
       segments = [];
       plain = '';
       index += 1;
@@ -503,36 +552,52 @@ function parseAnsiLines(text: string): ParsedLine[] {
 
   flushBuffer();
   if (segments.length || plain.length || text.endsWith('\n')) {
-    lines.push({ segments, plain, plainLower: plain.toLowerCase() });
+    lines.push({ segments, plain });
   }
   return lines;
 }
 
-function buildAnsiHtml(lines: ParsedLine[]): string {
-  if (!lines.length) {
-    return '';
+const sourceText = computed(() => (hold.value ? pausedSnapshot.value : props.monitorText));
+const sourceTimes = computed(() => (hold.value ? pausedTimes.value : props.lineTimes));
+const parsedLines = computed(() => parseAnsiLines(sourceText.value));
+const plot = computed(() => monitorPlot(sourceText.value.endsWith('\n') ? parsedLines.value : parsedLines.value.slice(0, -1)));
+const matcher = computed(() => monitorFilter(filterText.value ?? ''));
+const filteredLines = computed(() => {
+  const match = matcher.value;
+  return parsedLines.value.map((line, index) => ({ ...line, index, hits: match?.(line.plain) }))
+    .filter(line => !line.hits || line.hits.length > 0);
+});
+
+function renderLine({ segments, index, hits }: typeof filteredLines.value[number]) {
+  let offset = 0;
+  let next = 0;
+  let html = '';
+  if (timestamps.value && sourceTimes.value[index] !== undefined) {
+    const date = new Date(sourceTimes.value[index]);
+    const time = date.toTimeString().slice(0, 8) + '.' + String(date.getMilliseconds()).padStart(3, '0');
+    html += `<span class="monitor-time">${time} </span>`;
   }
-  const output: string[] = [];
-  lines.forEach((line, lineIndex) => {
-    line.segments.forEach(segment => {
-      const classAttr = segment.classes.length ? ` class="${segment.classes.join(' ')}"` : '';
-      output.push(`<span${classAttr}>${escapeHtml(segment.text)}</span>`);
-    });
-    if (lineIndex < lines.length - 1) {
-      output.push('\n');
+  for (const { text, classes } of segments) {
+    html += classes.length ? `<span class="${classes.join(' ')}">` : '<span>';
+    let start = 0;
+    while (hits && next < hits.length) {
+      const hit = hits[next];
+      if (hit.start >= offset + text.length) break;
+      const from = Math.max(0, hit.start - offset);
+      const to = Math.min(text.length, hit.end - offset);
+      html += escapeHtml(text.slice(start, from));
+      html += `<mark class="hit-${hit.color}">${escapeHtml(text.slice(from, to))}</mark>`;
+      start = to;
+      if (hit.end > offset + text.length) break;
+      next++;
     }
-  });
-  return output.join('');
+    html += escapeHtml(text.slice(start)) + '</span>';
+    offset += text.length;
+  }
+  return html;
 }
 
-const sourceText = computed(() => (hold.value ? pausedSnapshot.value : props.monitorText));
-const parsedLines = computed(() => parseAnsiLines(sourceText.value));
-const filteredLines = computed(() => {
-  const filterValue = (filterText.value ?? '').trim().toLowerCase();
-  if (!filterValue) return parsedLines.value;
-  return parsedLines.value.filter(line => line.plainLower.includes(filterValue));
-});
-const displayHtml = computed(() => buildAnsiHtml(filteredLines.value));
+const displayHtml = computed(() => filteredLines.value.map(renderLine).join('\n'));
 const displayPlainText = computed(() => filteredLines.value.map(line => line.plain).join('\n'));
 const hasMonitorOutput = computed(() => Boolean(displayPlainText.value && displayPlainText.value.length));
 const canSend = computed(() => props.monitorActive && props.canCommand);
@@ -577,15 +642,50 @@ async function copyMonitor(): Promise<void> {
   }
 }
 
-function sendInput(): void {
-  if (!canSend.value) {
-    return;
+const savedKey = 'espconnect-monitor-commands';
+const history: string[] = [];
+let cursor = 0;
+let draft = '';
+
+function validShortcut(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= 80 && Boolean(text.trim()) &&
+    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text);
+}
+
+function loadSaved(): string[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(savedKey) ?? '[]');
+    return Array.isArray(stored) ? [...new Set(stored.filter(validShortcut))].slice(0, 12) : [];
+  } catch {
+    return [];
   }
-  const text = inputText.value;
-  if (!text) {
-    return;
+}
+
+const saved = ref(loadSaved());
+const canSave = computed(() => validShortcut(inputText.value) && !saved.value.includes(inputText.value) && saved.value.length < 12);
+
+function persist(commands: string[]) {
+  try {
+    if (commands.length) localStorage.setItem(savedKey, JSON.stringify(commands));
+    else localStorage.removeItem(savedKey);
+    saved.value = commands;
+  } catch {
+    copyFeedback.value = { visible: true, message: t('serialUx.storageError'), color: 'error' };
   }
+}
+
+function sendCommand(text: string) {
+  if (!canSend.value || !text) return;
   emit('send-monitor-text', text + lineEnding.value);
+  if (history.at(-1) !== text) history.push(text);
+  if (history.length > 50) history.shift();
+  cursor = history.length;
+  draft = '';
+}
+
+function sendInput(): void {
+  if (!canSend.value) return;
+  sendCommand(inputText.value);
   inputText.value = '';
 }
 
@@ -597,7 +697,13 @@ function sendCtrlC(): void {
 }
 
 function handleInputKeydown(event: KeyboardEvent): void {
-  if (!canSend.value) {
+  if (!canSend.value || event.isComposing) return;
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    event.preventDefault();
+    event.stopPropagation();
+    if (cursor === history.length) draft = inputText.value;
+    cursor = Math.min(history.length, Math.max(0, cursor + (event.key === 'ArrowUp' ? -1 : 1)));
+    inputText.value = history[cursor] ?? draft;
     return;
   }
   if (event.ctrlKey && event.key.toLowerCase() === 'c') {
@@ -619,6 +725,7 @@ watch(
     if (hold.value) {
       if (!props.monitorText) {
         pausedSnapshot.value = '';
+        pausedTimes.value = [];
         if (!paused.value) hold.value = null;
       }
       return;
@@ -636,7 +743,13 @@ watch(
   },
 );
 
-watch(filterText, () => {
+watch(() => props.connected, connected => {
+  if (connected) return;
+  history.length = cursor = 0;
+  draft = inputText.value = '';
+});
+
+watch([filterText, timestamps], () => {
   if (!paused.value) void jumpToLatest();
 });
 
@@ -725,6 +838,9 @@ onMounted(() => {
   line-height: 1.4;
 }
 
+.monitor-options,
+.monitor-commands,
+.monitor-plot__legend,
 .monitor-recording {
   display: flex;
   align-items: center;
@@ -733,6 +849,72 @@ onMounted(() => {
   padding: 0 24px 12px;
   font-size: 0.8rem;
 }
+
+.monitor-options,
+.monitor-commands { gap: 4px 14px; }
+.monitor-options > span { margin-inline-start: auto; }
+.monitor-commands > span { flex-basis: 100%; }
+.monitor-shortcut {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+.monitor-shortcut > :first-child {
+  min-width: 0;
+  height: auto;
+  padding-block: 6px;
+  text-transform: none;
+  font-family: ui-monospace, monospace;
+  letter-spacing: normal;
+  text-align: start;
+}
+.monitor-shortcut :deep(.v-btn__content) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: block;
+}
+.monitor-plot {
+  margin: 0 24px 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background-color: #101b31;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+}
+.monitor-plot__legend { padding: 0 0 8px; }
+.monitor-plot__legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+.series-0 { color: #6ee7b7; }
+.series-1 { color: #fcd34d; }
+.series-2 { color: #93c5fd; }
+.series-3 { color: #f9a8d4; }
+.monitor-plot__chart { display: flex; gap: 12px; }
+.monitor-plot__chart > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  max-width: 30%;
+  overflow-wrap: anywhere;
+}
+.monitor-plot svg {
+  flex: 1;
+  min-width: 0;
+  height: 128px;
+  border-block: 1px solid #42526d;
+  background: linear-gradient(#42526d 1px, transparent 1px) 0 0 / 100% 25%;
+}
+.monitor-terminal__output :deep(.monitor-time) { color: #b2c4db; user-select: none; }
+.monitor-terminal__output :deep(mark) { color: #172033; }
+.monitor-terminal__output :deep(.hit-0) { background-color: #fde68a; }
+.monitor-terminal__output :deep(.hit-1) { background-color: #a5f3fc; }
+.monitor-terminal__output :deep(.hit-2) { background-color: #fbcfe8; }
+.monitor-terminal__output :deep(.hit-3) { background-color: #bbf7d0; }
 
 .monitor-recording > span {
   flex: 1 1 270px;
@@ -998,9 +1180,12 @@ onMounted(() => {
     padding-inline: 12px;
   }
 
+  .monitor-options,
+  .monitor-commands,
   .monitor-recording {
     padding-inline: 12px;
   }
+  .monitor-options > span { margin-inline-start: 0; }
 }
 
 @media (max-width: 560px) {
