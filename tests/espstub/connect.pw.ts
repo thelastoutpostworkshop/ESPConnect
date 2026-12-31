@@ -50,7 +50,7 @@ type Scenario =
   | 'monitor-usb' | 'monitor-uart' | 'monitor-busy' | 'monitor-swap' | 'monitor-timeout-uart' | 'monitor-connect-busy'
   | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
-  | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch'
+  | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch' | 'flash-bad-crc'
   | 'flash-program-uart' | 'flash-chip-swap' | 'flash-erase' | 'flash-erase-uart' | 'flash-protected'
   | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
@@ -146,6 +146,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
   const boundary = scenario === 'flash-32-uart' ? new Uint8Array(8192).fill(0x5a).fill(0xa5, 4096) : undefined;
   const littlefsBase = largeFlashId ? 0x1910000 : 0x320000;
   let passes = 0;
+  let heldReads: (() => void)[] | undefined;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
   localStorage.setItem('espconnect-language', 'en');
   const words = (...values: number[]) => {
@@ -741,9 +742,20 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
           return;
         }
         return reply(Uint8Array.from(flash.digest));
+      case 0xed:
       case 0xe3: {
+        if (op === 0xed && (!started || chipId !== 9)) throw Error('Unexpected READ_CHECKED');
         const data = readFlash(frame);
         const address = window.trial.reads.at(-1)?.[0];
+        // CRC covers both little-endian request words followed by the original bytes.
+        const checksum = op === 0xed ? crc(Uint8Array.of(...commandBody(frame), ...data), -1) : 0;
+        if (op === 0xed && scenario === 'flash-bad-crc' && address === 0) data[0] ^= 1;
+        const respond = () => reply(data, checksum);
+        if (heldReads) {
+          if (op !== 0xed || heldReads.length !== 1) throw Error('Exceeded checked read window');
+          heldReads.push(respond);
+          return;
+        }
         // Hold the table on Connect and the selected volume when its tab opens so the test can check both locks.
         const baudPause = scenario === 'lfs-baud-uart' && (
           (window.trial.opens === 1 && address === 0xc000) ||
@@ -754,7 +766,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
           (address === 0x320000 || address === 0x321000);
         const flashPause = window.trial.opens === 2 && (
           (scenario === 'flash-uart' && address === 0xc000) || // Preparing the download, before data progress.
-          (scenario === 'flash-pause-uart' && address === 0xdc00) ||
+          (scenario === 'flash-pause-uart' && address === 0xd000) ||
           (scenario === 'flash-blank' && window.trial.reads.length === 2)
         );
         const holdSelection = address !== undefined && address === window.trial.pauseAt;
@@ -762,14 +774,24 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         if (holdSelection || flashPause || baudPause || filesystemPause || (scenario === 'nvs-pause' && address === 0x312000) ||
           (scenario === 'lfs-v21' && window.trial.opens === 3 && address === 0x320000) ||
           (scenario === 'lfs-cancel-refresh' && window.trial.opens === 3 && address === 0x328000)) {
-          window.trial.resume = () => reply(data);
+          if (op === 0xed) {
+            // A second request can arrive while the first response is held.
+            // Keep both replies in wire order and retire them on close.
+            const queued = [respond];
+            heldReads = queued;
+            window.trial.resume = () => {
+              if (heldReads !== queued) return;
+              heldReads = undefined;
+              for (const sendReply of queued) sendReply();
+            };
+          } else window.trial.resume = respond;
           return;
         }
         if (scenario === 'pause-apps' && window.trial.opens === 2 && data.length === 176) {
           window.trial.resume = () => reply(data);
           return;
         }
-        return reply(data);
+        return respond();
       }
       default: throw Error('Unexpected command ' + op);
     }
@@ -831,6 +853,10 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
     },
     close() {
       if (failedStream?.locked || this.readable?.locked || this.writable?.locked) throw Error('Port still locked');
+      if (heldReads) {
+        heldReads = undefined;
+        delete window.trial.resume;
+      }
       window.trial.closedRates.push(window.trial.baudRates.at(-1)!);
       if (!changePending) window.trial.closes++;
       this.readable = this.writable = null;
@@ -2500,6 +2526,7 @@ test('Flash Tools downloads selected, all and used ranges and hashes a partition
   await expect(backup).toContainText('460,800 bps');
   await checkBinary(files[0], 'settings_0xD000.bin', settings);
   await checkGuardedReads([[0xd000, 0x1000]]);
+  expect(await page.evaluate(() => window.trial.commands.slice(-3))).toEqual([0xe3, 0xed, 0xed]);
 
   await backup.getByRole('button', { name: 'Download All Partitions' }).click();
   await expect.poll(() => files.length).toBe(5);
@@ -2562,6 +2589,7 @@ test('ESP8266 Flash Tools read raw bytes, back up and hash without partition dis
   expect([opens, closes]).toEqual([4, 4]);
   expect(commands.filter(op => [0x14, 0x0d, 0xe1, 0xe4, 0xe9, 0xeb].includes(op))).toEqual([]);
   expect(commands.filter(op => op === 0xec)).toHaveLength(4);
+  expect(commands).not.toContain(0xed);
   const first = reads.findIndex(([offset]) => offset === 0);
   const second = reads.findIndex(([offset], i) => i > first && offset === 0);
   expect(ranges(reads.slice(0, first))).toEqual([[0xd000, region.length]]);
@@ -2611,7 +2639,7 @@ test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up 
   await backup.getByTestId('tool-backup-full').click();
   await expect.poll(() => files.length).toBe(2);
   await checkBinary(files[1], 'flash_0x0_0x20000.bin', image);
-  const { requests, opens, closes, reads, hashes } = await page.evaluate(() => window.trial);
+  const { requests, opens, closes, reads, hashes, commands } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([1, 4, 4]);
   expect(hashes).toEqual([[0x1f0db, tail.length]]);
   const passes = reads.slice(prior.length);
@@ -2619,6 +2647,7 @@ test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up 
   expect(second).toBeGreaterThan(0);
   expect(ranges(passes.slice(0, second))).toEqual([[0, image.length]]);
   expect(ranges(passes.slice(second))).toEqual([[0, image.length]]);
+  expect(commands.filter(op => op === 0xed)).toHaveLength(reads.length);
   expect(forbidden).toEqual([]);
 });
 
@@ -2631,12 +2660,15 @@ test('Flash Tools stops a batch without partial files, cancels MD5 and reuses th
   await expect(dialog).toContainText('Flash download in progress');
   await expect(dialog.locator('.progress-dialog__label')).toContainText('921,600 bps');
   await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow', /[1-9]/);
+  await page.waitForFunction(() => window.trial.reads.at(-1)?.[0] === 0xdc00);
+  expect(await page.evaluate(() => window.trial.commands.slice(-2))).toEqual([0xed, 0xed]);
   await expect(page.getByTestId('baud-select').locator('.v-field')).toHaveClass(/v-field--disabled/);
   await expect(compute).toBeDisabled();
   await stop.click();
   await expect(stop).toBeDisabled();
-  await resumeRead(page);
+  // Neither queued reply arrives. The receive deadline lets cancellation close the port.
   await expect(backup).toContainText('Download cancelled. · 921,600 bps');
+  expect(await page.evaluate(() => Boolean(window.trial.resume))).toBe(false);
   expect(await page.evaluate(() => window.trial.reads.at(-1))).toEqual([0xdc00, 1024]);
 
   await selectFlashPartition(page, integrity);
@@ -2654,6 +2686,20 @@ test('Flash Tools stops a batch without partial files, cancels MD5 and reuses th
   expect([requests, opens, closes]).toEqual([1, 4, 4]);
   expect(hashes).toEqual([[0xd000, 4096], [0xd000, 4096]]);
   expect(files).toHaveLength(0);
+});
+
+test('Flash Tools retries a bad S3 read CRC once in a fresh session and saves no corrupt backup', async ({ page }) => {
+  const { backup, files, forbidden } = await openFlashTools(page, 'flash-bad-crc');
+  await backup.getByTestId('tool-backup-full').click();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  const { requests, opens, closes, reads, commands, mutations } = await page.evaluate(() => window.trial);
+  expect([requests, opens, closes]).toEqual([1, 3, 3]);
+  expect(commands.filter(op => op === 6)).toHaveLength(3);
+  expect(commands.filter(op => op === 0xed)).toHaveLength(4);
+  expect(reads.filter(([at]) => at === 0)).toHaveLength(2);
+  expect(files).toHaveLength(0);
+  expect(mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
 });
 
 for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'flash-mismatch'] as const) {
