@@ -103,7 +103,7 @@ const zh = {
     chipId: 'Chip ID: {chipId}',
   },
   dialogs: {
-    trialTarget: 'ESP32-C6、ESP32-H2 和 ESP32-S3 支持 USB Serial/JTAG 或 UART。初代 ESP32 和 ESP8266 仅支持 UART。',
+    trialTarget: 'ESP32-C3、ESP32-C6、ESP32-H2 和 ESP32-S3 支持 USB Serial/JTAG 或 UART。初代 ESP32 和 ESP8266 仅支持 UART。',
     manualReset: '如果开发板上有 BOOT 按钮，请按住它。按下并松开 RESET（EN）按钮，然后松开 BOOT 按钮并选择“继续”。请保持 USB 线连接。',
     bridgeBaud: '已检测到 {bridge}。本次连接使用 {baud} bps。',
     inspectionTimeout: '开发板未及时响应。请检查连接并重新连接开发板。',

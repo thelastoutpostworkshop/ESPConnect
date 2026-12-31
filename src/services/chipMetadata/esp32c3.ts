@@ -34,13 +34,6 @@ export const MEMORY_MAP: Array<[number, number, string]> = [
   [0x600fe000, 0x60100000, 'MEM_INTERNAL2'],
 ];
 
-// type Esp32C3Loader = {
-//   readReg: (addr: number) => Promise<number>;
-//   macAddr?: () => number[];
-//   chipRevision?: number;
-//   chipName?: string;
-// };
-
 export async function readEsp32C3Metadata(loader: ESPLoader): Promise<ChipMetadata> {
   const readRegister = (addr: number) => loader.readRegister(addr);
 
@@ -79,35 +72,6 @@ export async function readEsp32C3Metadata(loader: ESPLoader): Promise<ChipMetada
   const flashCap = await safeCall(getFlashCap);
   const flashVendor = await safeCall(getFlashVendor);
 
-  const description = (() => {
-    const chipDesc: Record<number, string> = {
-      0: 'ESP32-C3 (QFN32)',
-      1: 'ESP8685 (QFN28)',
-      2: 'ESP32-C3 AZ (QFN32)',
-      3: 'ESP8686 (QFN24)',
-    };
-    if (pkgVersion === undefined || majorVersion === undefined || minorVersion === undefined) {
-      return loader.chipName ?? CHIP_NAME;
-    }
-    return `${chipDesc[pkgVersion] || 'Unknown ESP32-C3'} (revision v${majorVersion}.${minorVersion})`;
-  })();
-
-  const features = await safeCall(async () => {
-    const list = ['Wi-Fi', 'BLE'];
-    const flashMap: Record<number, string | null | undefined> = {
-      0: null,
-      1: 'Embedded Flash 4MB',
-      2: 'Embedded Flash 2MB',
-      3: 'Embedded Flash 1MB',
-      4: 'Embedded Flash 8MB',
-    };
-    const flashDesc = flashMap[flashCap ?? -1];
-    if (flashDesc !== null && flashDesc !== undefined) {
-      list.push(`${flashDesc}${flashVendor ? ` (${flashVendor})` : ''}`);
-    }
-    return list;
-  });
-
   const macAddress = await safeCall(async () => {
     if (typeof loader.macAddr === 'function') {
       const mac = loader.macAddr();
@@ -134,9 +98,7 @@ export async function readEsp32C3Metadata(loader: ESPLoader): Promise<ChipMetada
       .join(':');
   });
 
-  return {
-    description,
-    features,
+  return describeEsp32C3({
     crystalFreq: 40,
     macAddress,
     pkgVersion,
@@ -144,12 +106,26 @@ export async function readEsp32C3Metadata(loader: ESPLoader): Promise<ChipMetada
     majorVersion,
     minorVersion,
     flashVendor,
-    psramVendor: undefined,
     flashCap,
-    psramCap: undefined,
     blockVersionMajor: undefined,
     blockVersionMinor: undefined,
-  };
+  }, loader.chipName ?? CHIP_NAME);
+}
+
+// The trial supplies decoded eFuse fields from the inspector, without another ROM session.
+export function describeEsp32C3(
+  fields: Omit<ChipMetadata, 'description' | 'features' | 'psramVendor' | 'psramCap'>,
+  fallbackName = CHIP_NAME,
+): ChipMetadata {
+  const { pkgVersion, majorVersion, minorVersion, flashCap, flashVendor } = fields;
+  const chipDesc = ['ESP32-C3 (QFN32)', 'ESP8685 (QFN28)', 'ESP32-C3 AZ (QFN32)', 'ESP8686 (QFN24)'];
+  const description = pkgVersion === undefined || majorVersion === undefined || minorVersion === undefined
+    ? fallbackName
+    : `${chipDesc[pkgVersion] ?? 'Unknown ESP32-C3'} (revision v${majorVersion}.${minorVersion})`;
+  const features = ['Wi-Fi', 'BLE'];
+  const flashMB = [0, 4, 2, 1, 8][flashCap ?? 0];
+  if (flashMB) features.push(`Embedded Flash ${flashMB}MB${flashVendor ? ` (${flashVendor})` : ''}`);
+  return { ...fields, description, features, psramVendor: undefined, psramCap: undefined };
 }
 
 async function safeCall<T>(fn: () => Promise<T>): Promise<T | undefined> {

@@ -10,20 +10,31 @@ import { h2Firmware } from '../../../ESPStub/client/src/firmware-h2';
 import { h2UartFirmware } from '../../../ESPStub/client/src/firmware-h2-uart';
 import { h2WriterFirmware } from '../../../ESPStub/client/src/firmware-h2-writer';
 import { h2UartWriterFirmware } from '../../../ESPStub/client/src/firmware-h2-writer-uart';
+import { c3Firmware } from '../../../ESPStub/client/src/firmware-c3';
+import { c3UartFirmware } from '../../../ESPStub/client/src/firmware-c3-uart';
+import { c3WriterFirmware } from '../../../ESPStub/client/src/firmware-c3-writer';
+import { c3UartWriterFirmware } from '../../../ESPStub/client/src/firmware-c3-writer-uart';
 import { c6Firmware } from '../../../ESPStub/client/src/firmware-c6';
 import { c6UartFirmware } from '../../../ESPStub/client/src/firmware-c6-uart';
 import { c6WriterFirmware } from '../../../ESPStub/client/src/firmware-c6-writer';
 import { c6UartWriterFirmware } from '../../../ESPStub/client/src/firmware-c6-writer-uart';
 
-type TrialChip = 'ESP8266' | 'ESP32' | 'ESP32-S3' | 'ESP32-H2' | 'ESP32-C6';
+type TrialChip = 'ESP8266' | 'ESP32' | 'ESP32-S3' | 'ESP32-H2' | 'ESP32-C3' | 'ESP32-C6';
 
 const riscvChips = [
   {
     target: 'ESP32-H2', name: 'H2', module: 'h2', crystal: '32 MHz',
+    usbName: 'ESP32-H2 (revision v0.1)', uartName: 'ESP32-H2 (revision v0.1)',
     usb: h2Firmware, uart: h2UartFirmware, writer: h2WriterFirmware, uartWriter: h2UartWriterFirmware,
   },
   {
+    target: 'ESP32-C3', name: 'C3', module: 'c3', crystal: '40 MHz',
+    usbName: 'ESP32-C3 (QFN32) (revision v1.13)', uartName: 'ESP32-C3 (QFN32) (revision v0.4)',
+    usb: c3Firmware, uart: c3UartFirmware, writer: c3WriterFirmware, uartWriter: c3UartWriterFirmware,
+  },
+  {
     target: 'ESP32-C6', name: 'C6', module: 'c6', crystal: '40 MHz',
+    usbName: 'ESP32-C6FH4 (revision v0.1)', uartName: 'ESP32-C6 (revision v0.13)',
     usb: c6Firmware, uart: c6UartFirmware, writer: c6WriterFirmware, uartWriter: c6UartWriterFirmware,
   },
 ] as const;
@@ -132,10 +143,12 @@ type SerialOverrides = { bridge?: BridgeFixture; jedec?: number };
 function installSerial({ scenario, target, volumes, flash, bridge, jedec }: SerialOverrides & {
   scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture;
 }) {
-  // All three native USB targets share the same port identifiers, MAC and flash.
-  let chipId = { 'ESP8266': 0x8266, 'ESP32': 0, 'ESP32-S3': 9, 'ESP32-H2': 16, 'ESP32-C6': 13 }[target];
+  // All native USB targets share the same port identifiers, MAC and flash.
+  let chipId = { 'ESP8266': 0x8266, 'ESP32': 0, 'ESP32-S3': 9, 'ESP32-H2': 16, 'ESP32-C3': 5, 'ESP32-C6': 13 }[target];
   const esp8266 = () => chipId === 0x8266;
-  const riscv = () => chipId === 16 || chipId === 13;
+  const h2OrC6 = () => chipId === 16 || chipId === 13;
+  const riscvEntry = () => chipId === 5 ? 0x40380000 : h2OrC6() ? 0x40800000 : undefined;
+  const macBase = () => chipId === 0 ? 0x3ff5a004 : chipId === 5 ? 0x60008844 : h2OrC6() ? 0x600b0844 : 0x60007044;
   const chip = flash && Uint8Array.from(atob(flash.image), char => char.charCodeAt(0));
   // Exercise the fixed GET_PARTITIONS command and the alternate-table READ_FLASH guard.
   const tableAddress = scenario === 'nvs-assisted-uart' ? 0x8000 : 0xc000;
@@ -504,8 +517,8 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       if (offset === 0x110000 || offset === 0x210000) {
         const prefix = new Uint8Array(length);
         // Image header, first segment header, then esp_app_desc_t through idf_ver.
-        const entry = chipId === 0 ? 0x40081234 : riscv() ? 0x40801234 : 0x40381234;
-        const segment = chipId === 0 ? 0x3f400020 : riscv() ? 0x42000020 : 0x3c000020;
+        const entry = chipId === 0 ? 0x40081234 : h2OrC6() ? 0x40801234 : 0x40381234;
+        const segment = chipId === 0 ? 0x3f400020 : h2OrC6() ? 0x42000020 : 0x3c000020;
         prefix.set(words(0x03e9, entry, 0, chipId, 0, 0, segment, 256, 0xabcd5432));
         if (scenario === 'skipped-prefix' && offset === 0x110000) prefix.fill(0, 32, 36);
         prefix.set(encoder.encode('1.4.7'), 32 + 16);
@@ -591,7 +604,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       case 5: { // MEM_BEGIN
         const [, , block, address] = commandWords(frame, 4);
         if (esp8266() && block !== 1024) throw Error('Unexpected ESP8266 RAM block');
-        if (riscv() && address !== 0x40800000) throw Error('Unexpected RISC-V load address');
+        if (riscvEntry() !== undefined && address !== riscvEntry()) throw Error('Unexpected RISC-V load address');
         window.trial.uploads.push([]);
         return reply();
       }
@@ -606,7 +619,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
           return;
         }
         const flags = scenario === 'flash-protected' && window.trial.opens > 1 ? 1 : 0;
-        return reply(words(flags, 0, 0, scenario === 'wrong-chip' ? 5 : chipId, 0));
+        return reply(words(flags, 0, 0, scenario === 'wrong-chip' ? 0xffff : chipId, 0));
       }
       case 10: {
         const [address] = commandWords(frame, 1);
@@ -630,7 +643,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
           if (address === 0x3ff5a00c) return reply(undefined, 0xa000);
           if (address === 0x3ff5a010) return reply(undefined, 0x1200);
         }
-        const mac = chipId === 0 ? 0x3ff5a004 : riscv() ? 0x600b0844 : 0x60007044;
+        const mac = macBase();
         if (address === mac) return reply(undefined, 0xccddeeff);
         const changed = (scenario === 'classic-baud-mismatch-uart' && window.trial.baudRates.at(-1) === 460800) ||
           (scenario === 'changed-board' && window.trial.opens > 1) ||
@@ -645,7 +658,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       case 9: {
         const [address, value, mask, delay] = commandWords(frame, 4);
         window.trial.registers.push([address, value, mask, delay]);
-        const allowed = chipId === 0 ? [] : riscv() ? [0x600916fc] : [0x600046fc, 0x60004004];
+        const allowed = chipId === 0 ? [] : chipId === 5 ? [0x600046fc] : h2OrC6() ? [0x600916fc] : [0x600046fc, 0x60004004];
         if (started || !allowed.includes(address)) throw Error('Unexpected WRITE_REG');
         // Acknowledge the restore but leave the test value in place to exercise read-back verification.
         if (scenario !== 'register-restore' || window.trial.commands.filter(op => op === 9).length === 1)
@@ -653,7 +666,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         return reply();
       }
       case 6:
-        if (riscv() && commandWords(frame, 2)[1] !== 0x40800000) throw Error('Unexpected RISC-V entry');
+        if (riscvEntry() !== undefined && commandWords(frame, 2)[1] !== riscvEntry()) throw Error('Unexpected RISC-V entry');
         reply();
         send(new TextEncoder().encode('OHAI'));
         started = true;
@@ -679,6 +692,12 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         }
         if (chipId === 0) return reply(words(changed ? 0x164069 : flashId, 0, 1, 0x8000,
           0xa000, 0x01100000, 0x80000000, 0)); // Dual-core ESP32 rev 3.1
+        if (chipId === 5) {
+          // C3 splits the minor revision across W3 and W5. Use 0.4 over UART and 1.13 over USB.
+          const revision = port === uartPort ? [4 << 18, 0, 0, 0]
+            : [(1 << 27) | (5 << 18), 1, (1 << 24) | (1 << 23), 1];
+          return reply(words(changed ? 0x164069 : flashId, chipId, 1, 0x8000, ...revision));
+        }
         // H2 uses BLK1 W3 for flash capacity. On C6 bits 24..26 select the package instead.
         const identity = chipId === 16 ? [(1 << 24) | (1 << 18), 0]
           : chipId === 13 ? (scenario === 'uart' ? [13 << 18, 0] : [(1 << 24) | (1 << 18), 1]) : [0, 0];
@@ -744,7 +763,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         return reply(Uint8Array.from(flash.digest));
       case 0xed:
       case 0xe3: {
-        if (op === 0xed && (!started || (chipId !== 9 && chipId !== 13))) throw Error('Unexpected READ_CHECKED');
+        if (op === 0xed && (!started || ![5, 9, 13].includes(chipId))) throw Error('Unexpected READ_CHECKED');
         const data = readFlash(frame);
         const address = window.trial.reads.at(-1)?.[0];
         // CRC covers both little-endian request words followed by the original bytes.
@@ -841,7 +860,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         if (baudRate !== transferRate) throw Error('Host speed differs from CHANGE_BAUDRATE');
         changePending = false;
         // ESP8266 already runs the stub, rechecking its MAC and flash ID instead.
-        recheck = esp8266() ? undefined : chipId === 9 ? ['security', 0x60007044, 0x60007048]
+        recheck = esp8266() ? undefined : chipId !== 0 ? ['security', macBase(), macBase() + 4]
           : [0x40001000, 0x3ff5a000, 0x3ff5a018, 0x3ff5a000, 0x3ff5a018, 0x3ff5a004, 0x3ff5a008];
       } else {
         if (transferRate && baudRate !== 115200 && !scenario.startsWith('monitor-')) throw Error('Expected ROM rate');
@@ -893,7 +912,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
       return btoa(binary);
     },
     changeVolumeTail() { volume[volume.length - 1] ^= 1; },
-    swapChip() { chipId = chipId === 13 && scenario.startsWith('flash-') ? 16 : chipId === 0 || riscv() ? 9 : 16; },
+    swapChip() { chipId = chipId === 13 && scenario.startsWith('flash-') ? 16 : chipId === 0 || riscvEntry() !== undefined ? 9 : 16; },
     selectPort(transport) { port = transport === 'uart' ? uartPort : nativePort; },
     monitorTx: [], monitorResets: 0,
     emitText: text => rx.enqueue(encoder.encode(text)),
@@ -905,7 +924,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
 async function connect(page: Page, scenario: Scenario, baudRate?: number, target: TrialChip = 'ESP32-S3', overrides: SerialOverrides = {}) {
   const forbidden: string[] = [];
   page.on('request', request => {
-    if (/firmware-(?:(?:esp8266|esp32|h2|c6)-)?writer|\/(?:(?:esp8266|esp32|h2|c6)-)?programmer\.ts|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
+    if (/firmware-(?:(?:esp8266|esp32|h2|c3|c6)-)?writer|\/(?:(?:esp8266|esp32|h2|c3|c6)-)?programmer\.ts|tasmota-webserial-esptool|services\/esptoolClient\.ts|third-party\/esp32s3/.test(request.url())) {
       forbidden.push(request.url());
     }
   });
@@ -1098,7 +1117,7 @@ test('detects classic ESP32 on CH340 from repeated SYNC rejections and a matchin
   await expect(summary).toContainText('460,800 bps');
   await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
   await expect(summary).toContainText('Secure Boot');
-  await expect(summary).not.toContainText(/ESP32-S3|ESP32-H2|ESP32-C6|USB Serial\/JTAG/);
+  await expect(summary).not.toContainText(/ESP32-S3|ESP32-H2|ESP32-C3|ESP32-C6|USB Serial\/JTAG/);
   await expect(page.getByTestId('connection-status')).toContainText('ESP32');
   await page.getByText('Partitions', { exact: true }).click();
   await expect(page.getByRole('row', { name: /Partition Table/ })).toContainText('0xC000');
@@ -1774,11 +1793,29 @@ test('restricts classic ESP32 diagnostics to the 81 read-only ROM presets', asyn
   expect(forbidden).toEqual([]);
 });
 
+for (const [bridge, rate] of [
+  [{ usbVendorId: 0x1a86, usbProductId: 0x7522 }, 460800],
+  [{ usbVendorId: 0x10c4, usbProductId: 0xea60 }, 921600],
+] as const) {
+  test('confirms C3 ROM identity before and after the UART switch to ' + rate, async ({ page }) => {
+    const forbidden = await connect(page, 'uart', undefined, 'ESP32-C3', { bridge: { info: bridge, transferRate: rate } });
+    await expect(page.getByTestId('device-summary')).toContainText('ESP32-C3 (QFN32) (revision v0.4)');
+    await expect(page.getByTestId('baud-select')).toContainText(String(rate));
+    const { baudRates, closedRates, commands, uploads, opens, closes } = await page.evaluate(() => window.trial);
+    expect([opens, closes]).toEqual([1, 1]);
+    expect(baudRates).toEqual([115200, rate]);
+    expect(closedRates).toEqual(baudRates);
+    expect(commands.slice(0, 9)).toEqual([8, 0x14, 10, 10, 0x0f, 0x14, 10, 10, 13]);
+    expect(uploads).toEqual([[...c3UartFirmware.segments[0].data]]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
 for (const model of riscvChips) {
   test('detects ' + model.name + ' over native USB in one upload and detects S3 on the same port after reconnect', async ({ page }) => {
     const forbidden = await connect(page, 'usb', 1500000, model.target);
     const summary = page.getByTestId('device-summary');
-    await expect(summary).toContainText(model.name === 'C6' ? 'ESP32-C6FH4 (revision v0.1)' : 'ESP32-H2 (revision v0.1)');
+    await expect(summary).toContainText(model.usbName);
     await expect(summary).toContainText(model.crystal);
     if (model.name === 'H2') {
       await expect(summary).toContainText('ESP32-H2 (QFN32)');
@@ -1786,6 +1823,11 @@ for (const model of riscvChips) {
       await expect(summary.locator('.detail-card__item').filter({
         has: page.getByText('Embedded Flash', { exact: true }),
       })).toContainText('4MB');
+    } else if (model.name === 'C3') {
+      await expect(summary).toContainText('5 mm x 5 mm');
+      await expect(summary.locator('.detail-card__item').filter({
+        has: page.getByText('Embedded Flash', { exact: true }),
+      })).toContainText(/4MB.*XMC/);
     } else {
       await expect(summary).toContainText('Wi-Fi 6');
       await expect(summary).not.toContainText('ESP32-H2');
@@ -1821,7 +1863,7 @@ for (const model of riscvChips) {
   test('detects ' + model.name + ' over CH343 UART and reopens at the selected baud rate for Apps and OTA', async ({ page }) => {
     const forbidden = await connect(page, 'uart', undefined, model.target);
     const summary = page.getByTestId('device-summary');
-    await expect(summary).toContainText(model.name === 'C6' ? 'ESP32-C6 (revision v0.13)' : 'ESP32-H2 (revision v0.1)');
+    await expect(summary).toContainText(model.uartName);
     await expect(summary).toContainText(model.crystal);
     await expect(summary.locator('.detail-card__item').filter({
       has: page.getByText('Connection Baud', { exact: true }),
@@ -1830,7 +1872,7 @@ for (const model of riscvChips) {
     await selectBaud(page, 1500000);
     await page.getByText('Apps', { exact: true }).click();
     const selected = page.locator('.apps-tab__card').filter({ hasText: 'trial_b' });
-    await expect(selected).toContainText('0x40801234');
+    await expect(selected).toContainText(model.name === 'C3' ? '0x40381234' : '0x40801234');
     await expect(selected).toContainText('OTA selected');
     const { requests, opens, closes, commands, baudRates, uploads } = await page.evaluate(() => window.trial);
     expect([requests, opens, closes]).toEqual([1, 2, 2]);
@@ -1903,7 +1945,7 @@ for (const model of additionalChips) {
     await page.getByText('Apps', { exact: true }).click();
     const selected = page.locator('.apps-tab__card').filter({ hasText: 'trial_b' });
     await expect(selected).toContainText('Weather station');
-    await expect(selected).toContainText(classic ? '0x40081234' : '0x40801234');
+    await expect(selected).toContainText(classic ? '0x40081234' : model.name === 'C3' ? '0x40381234' : '0x40801234');
     await expect(selected).toContainText('OTA selected');
     await expect(page.locator('.apps-tab')).toContainText('OTA selection: ota_1 (sequence 2)');
     const { opens, closes, commands, reads } = await page.evaluate(() => window.trial);
@@ -1929,8 +1971,11 @@ for (const model of additionalChips) {
 for (const model of riscvChips) {
   test('uses only ' + model.name + ' ROM register presets and restores the GPIO date field', async ({ page }) => {
     const { card, address, value, mask, read, write, confirm, forbidden } = await openRegisters(page, 'usb', model.target);
-    await expect(address).toHaveAttribute('placeholder', '0x60091004');
-    await address.fill('0x600046FC'); // The S3 preset must be unavailable on this board.
+    const c3 = model.name === 'C3';
+    const out = c3 ? 0x60004004 : 0x60091004;
+    const date = c3 ? 0x600046fc : 0x600916fc;
+    await expect(address).toHaveAttribute('placeholder', '0x' + out.toString(16));
+    await address.fill(c3 ? '0x600916FC' : '0x600046FC'); // The other register bank is unavailable.
     await expect(read).toBeDisabled();
     await expect(card.locator('.register-info')).toContainText(model.target);
     await expect(card.locator('.register-info__link a')).toHaveAttribute('href', new RegExp('esp32[-_]' + model.module, 'i'));
@@ -1941,20 +1986,19 @@ for (const model of riscvChips) {
     } else {
       await expect(read).toBeDisabled();
     }
-    await address.fill('0x60091004');
+    await address.fill('0x' + out.toString(16));
     await expect(write).toBeDisabled();
     await read.click();
-    await expect(card).toContainText(/Read 0x60091004 = 0x0*80/i);
-    await address.fill('0x600916FC');
+    await expect(card).toContainText(new RegExp('Read 0x' + out.toString(16) + ' = 0x0*80', 'i'));
+    await address.fill('0x' + date.toString(16));
     await value.fill('0xC0');
     await mask.fill('0xFF');
     await write.click();
     await confirm.click();
     await expect(card).toContainText(/Before 0xA1234567.*Test 0xA12345C0.*Restored 0xA1234567/i);
     const { registers, commands, opens, closes } = await page.evaluate(() => window.trial);
-    const date = 0x600916fc;
     const extra = model.name === 'C6' ? [[0x600910ec]] : [];
-    expect(registers).toEqual([...extra, [0x60091004], [date], [date], [date, 0xc0, 0xff, 0], [date], [date, 0x67, 0xff, 0], [date]]);
+    expect(registers).toEqual([...extra, [out], [date], [date], [date, 0xc0, 0xff, 0], [date], [date, 0x67, 0xff, 0], [date]]);
     expect(commands.filter(op => op === 6)).toHaveLength(1);
     expect([opens, closes]).toEqual([3 + extra.length, 3 + extra.length]);
     expect(forbidden).toEqual([]);
@@ -2658,7 +2702,7 @@ test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up 
 });
 
 for (const { name, target } of riscvChips) {
-  const checked = name === 'C6';
+  const checked = name === 'C6' || name === 'C3';
   const action = checked ? 'restarts the whole partition after a bad CRC' : 'keeps the original E3 reads';
   test('Flash Tools on ' + name + ' over USB ' + action, async ({ page }) => {
     const { backup, files, forbidden } = await openFlashTools(page, 'flash-transient-crc', target);
@@ -2682,7 +2726,7 @@ for (const { name, target } of riscvChips) {
   });
 }
 
-async function checkCancelledFlashBatch(page: Page, target: 'ESP32-S3' | 'ESP32-C6') {
+async function checkCancelledFlashBatch(page: Page, target: 'ESP32-S3' | 'ESP32-C3' | 'ESP32-C6') {
   const { backup, integrity, compute, files } = await openFlashTools(page, 'flash-pause-uart', target);
   await backup.getByRole('button', { name: 'Download All Partitions' }).click();
   await page.waitForFunction(() => Boolean(window.trial.resume));
@@ -2719,7 +2763,7 @@ async function checkCancelledFlashBatch(page: Page, target: 'ESP32-S3' | 'ESP32-
   expect(files).toHaveLength(0);
 }
 
-for (const chip of ['S3', 'C6'] as const) {
+for (const chip of ['S3', 'C3', 'C6'] as const) {
   const target = `ESP32-${chip}` as const;
   test('Flash Tools stops a batch without partial files, cancels MD5 and reuses the same port on ' + chip,
     async ({ page }) => checkCancelledFlashBatch(page, target));
@@ -3863,7 +3907,7 @@ test('backs up and edits 32 MiB MXIC LittleFS at 0x1910000 on ESP32-S3', async (
 });
 
 for (const [target, jedec] of [
-  ['ESP32-S3', 0x194068], ['ESP32', 0x3980c2], ['ESP32-C6', 0x1940c8], ['ESP32-H2', 0x1970ef],
+  ['ESP32-S3', 0x194068], ['ESP32', 0x3980c2], ['ESP32-C6', 0x1940c8], ['ESP32-H2', 0x1970ef], ['ESP32-C3', 0x1940c8],
 ] as const) {
   test('keeps 24-bit read bounds for 32 MiB flash 0x' + jedec.toString(16) + ' on ' + target, async ({ page }) => {
     const forbidden = await connect(page, 'lfs-32-usb', undefined, target, { jedec });
@@ -4274,7 +4318,7 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   expect(await page.evaluate(() => window.trial.opens)).toBe(3);
 });
 
-for (const target of ['ESP32', 'ESP32-S3', 'ESP32-H2', 'ESP32-C6'] as const) {
+for (const target of ['ESP32', 'ESP32-S3', 'ESP32-H2', 'ESP32-C3', 'ESP32-C6'] as const) {
   test('keeps SPIFFS and FATFS caches separate for identical paths over UART on ' + target, async ({ page }) => {
     const forbidden = await connect(page, 'spi-uart', undefined, target);
     const { table, panel } = await openFilesystem(page, 'SPIFFS', target);

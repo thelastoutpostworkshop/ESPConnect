@@ -297,7 +297,7 @@ export function buildSecurityFacts(
   });
 
   // USB PROTECTION — Only applies if chip has USB
-  if (chipName === "ESP32-C6" || chipName?.includes("S2") || chipName?.includes("S3") || chipName?.includes("H2")) {
+  if (chipName === "ESP32-C3" || chipName === "ESP32-C6" || chipName?.includes("S2") || chipName?.includes("S3") || chipName?.includes("H2")) {
     facts.push({
       label: "USB Protection",
       value: f.usbDisabled ? "disabled" : "enabled",

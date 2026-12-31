@@ -103,7 +103,7 @@ const tr = {
     },
   },
   dialogs: {
-    trialTarget: 'ESP32-C6, ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da UART kullanın. Orijinal ESP32 ve ESP8266 yalnızca UART bağlantısını destekler.',
+    trialTarget: 'ESP32-C3, ESP32-C6, ESP32-H2 veya ESP32-S3 için USB Serial/JTAG ya da UART kullanın. Orijinal ESP32 ve ESP8266 yalnızca UART bağlantısını destekler.',
     manualReset: 'Kartınızda BOOT düğmesi varsa basılı tutun. RESET (EN) düğmesine basıp bırakın, ardından BOOT düğmesini bırakın ve Devam Et seçeneğini seçin. USB kablosu bağlı kalsın.',
     bridgeBaud: '{bridge} algılandı. Bu bağlantı için {baud} bps kullanılıyor.',
     inspectionTimeout: 'Kart zamanında yanıt vermedi. Bağlantıyı kontrol edip kartı yeniden bağlayın.',

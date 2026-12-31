@@ -6,9 +6,11 @@ import * as esp8266 from '../../ESPStub/client/src/esp8266';
 import * as esp32Diagnostics from '../../ESPStub/client/src/esp32-diagnostics';
 import * as s3 from '../../ESPStub/client/src/assembly';
 import * as h2 from '../../ESPStub/client/src/h2';
+import * as c3 from '../../ESPStub/client/src/c3';
 import * as c6 from '../../ESPStub/client/src/c6';
 import * as s3Diagnostics from '../../ESPStub/client/src/diagnostics';
 import * as h2Diagnostics from '../../ESPStub/client/src/h2-diagnostics';
+import * as c3Diagnostics from '../../ESPStub/client/src/c3-diagnostics';
 import * as c6Diagnostics from '../../ESPStub/client/src/c6-diagnostics';
 import { RegisterTestRefusedError, RegisterRestoreError } from '../../ESPStub/client/src/diagnostics';
 import {
@@ -26,6 +28,7 @@ import { describeEsp32, IMAGE_CHIP_ID as ESP32 } from '../src/services/chipMetad
 import { describeEsp8266, CHIP_NAME as ESP8266_FAMILY, FAMILY_ID as ESP8266 } from '../src/services/chipMetadata/esp8266';
 import { describeEsp32S3, IMAGE_CHIP_ID as S3 } from '../src/services/chipMetadata/esp32s3';
 import { describeEsp32H2, IMAGE_CHIP_ID as H2 } from '../src/services/chipMetadata/esp32h2';
+import { describeEsp32C3, IMAGE_CHIP_ID as C3 } from '../src/services/chipMetadata/esp32c3';
 import { describeEsp32C6, IMAGE_CHIP_ID as C6 } from '../src/services/chipMetadata/esp32c6';
 import { buildEsp32SecurityFacts, buildSecurityFacts } from '../src/services/securityInfo';
 import { maxProgramBytes, planFlash, sectorSize } from '../src/utils/flashProgram';
@@ -33,11 +36,11 @@ import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReade
 
 // Detect once. Every later session uses the chip-specific entry point, including
 // the refresh after a write. A different chip on the same port must fail in ROM.
-type TrialDevice = (esp8266.DeviceInspection | esp32.DeviceInspection | s3.DeviceInspection | h2.DeviceInspection | c6.DeviceInspection)
+type TrialDevice = (esp8266.DeviceInspection | esp32.DeviceInspection | s3.DeviceInspection | h2.DeviceInspection | c3.DeviceInspection | c6.DeviceInspection)
   & Pick<DeviceInspection, 'esp32Details'>;
-type TrialScan = esp32.Scan | s3.Scan | h2.Scan | c6.Scan;
+type TrialScan = esp32.Scan | s3.Scan | h2.Scan | c3.Scan | c6.Scan;
 // ESP8266 has raw flash access only. It has no ESP-IDF partition or register workflows.
-const supportedChipIds = [ESP8266, ESP32, S3, H2, C6] as const;
+const supportedChipIds = [ESP8266, ESP32, S3, H2, C3, C6] as const;
 const esp32Targets = {
   [ESP32]: {
     inspector: esp32,
@@ -56,6 +59,12 @@ const esp32Targets = {
     diagnostics: h2Diagnostics,
     registers: h2Diagnostics.h2Registers,
     loadWriter: () => import('../../ESPStub/client/src/h2-programmer'),
+  },
+  [C3]: {
+    inspector: c3,
+    diagnostics: c3Diagnostics,
+    registers: c3Diagnostics.c3Registers,
+    loadWriter: () => import('../../ESPStub/client/src/c3-programmer'),
   },
   [C6]: {
     inspector: c6,
@@ -114,6 +123,7 @@ function describeDevice({ metadata, mac, esp32Details }: TrialDevice) {
     case ESP32: return describeEsp32({ ...metadata, ...esp32Details, macAddress: mac });
     case S3: return describeEsp32S3({ ...metadata, macAddress: mac });
     case H2: return describeEsp32H2({ ...metadata, macAddress: mac });
+    case C3: return describeEsp32C3({ ...metadata, macAddress: mac });
     case C6: return describeEsp32C6({ ...metadata, macAddress: mac });
   }
 }
