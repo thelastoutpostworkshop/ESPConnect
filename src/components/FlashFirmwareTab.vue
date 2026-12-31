@@ -280,7 +280,7 @@
             @update:model-value="value => emit('update:registerMask', value)" />
         </v-col>
       </v-row>
-      <p v-if="espstubTrial && allowedMask && !validRegisterTest" class="flash-tools__hint text-medium-emphasis">
+      <p v-if="espstubTrial && !protectedMode && allowedMask && !validRegisterTest" class="flash-tools__hint text-medium-emphasis">
         {{ t('flashFirmware.registerAccess.invalidTest', { mask: allowedMask }) }}
       </p>
       <div class="tools-card__actions">
@@ -289,7 +289,7 @@
           <v-icon start>mdi-eye</v-icon>
           {{ t('flashFirmware.registerAccess.readButton') }}
         </v-btn>
-        <v-btn color="primary" variant="text" :disabled="registerBusy || (espstubTrial && !validRegisterTest)" @click="emit('write-register')"
+        <v-btn color="primary" variant="text" :disabled="protectedMode || registerBusy || (espstubTrial && !validRegisterTest)" @click="emit('write-register')"
           data-testid="register-write-btn">
           <v-icon start>mdi-pencil</v-icon>
           {{ t(espstubTrial ? 'flashFirmware.registerAccess.testButton' : 'flashFirmware.registerAccess.writeButton') }}
@@ -438,6 +438,7 @@ const props = withDefaults(
     eraseFlash: boolean;
     busy: boolean;
     canFlash: boolean;
+    protectedMode?: boolean;
     canProgram?: boolean;
     capacity?: number;
     firmwareIssue?: string;
@@ -563,8 +564,8 @@ const registerPlaceholder = computed(() =>
   props.registerOptions.find(item => item.label === 'GPIO_OUT_REG')?.address ?? props.registerOptions[0]?.address
 );
 const allowedMask = computed(() => props.selectedRegisterInfo?.writeMask);
-const registerValueDisabled = computed(() => registerBusy.value || (props.espstubTrial && !allowedMask.value));
-const flashWriteDisabled = computed(() => (props.espstubTrial && !props.canProgram) || props.busy || props.maintenanceBusy);
+const registerValueDisabled = computed(() => props.protectedMode || registerBusy.value || (props.espstubTrial && !allowedMask.value));
+const flashWriteDisabled = computed(() => props.protectedMode || (props.espstubTrial && !props.canProgram) || props.busy || props.maintenanceBusy);
 
 const batch = computed(() => props.firmwareRows.length > 1);
 

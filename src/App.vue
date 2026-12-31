@@ -111,10 +111,15 @@
           <v-alert v-if="connectionIssue && !connected && !busy" type="warning" variant="tonal" class="mb-3"
             closable @click:close="connectionIssue = null" data-testid="connection-recovery">
             {{ t('boardUx.' + connectionIssue) }}
+            <RecoveryGuide v-if="espstubTrial" :issue="connectionIssue" @manual="manualReset = true; connect()" />
             <div class="d-flex flex-wrap mt-1">
               <v-btn size="small" variant="text" prepend-icon="mdi-refresh" @click="connect">{{ t('boardUx.retry') }}</v-btn>
               <v-btn size="small" variant="text" @click="visitSection('log')">{{ t('boardUx.openLog') }}</v-btn>
             </div>
+          </v-alert>
+          <v-alert v-if="protectedMode && !offline" variant="tonal" color="info" icon="mdi-lock-outline"
+            class="mb-3" density="compact" data-testid="protected-mode">
+            <strong>{{ t('labUx.protect') }}</strong> · {{ t('labUx.protection') }}
           </v-alert>
           <v-alert v-if="offline" variant="tonal" color="info" class="mb-3 text-break" icon="mdi-file-outline"
             data-testid="offline-notice">
@@ -144,14 +149,24 @@
                   <div v-else class="mt-2">{{ t('imageUx.noBoot') }}</div>
                 </v-card-text>
                 <v-card-actions>
+                  <CompareBackups :open-image="openBackup" />
                   <v-btn color="primary" @click="visitSection('partitions')">{{ t('navigation.partitions') }}</v-btn>
                 </v-card-actions>
               </v-card>
               <DeviceInfoTab v-else :chip-details="chipDetails">
+                <template #tools>
+                  <BoardTools v-if="espstubTrial" :open-image="openBackup" :id="currentBoardId" :profiles="profiles" @profiles="profiles = $event"
+                    :busy="busy || inspectionBusy || flashInProgress || monitorActive || baudChangeBusy || !!creationTarget"
+                    :connected="connected" :rates="profileRates" :baud="selectedBaud" :manual="manualReset"
+                    :protect="protectedMode" @settings="applySettings"
+                    :blocked="benchmarkBlocked" :running="!!benchmarkController" :progress="benchmarkProgress"
+                    :results="benchmarks" :link="activeLink" @run="measureRead" @stop="benchmarkController?.abort()" />
+                </template>
                 <template #after-summary>
                   <StartupCheck v-if="espstubTrial && connected && !noIdfLayout"
                     :available="!!startupBoard" :blocked="partitionActionBlocked" :dirty="filesystemDirty"
                     :checking="startupChecking" :findings="startupResults" @check="checkStartup" />
+                  <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
                 <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
                   :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
@@ -164,7 +179,7 @@
               <PartitionsTab :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
                 :unused-summary="unusedFlashSummary" :flash-size-label="partitionFlashSizeLabel"
                 :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial"
-                :hide-create="!!offline" :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
+                :hide-create="!!offline || protectedMode" :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
                 :targets="partitionTargets" :actions-disabled="rowActionBlocked"
                 @open="openPartitionTool" @download="downloadFromMap"
                 @check-erased="checkErasedPartition" @cancel-check="erasedCheck?.controller.abort()"
@@ -189,7 +204,7 @@
                 :read-only="!!spiffsInspectionDetails && !spiffsEditable" :has-client="spiffsEditable"
                 :dirty="spiffsState.dirty" :backup-done="spiffsState.backupDone" :saving="spiffsState.saving"
                 @backup="spiffsEdits.backup" @restore="spiffsEdits.restore"
-                :local-only="!!offline" :file-tools="spiffsEdits"
+                :local-only="!!offline || protectedMode" :file-tools="spiffsEdits"
                 @rename-file="spiffsEdits.rename" @delete-file="spiffsEdits.remove" @format="spiffsEdits.format"
                 @save="spiffsEdits.save(spiffsSelectedPartition?.label || 'SPIFFS', inspectionBaud)"
                 :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
@@ -239,7 +254,7 @@
                 @backup="espstubTrial ? littlefsEdits.backup() : handleLittlefsBackup()" @restore="file => espstubTrial ? littlefsEdits.restore(file) : handleLittlefsRestore(file)"
                 @download-file="handleLittlefsDownloadFile" @view-file="handleLittlefsView"
                 @validate-upload="file => !espstubTrial && handleLittlefsUploadSelection(file)"
-                :local-only="!!offline" :file-tools="espstubTrial ? littlefsEdits : undefined"
+                :local-only="!!offline || protectedMode" :file-tools="espstubTrial ? littlefsEdits : undefined"
                 @upload-file="handleLittlefsUpload" @rename-file="littlefsEdits.rename"
                 @delete-file="path => espstubTrial ? littlefsEdits.remove(path) : handleLittlefsDelete(path)"
                 @format="espstubTrial ? littlefsEdits.format() : handleLittlefsFormat()"
@@ -272,7 +287,7 @@
                 @select-partition="handleSelectFatfsPartition" @refresh="handleRefreshFatfs" @backup="espstubTrial ? fatfsEdits.backup() : handleFatfsBackup()"
                 @restore="file => espstubTrial ? fatfsEdits.restore(file) : handleFatfsRestore(file)" @download-file="handleFatfsDownloadFile" @view-file="handleFatfsView"
                 @validate-upload="file => !espstubTrial && handleFatfsUploadSelection(file)"
-                :local-only="!!offline" :file-tools="espstubTrial ? fatfsEdits : undefined"
+                :local-only="!!offline || protectedMode" :file-tools="espstubTrial ? fatfsEdits : undefined"
                 @upload-file="handleFatfsUpload" @rename-file="fatfsEdits.rename"
                 @delete-file="path => espstubTrial ? fatfsEdits.remove(path) : handleFatfsDelete(path)"
                 @format="espstubTrial ? fatfsEdits.format() : handleFatfsFormat()"
@@ -297,7 +312,7 @@
                 :offset-presets="offsetPresets" :busy="busy" :can-flash="canFlash" :flash-in-progress="flashInProgress"
                 :flash-progress="flashProgress" :flash-progress-dialog="flashProgressDialog"
                 :maintenance-busy="maintenanceBusy || inspectionBusy" :espstub-trial="espstubTrial"
-                :can-program="!!programming.capacity" :restoring="programming.restoring" :file-key="programming.fileKey"
+                :protected-mode="protectedMode" :can-program="!!programming.capacity" :restoring="programming.restoring" :file-key="programming.fileKey"
                 :firmware-rows="programming.rows" :firmware-issue="programming.issue"
                 :capacity="programming.capacity" @batch-offset="programming.setOffset"
                 :program-status="programming.status" :program-status-type="programming.statusType"
@@ -824,6 +839,10 @@ import { useDisplay, useTheme } from 'vuetify';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
 import StartupCheck from './components/StartupCheck.vue';
 import { headerSize, startupFindings, startupTarget, type StartupFinding } from './utils/startupCheck';
+import BoardTools from './components/BoardTools.vue';
+import CompareBackups from './components/CompareBackups.vue';
+import RecoveryGuide from './components/RecoveryGuide.vue';
+import { boardId, profilesFor } from './utils/boardProfiles';
 import FlashImpactMap from './components/FlashImpactMap.vue';
 import type { FlashRange } from './services/deviceBackend';
 import { extractAppDescriptor } from './utils/firmware';
@@ -4269,13 +4288,18 @@ const offline = shallowRef<OfflineImage | null>(null);
 const imageDialog = ref(false);
 const imageError = ref(false);
 
+async function openBackup(file: File) {
+  if (deviceBackend.kind !== 'espstub') throw Error('Offline reader unavailable');
+  return deviceBackend.openImage(file);
+}
+
 async function loadImage(input: File | File[] | null) {
   const file = Array.isArray(input) ? input[0] : input;
   if (!file || connected.value || busy.value || deviceBackend.kind !== 'espstub') return;
   busy.value = true;
   imageError.value = false;
   try {
-    const image = await deviceBackend.openImage(file);
+    const image = await openBackup(file);
     offline.value = image;
     imageDialog.value = false;
     connectionIssue.value = null;
@@ -4291,8 +4315,8 @@ async function loadImage(input: File | File[] | null) {
 }
 
 const espstubTrial = deviceBackend.kind === 'espstub';
-const manualReset = espstubTrial && typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('manualReset') === '1';
+const manualReset = ref(espstubTrial && typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('manualReset') === '1');
 let pendingInspection: AbortController | null = null;
 const canCancelConnect = ref(false);
 const inspectionReader = shallowRef<InspectionReader | null>(null);
@@ -4338,6 +4362,19 @@ const inspectionBaud = computed(() => trialNativeUsb.value ? null : effectiveBau
 const baudrateOptions = computed(() => deviceBackend.kind === 'espstub'
   ? deviceBackend.uartBaudRates.filter(rate => rate <= (trialBaudLimit.value ?? Infinity))
   : SUPPORTED_BAUDRATES);
+const profileRates = deviceBackend.kind === 'espstub' ? deviceBackend.uartBaudRates : [];
+const profiles = ref(espstubTrial ? profilesFor(profileRates) : []);
+const protectedMode = ref(false);
+const currentBoardId = computed(() => chipDetails.value ? boardId(chipDetails.value.name, chipDetails.value.mac) : '');
+
+function applySettings(rate: number, manual: boolean, protect: boolean) {
+  if (!espstubTrial || busy.value || inspectionBusy.value || flashInProgress.value ||
+      monitorActive.value || baudChangeBusy.value || creationTarget.value || !profileRates.includes(rate)) return;
+  manualReset.value = manual;
+  protectedMode.value = protect;
+  selectedBaud.value = rate as BaudRate;
+}
+
 const flashOffset = ref('0x0');
 const partitionTableOffset = ref(0x8000);
 const eraseFlash = ref(false);
@@ -4411,6 +4448,7 @@ const selectedRegisterInfo = computed(() => {
   return registerOptionLookup.value.get(normalizeRegisterAddressValue(address) ?? '') ?? null;
 });
 const registerTest = computed(() => {
+  if (protectedMode.value) return null;
   const allowed = Number(selectedRegisterInfo.value?.writeMask);
   const value = parseRegisterWord(registerValue.value);
   const mask = parseRegisterWord(registerMask.value);
@@ -4449,7 +4487,7 @@ const filesystemDirty = computed(() => espstubTrial && (spiffsState.dirty || lit
 const creatingFilesystem = ref(false);
 const filesystemSaving = computed(() => espstubTrial && (creatingFilesystem.value || spiffsState.saving || littlefsState.saving || fatfsState.saving));
 const filesystemActions = {
-  canSave: () => !offline.value,
+  canSave: () => !offline.value && !protectedMode.value,
   confirm: showConfirmation,
   maintenance: maintenanceBusy,
   download: saveBinaryFile,
@@ -4687,7 +4725,7 @@ const partitionActionBlocked = computed(() => !connected.value || !inspectionRea
 const creationTarget = shallowRef<PartitionTableEntry | null>(null);
 
 function openFilesystemCreator(offset: number) {
-  if (partitionActionBlocked.value) return;
+  if (partitionActionBlocked.value || offline.value || protectedMode.value) return;
   const entry = partitionTable.value.find(row => row.offset === offset);
   if (entry?.detectedFilesystem === 'erased') creationTarget.value = entry;
 }
@@ -4943,7 +4981,7 @@ const {
 const programming = reactive(useFlashProgramming({
   reader: inspectionReader,
   baud: inspectionBaud,
-  blocked: computed(() => busy.value || inspectionBusy.value || !connected.value),
+  blocked: computed(() => protectedMode.value || busy.value || inspectionBusy.value || !connected.value),
   maintenanceBusy,
   inProgress: flashInProgress,
   dialog: flashProgressDialog,
@@ -5105,7 +5143,7 @@ watch(selectedBaud, async (value, oldValue) => {
   if (value === oldValue) {
     return;
   }
-  const parsed = Number(value);
+  const parsed = espstubTrial ? effectiveBaud.value : Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) {
     appendLog('Ignoring invalid baud selection: ' + value, '[ESPConnect-Warn]');
     if (oldValue != null) {
@@ -5528,6 +5566,47 @@ watch(inspectionReader, () => {
   startupResults.value = [];
   startupChecking.value = false;
 });
+
+const benchmarkController = shallowRef<AbortController | null>(null);
+const benchmarkProgress = ref(0);
+const benchmarks = ref<{ link: string; rate: string; duration: string }[]>([]);
+const sampleSize = 128 * 1024;
+const benchmarkBlocked = computed(() => partitionActionBlocked.value || !!offline.value ||
+  filesystemDirty.value || (flashSizeBytes.value ?? 0) < sampleSize || !!benchmarkController.value);
+
+async function measureRead() {
+  const reader = inspectionReader.value;
+  if (!reader || benchmarkBlocked.value) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const link = activeLink.value;
+  benchmarkController.value = controller;
+  benchmarkProgress.value = 0;
+  maintenanceBusy.value = true;
+  const start = performance.now();
+  try {
+    const [bytes] = await reader.readFlash({
+      mode: 'regions', fromTable: false, ranges: [{ offset: 0, length: sampleSize }], signal,
+      onProgress({ bytesRead }) {
+        if (reader === inspectionReader.value) benchmarkProgress.value = 100 * bytesRead / sampleSize;
+      },
+    });
+    if (reader !== inspectionReader.value || signal.aborted) return;
+    if (bytes.length !== sampleSize) throw Error('Incomplete benchmark read');
+    const seconds = Math.max(0.001, (performance.now() - start) / 1000);
+    benchmarks.value = [{ link, rate: (sampleSize / 1024 / seconds).toFixed(1), duration: seconds.toFixed(2) },
+      ...benchmarks.value.slice(0, 4)];
+  } catch (error) {
+    if (reader !== inspectionReader.value || (signal.aborted && error === signal.reason)) return;
+    await disconnect();
+    showToast(t('flashFirmware.inspection.failed'), { color: 'error' });
+  } finally {
+    if (controller === benchmarkController.value) {
+      benchmarkController.value = null;
+      maintenanceBusy.value = false;
+    }
+  }
+}
 
 async function checkStartup() {
   const reader = inspectionReader.value;
@@ -6310,7 +6389,7 @@ const canStartMonitor = computed(() =>
   !offline.value && connected.value && !busy.value && !flashInProgress.value &&
   (espstubTrial ? Boolean(inspectionReader.value) && !inspectionBusy.value : Boolean(transport.value))
 );
-const canIssueMonitorCommands = computed(() => connected.value && (espstubTrial
+const canIssueMonitorCommands = computed(() => connected.value && !protectedMode.value && (espstubTrial
   ? monitorActive.value && Boolean(monitorCommands.value) && !monitorCommandBusy.value
   : Boolean(transport.value)));
 
@@ -6823,6 +6902,9 @@ async function enterUserFirmware() {
 
 // Disconnect transport cleanly and reset local state.
 async function disconnectTransport() {
+  benchmarkController.value?.abort();
+  benchmarkController.value = null;
+  benchmarks.value = [];
   pendingInspection?.abort();
   creationTarget.value = null;
   creatingFilesystem.value = false;
@@ -6901,7 +6983,7 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     canCancelConnect.value = true;
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog,
-      () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure');
+      () => effectiveBaud.value, waitForBoardReset, manualReset.value ? 'manual' : 'on-failure');
     // Register the reader with disconnectTransport before cancellation or a
     // metadata error can interrupt Connect, even before applyFlashSnapshot.
     canCancelConnect.value = false;

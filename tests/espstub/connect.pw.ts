@@ -4939,6 +4939,36 @@ for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'apps
   });
 }
 
+test('Board settings preserve a nickname and benchmark a guarded connection without writes', async ({ page }) => {
+  const forbidden = await connect(page, 'flash-erase');
+  await expect(page.getByTestId('device-summary')).toBeVisible();
+  const settings = page.getByTestId('board-settings');
+  await settings.click();
+  await page.getByTestId('profile-name').locator('input').fill('Lab unit');
+  await page.getByTestId('profile-protect').getByRole('checkbox').check();
+  await page.getByTestId('profile-apply').click();
+  await expect(settings).toContainText('Lab unit');
+  await expect(page.getByTestId('protected-mode')).toBeVisible();
+  await page.getByTestId('benchmark-open').click();
+  await page.getByTestId('benchmark-run').click();
+  await expect(page.getByTestId('benchmark-result')).toContainText('KiB/s', { timeout: 15000 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByText('Flash Tools', { exact: true }).click();
+  await expect(page.getByTestId('firmware-input').locator('input[type=file]')).toBeDisabled();
+  await expect(page.getByTestId('flash-program')).toBeDisabled();
+  await expect(page.getByTestId('register-write-btn')).toBeDisabled();
+  const snapshot = await page.evaluate(() => window.trial);
+  expect(snapshot.reads.some(([at]) => at === 0)).toBe(true);
+  expect(snapshot.mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
+  await page.getByTestId('disconnect-btn').click();
+  await settings.click();
+  await page.getByTestId('profile-picker').click();
+  await page.getByRole('option', { name: /Lab unit/ }).click();
+  await page.getByRole('button', { name: 'Forget profile' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('espconnect.board-profiles.v1'))).toBeNull();
+});
+
 test('Startup check reads C3 boot and application headers only on request', async ({ page }) => {
   const forbidden = await connect(page, 'usb', undefined, 'ESP32-C3');
   const card = page.getByTestId('startup-check');
@@ -4961,6 +4991,7 @@ test('Startup check can distinguish a blank header without a partition table', a
   const forbidden = await connect(page, 'blank');
   const card = page.getByTestId('startup-check');
   await card.getByRole('button', { name: 'Check startup' }).click();
+  await expect(page.getByTestId('recovery-guide')).toBeVisible();
   await expect(card).toContainText('header at 0x0 is erased');
   await expect(card).toContainText('No ESP-IDF partition table');
   const snapshot = await page.evaluate(() => window.trial);

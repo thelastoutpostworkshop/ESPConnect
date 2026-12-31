@@ -77,6 +77,7 @@
             </v-card-text>
           </v-card>
 
+          <slot name="tools" />
           <slot name="after-summary" />
 
           <div v-if="details.factGroups?.length" class="detail-groups">
@@ -127,6 +128,7 @@
       <DisconnectedState
         :title="t('disconnected.defaultTitle')" :subtitle="t('boardUx.welcome')">
         <slot />
+        <slot name="tools" />
       </DisconnectedState>
     </div>
   </Transition>

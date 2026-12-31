@@ -57,9 +57,21 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   await page.getByRole('dialog').getByRole('button', { name: 'Undo /hello.txt' }).click();
   await page.getByText('Image details', { exact: true }).first().click();
   await expect(page.getByTestId('image-summary')).toContainText('ESP32-C3');
-  await page.getByTestId('image-summary').getByRole('button').click();
+  await page.getByTestId('image-summary').getByRole('button', { name: 'Partitions' }).click();
   await page.locator('.partition-table-row').filter({ hasText: 'factory' }).locator('.partition-open').click();
   await expect(page.getByText('offline-demo', { exact: true }).first()).toBeVisible();
   await page.getByTestId('disconnect-btn').click();
   await expect(page.getByTestId('open-image')).toBeVisible();
+  await page.getByTestId('compare-backups').click();
+  const second = backup();
+  exported.copy(second, 0x20000);
+  second[0x8000 + 28] = 2; // Same NVS content, changed partition read-only flag.
+  await page.getByTestId('backup-1').locator('input[type=file]').setInputFiles(file);
+  await page.getByTestId('backup-2').locator('input[type=file]').setInputFiles({ ...file, name: 'new.bin', buffer: second });
+  await page.getByRole('dialog').getByRole('button', { name: 'Compare backups' }).click();
+  const result = page.getByTestId('backup-diff');
+  await expect(result).toContainText('Changed · /hello.txt');
+  await expect(result).toContainText('Unchanged');
+  await expect(result.locator('div.mt-3').filter({ hasText: '0x9000' })).toContainText('Changed');
+  await expect(result).not.toContainText('Edited offline');
 });

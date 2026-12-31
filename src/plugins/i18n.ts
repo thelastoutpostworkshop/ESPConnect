@@ -19,6 +19,8 @@ import { reportUx } from '../locales/reportUx';
 import { imageUx } from '../locales/imageUx';
 import { firmwareUx } from '../locales/firmwareUx';
 import { editorUx } from '../locales/editorUx';
+import { labUx } from '../locales/labUx';
+import { recoveryUx } from '../locales/recoveryUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -81,6 +83,8 @@ export const i18n = createI18n({
       imageUx: imageUx.en,
       firmwareUx: firmwareUx.en,
       editorUx: editorUx.en,
+      labUx: labUx.en,
+      recoveryUx: recoveryUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
@@ -95,6 +99,8 @@ export const i18n = createI18n({
       imageUx: imageUx.fr,
       firmwareUx: firmwareUx.fr,
       editorUx: editorUx.fr,
+      labUx: labUx.fr,
+      recoveryUx: recoveryUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
@@ -109,6 +115,8 @@ export const i18n = createI18n({
       imageUx: imageUx.zh,
       firmwareUx: firmwareUx.zh,
       editorUx: editorUx.zh,
+      labUx: labUx.zh,
+      recoveryUx: recoveryUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
@@ -123,6 +131,8 @@ export const i18n = createI18n({
       imageUx: imageUx.tr,
       firmwareUx: firmwareUx.tr,
       editorUx: editorUx.tr,
+      labUx: labUx.tr,
+      recoveryUx: recoveryUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
@@ -137,6 +147,8 @@ export const i18n = createI18n({
       imageUx: imageUx.de,
       firmwareUx: firmwareUx.de,
       editorUx: editorUx.de,
+      labUx: labUx.de,
+      recoveryUx: recoveryUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
@@ -151,6 +163,8 @@ export const i18n = createI18n({
       imageUx: imageUx.cs,
       firmwareUx: firmwareUx.cs,
       editorUx: editorUx.cs,
+      labUx: labUx.cs,
+      recoveryUx: recoveryUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
@@ -165,6 +179,8 @@ export const i18n = createI18n({
       imageUx: imageUx.es,
       firmwareUx: firmwareUx.es,
       editorUx: editorUx.es,
+      labUx: labUx.es,
+      recoveryUx: recoveryUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
@@ -179,6 +195,8 @@ export const i18n = createI18n({
       imageUx: imageUx.vi,
       firmwareUx: firmwareUx.vi,
       editorUx: editorUx.vi,
+      labUx: labUx.vi,
+      recoveryUx: recoveryUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },

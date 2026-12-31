@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { i18n, supportedLocales } from '../plugins/i18n';
 
-const workflows = ['boardUx', 'flashUx', 'backupUx', 'filesUx', 'healthUx', 'monitorUx', 'reportUx', 'imageUx', 'firmwareUx', 'editorUx'];
+const workflows = ['boardUx', 'flashUx', 'backupUx', 'filesUx', 'healthUx', 'monitorUx', 'reportUx', 'imageUx', 'firmwareUx', 'editorUx', 'labUx', 'recoveryUx'];
 
 function placeholders(locale: string, section: string) {
   const messages: Record<string, unknown> = i18n.global.getLocaleMessage(locale);

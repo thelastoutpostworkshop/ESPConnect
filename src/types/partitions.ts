@@ -5,6 +5,8 @@ export type PartitionFilesystem = {
 };
 
 export type PartitionTableEntry = PartitionFilesystem & {
+  encrypted?: boolean;
+  readOnly?: boolean;
   label: string;
   type: number;
   subtype: number;
