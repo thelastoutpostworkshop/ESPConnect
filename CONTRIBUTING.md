@@ -50,7 +50,7 @@ Use [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1) to go directl
 
 A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
 
-If an H2 or C6 stays in download mode after a native USB inspection, the Session Log can identify the ROM startup message and suggest a manual reset. Release **BOOT** (GPIO9) and press **EN/RESET**. This check only listens for the message. It never sends a probe or changes registers.
+If a C3, C6 or H2 stays in download mode after a native USB inspection, the Session Log can identify the ROM startup message and suggest a manual reset. Release **BOOT** (GPIO9) and press **EN/RESET**. This check only listens for the message. It never sends a probe or changes registers.
 
 To test immediate port switching on a real H2, run the following from ESPStub. Supply the UART and native USB ports of the same board with a valid partition table. The test resets the board, checks the same device and partition layout at all four UART rates and repeats the switch after a ROM register read. It leaves flash unchanged.
 

@@ -57,7 +57,7 @@ type Scenario =
   | 'classic-manual-uart' | 'classic-download-uart' | 'classic-ch343-uart' | 'classic-magic-uart' | 'classic-zero-uart' | 'classic-encrypted-uart' | 'classic-unstable-uart'
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
-  | 'skipped-prefix' | 'pause-apps' | 'native-open-error-uart' | 'native-unplug-uart' | 'native-h2-download'
+  | 'skipped-prefix' | 'pause-apps' | 'native-open-error-uart' | 'native-unplug-uart'
   | 'monitor-usb' | 'monitor-uart' | 'monitor-busy' | 'monitor-swap' | 'monitor-timeout-uart' | 'monitor-connect-busy'
   | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
@@ -139,9 +139,9 @@ type BridgeFixture = {
   transferRate?: number;
 };
 
-type SerialOverrides = { bridge?: BridgeFixture; jedec?: number };
+type SerialOverrides = { bridge?: BridgeFixture; jedec?: number; resetBanner?: string[] };
 
-function installSerial({ scenario, target, volumes, flash, bridge, jedec }: SerialOverrides & {
+function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetBanner }: SerialOverrides & {
   scenario: Scenario; target: TrialChip; volumes?: string[]; flash?: FlashFixture;
 }) {
   // All native USB targets share the same port identifiers, MAC and flash.
@@ -836,10 +836,8 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         rx.enqueue(encoder.encode('ets Jul 29 2019 12:21:46\r\n\r\nrst:0x1 (POWERON_RESET),boot:0x3 '));
         rx.enqueue(encoder.encode('(DOWNLOAD_BOOT(UART0/UART1/SDIO_REI_REO_V2))\r\nwaiting for download\r\n'));
       }
-      if (scenario === 'native-h2-download' && started && !dataTerminalReady && !requestToSend) {
-        rx.enqueue(encoder.encode('ESP-ROM:esp32h2-20221101\r\nBuild:Nov  1 2022\r\n'));
-        rx.enqueue(encoder.encode('rst:0x15 (USB_UART_HPSYS),boot:0x4 (DOWNLOAD(USB/UART0))\r\n'));
-        rx.enqueue(encoder.encode('Saved PC:0x4080041e\r\nwaiting for download\r\n'));
+      if (resetBanner && started && !dataTerminalReady && !requestToSend) {
+        for (const chunk of resetBanner) rx.enqueue(encoder.encode(chunk));
       }
       if (!scenario.startsWith('monitor-')) return;
       // A download sequence asserts DTR. A standalone RTS pulse boots the application.
@@ -888,7 +886,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         start(controller) { rx = controller; },
         cancel: () => {
           // Web Serial can expose a fresh readable stream after the inspector releases its reader.
-          if (scenario === 'native-h2-download' || scenario === 'classic-download-uart') {
+          if (resetBanner || scenario === 'classic-download-uart') {
             this.readable = new ReadableStream({ start(controller) { rx = controller; } });
           }
         },
@@ -1945,15 +1943,58 @@ for (const model of riscvChips) {
   });
 }
 
-test('shows H2 USB reset guidance without probing the ROM again or exposing boot output', async ({ page }) => {
-  const forbidden = await connect(page, 'native-h2-download', undefined, 'ESP32-H2');
-  await expect(page.getByTestId('device-summary')).toContainText('ESP32-H2 (revision v0.1)');
+const c3DownloadBanner = [
+  'ESP-ROM:esp32c3-api1-20210207\r\nBuild:Feb  7 2021\r\n',
+  'rst:0x15 (USB_UART_CHIP_RESET),boot:0x4 (DOWNLOAD(USB/UART0/1))\r\n',
+  'Saved PC:0x40380044\r\nwaiting for download\r\n',
+];
+
+const usbDownloadBanners = {
+  C3: c3DownloadBanner,
+  C6: [
+    'ESP-ROM:esp32c6-20220919\r\nBuild:Sep 19 2022\r\n',
+    'rst:0x15 (USB_UART_HPSYS),boot:0x4 (DOWNLOAD(USB/UART0/SDIO_FEI_FEO))\r\n',
+    'Saved PC:0x4080041e\r\nwaiting for download\r\n',
+  ],
+  H2: [
+    'ESP-ROM:esp32h2-20221101\r\nBuild:Nov  1 2022\r\n',
+    'rst:0x15 (USB_UART_HPSYS),boot:0x4 (DOWNLOAD(USB/UART0))\r\n',
+    'Saved PC:0x4080041e\r\nwaiting for download\r\n',
+  ],
+};
+
+for (const model of riscvChips) {
+  test('shows ' + model.name + ' USB reset guidance without probing the ROM again or exposing boot output', async ({ page }) => {
+    const forbidden = await connect(page, 'usb', undefined, model.target, { resetBanner: usbDownloadBanners[model.name] });
+    await expect(page.getByTestId('device-summary')).toContainText(model.usbName);
+    await page.getByText('Session Log', { exact: true }).click();
+    const log = page.locator('.log-output');
+    await expect(log).toContainText(model.target + ' is still in USB download mode. Release BOOT (GPIO9) and press EN/RESET');
+    await expect(log).not.toContainText(/ESP-ROM:|USB_UART_|Saved PC:|waiting for download|aa:bb:cc/i);
+    const { requests, opens, closes, commands, signals, mutations } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 1, 1]);
+    expect(signals).toEqual([
+      [false, false], [true, false], [true, true], [false, true], [false, false],
+      [false, true], [false, false],
+    ]);
+    expect(commands).toEqual([8, 0x14, 10, 10, 13, 5, 7, 6, 0xe2, 0xe9, 0xe3]);
+    expect(mutations).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+test('ignores a C3 USB reset banner on CH340K UART', async ({ page }) => {
+  const forbidden = await connect(page, 'uart', 115200, 'ESP32-C3', {
+    bridge: { info: { usbVendorId: 0x1a86, usbProductId: 0x7522 } },
+    resetBanner: c3DownloadBanner,
+  });
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-C3 (QFN32) (revision v0.4)');
   await page.getByText('Session Log', { exact: true }).click();
   const log = page.locator('.log-output');
-  await expect(log).toContainText('ESP32-H2 is still in USB download mode. Release BOOT (GPIO9) and press EN/RESET');
-  await expect(log).not.toContainText(/ESP-ROM:|USB_UART_HPSYS|0x4080041e|waiting for download|aa:bb:cc/i);
-  const { requests, opens, closes, commands, mutations } = await page.evaluate(() => window.trial);
-  expect([requests, opens, closes]).toEqual([1, 1, 1]);
+  await expect(log).toContainText('Port released.');
+  await expect(log).not.toContainText(/USB download mode|ESP-ROM:|USB_UART_|waiting for download/i);
+  const { commands, signals, mutations } = await page.evaluate(() => window.trial);
+  expect(signals).toEqual([...ch340Entry, ...ch340Reset]);
   expect(commands).toEqual([8, 0x14, 10, 10, 13, 5, 7, 6, 0xe2, 0xe9, 0xe3]);
   expect(mutations).toEqual([]);
   expect(forbidden).toEqual([]);
