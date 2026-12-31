@@ -1,11 +1,11 @@
 import { APP_DESCRIPTOR_LENGTH, APP_DESCRIPTOR_MAGIC, asciiDecoder } from '../constants/app';
 import type { PartitionTableEntry } from '../types/partitions';
-import { batchRangeIssue, fitsFlash, flashNumber, imageChipId, sectorSize } from './flashProgram';
+import { batchRangeIssue, fitsFlash, flashNumber, imageChipId, insideData, sectorSize } from './flashProgram';
 import { firmwareTarget } from './startupCheck';
 
 type Slot = Pick<PartitionTableEntry, 'type' | 'offset' | 'size'>;
 export type FlashLayout = { entries: readonly Slot[]; tableOffset: number };
-export type FirmwareSource = { name: string; bytes: Uint8Array };
+export type FirmwareSource = { name: string; bytes: Uint8Array; table?: Slot[] };
 export const hex = (n: number) => '0x' + n.toString(16).toUpperCase();
 
 function text(source: Uint8Array) {
@@ -29,29 +29,8 @@ export function extractAppDescriptor(buffer: Uint8Array) {
   return null;
 }
 
-// Read only the geometry needed to place local files. Never probe the device
-// or use filenames as evidence of a target chip.
-function tableGeometry(bytes: Uint8Array, capacity: number): Slot[] | undefined {
-  if (bytes[0] !== 0xaa || bytes[1] !== 0x50) return;
-  if (bytes.length > sectorSize || bytes.length % 32) return [];
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-  const entries: Slot[] = [];
-  for (let i = 0; i < bytes.length; i += 32) {
-    const magic = view.getUint16(i, true);
-    if (magic === 0xffff || magic === 0xebeb) break;
-    const type = bytes[i + 2];
-    const offset = view.getUint32(i + 4, true);
-    const size = view.getUint32(i + 8, true);
-    if (magic !== 0x50aa || type === 0xff || offset % sectorSize || size % sectorSize ||
-        !fitsFlash(offset, size, capacity) || !offset ||
-        entries.some(slot => slot.offset < offset + size && slot.offset + slot.size > offset)) return [];
-    entries.push({ type, offset, size });
-  }
-  return entries;
-}
-
 export function inspectFirmware(inputs: readonly FirmwareSource[], chipId: number, capacity: number, layout: FlashLayout) {
-  const tables = inputs.map(input => tableGeometry(input.bytes, capacity));
+  const tables = inputs.map(input => input.table);
   const entries = tables.find(table => table != null) ?? layout.entries;
   const apps = entries.filter(slot => slot.type === 0);
   return inputs.map(({ name, bytes }, index) => {
@@ -91,7 +70,7 @@ export type FirmwareRow = ReturnType<typeof inspectFirmware>[number];
 export function singleImageIssue(row: FirmwareRow, offset: number, capacity: number, layout: FlashLayout) {
   if (row.length === capacity || (!row.descriptor && !row.table)) return;
   if (!fitsFlash(offset, row.length, capacity)) return 'range';
-  if (layout.entries.some(p => p.type === 1 && offset >= p.offset && offset + row.length <= p.offset + p.size)) return;
+  if (insideData(layout.entries, offset, row.length)) return;
   if (row.table) {
     if (!row.table.length || !offset || offset % sectorSize ||
         row.table.some(slot => slot.offset < offset + sectorSize)) return 'tableError';

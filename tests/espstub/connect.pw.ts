@@ -3240,6 +3240,34 @@ for (const scenario of ['flash-erase', 'flash-corrupt'] as const) {
   });
 }
 
+test('Rejects a short table and a wrong-chip header at a manual offset on blank flash', async ({ page }) => {
+  const { forbidden } = await openFlashTools(page, 'flash-blank');
+  const table = Buffer.alloc(3072, 0xff);
+  table.fill(0, 0, 32);
+  table.writeUInt16LE(0x50aa);
+  table.writeUInt32LE(0x10000, 4);
+  table.writeUInt32LE(0x10000, 8);
+  const program = await selectBinary(page, table.subarray(0, 32), '0x8000');
+  await expect(page.getByTestId('firmware-preview')).toContainText('Check the partition table');
+  await expect(program).toBeDisabled();
+
+  await selectBinary(page, table, '0x8000');
+  await expect(page.getByTestId('firmware-preview')).toContainText('Partition table');
+  await expect(program).toBeEnabled();
+  const image = Buffer.alloc(512);
+  image.set([0xe9, 1]);
+  image.writeUInt16LE(5, 12); // ESP32-C3 header without an application descriptor.
+  image.writeUInt32LE(256, 28);
+  await selectBinary(page, image, '0x10000');
+  await expect(page.getByTestId('firmware-preview')).toContainText('a different chip');
+  await confirmMutation(page, program, 'Flash Firmware');
+  await expect(page.getByTestId('program-status')).toContainText(/firmware targets a different chip/i);
+  const snapshot = await page.evaluate(() => window.trial);
+  expect(snapshot.opens).toBe(1);
+  expect(snapshot.mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
 test('Flash programming preserves both edges, uses raw and compressed sectors and refreshes on UART', async ({ page }) => {
   const { integrity, compute, forbidden } = await openFlashTools(page, 'flash-program-uart');
   await selectFlashPartition(page, integrity);

@@ -15,6 +15,13 @@ export function fitsFlash(offset: number, length: number, capacity: number) {
     length > 0 && length <= capacity - offset;
 }
 
+export type FlashSlot = { type: number; offset: number; size: number };
+
+export function insideData(entries: readonly FlashSlot[], offset: number, length: number) {
+  return entries.some(slot => slot.type === 1 && offset >= slot.offset && offset + length <= slot.offset + slot.size);
+}
+
+export class FirmwareTableError extends Error {}
 export class FirmwareTargetError extends Error {}
 
 // Raw flash data does not necessarily contain an ESP image. Only check a
@@ -52,7 +59,7 @@ export function planFlash(
   change: FlashChange,
   capacity: number,
   chipId: number,
-  entries: readonly { type: number; offset: number }[] = [],
+  entries: readonly FlashSlot[] = [],
 ): Operation[] {
   const bootOffset = chipId === ESP32 ? esp32BootOffset : 0;
   const afterBoot = bootOffset + sectorSize;
@@ -79,7 +86,9 @@ export function planFlash(
   // A merged image or backup can start with an empty sector on classic ESP32.
   // Check both boot positions even when the source and destination chips differ.
   // Data partitions can legitimately contain a firmware image for another chip.
-  if (offset === 0 || entries.some(entry => entry.type === 0 && entry.offset === offset)) {
+  // Manual offsets can target a blank board with no current layout. The only
+  // exception is an ordinary file stored wholly inside a known data partition.
+  if (change.kind === 'restore' || change.eraseFirst || !insideData(entries, offset, length)) {
     checkFirmwareTarget(change.bytes, chipId);
   }
   if (offset <= esp32BootOffset && offset + length > esp32BootOffset) {

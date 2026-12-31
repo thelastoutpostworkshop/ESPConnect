@@ -47,10 +47,13 @@ describe('ESPStub flash programming', () => {
   });
 
   it('checks application starts while allowing firmware files inside data partitions', () => {
-    const entries = [{ type: 0, offset: 0x10000 }, { type: 1, offset: 0x20000 }];
+    const entries = [{ type: 0, offset: 0x10000, size: 0x10000 }, { type: 1, offset: 0x20000, size: 0x2000 }];
     const write = { kind: 'write', bytes: firmware(9), eraseFirst: false } as const;
     const plan = (offset: number) => planFlash({ ...write, offset }, 0x30000, 0, entries);
     expect(() => plan(0x10000)).toThrow(FirmwareTargetError);
+    expect(() => plan(0x21000)).not.toThrow();
+    expect(() => plan(0x21fff)).toThrow(FirmwareTargetError);
+    expect(() => planFlash({ ...write, offset: 0x10000 }, 0x30000, 0)).toThrow(FirmwareTargetError);
     expect(() => plan(0x20000)).not.toThrow();
   });
 

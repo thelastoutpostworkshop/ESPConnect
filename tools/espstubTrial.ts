@@ -31,6 +31,7 @@ import { describeEsp32H2, IMAGE_CHIP_ID as H2 } from '../src/services/chipMetada
 import { describeEsp32C3, IMAGE_CHIP_ID as C3 } from '../src/services/chipMetadata/esp32c3';
 import { describeEsp32C6, IMAGE_CHIP_ID as C6 } from '../src/services/chipMetadata/esp32c6';
 import { buildEsp32SecurityFacts, buildSecurityFacts } from '../src/services/securityInfo';
+import { partitionImage, validatePartitionImages } from './espstubFirmware';
 import { maxProgramBytes, planFlash, sectorSize } from '../src/utils/flashProgram';
 import type { DeviceBackend, FilesystemRequest, FlashProgrammer, InspectionReader, InspectBoard } from '../src/services/deviceBackend';
 
@@ -227,7 +228,9 @@ function createReader(
     !esp32Target || device.security.chipId === ESP8266 || device.security.unknownFlags ||
       !capacity || capacity !== device.metadata.flashBytes || capacity > readLimit || capacity > maxProgramBytes ? null : {
       capacity, chipId: device.metadata.chipId,
+      partitionTable: bytes => partitionImage(bytes, capacity),
       async run(change, cancel, onProgress) {
+        validatePartitionImages(change, capacity, entries);
         const operations = planFlash(change, capacity, device.metadata.chipId, entries);
         return session(Boolean(layout), cancel, async settings => {
           // A failed write can also change the layout. Never reuse the old reader after an attempt.

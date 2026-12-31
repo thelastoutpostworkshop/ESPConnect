@@ -84,6 +84,8 @@ export type FlashChange =
   | { kind: 'restore'; bytes: Uint8Array };
 
 export interface FlashProgrammer {
+  /** Undefined for raw data, an empty array for a recognized but invalid table. */
+  partitionTable(bytes: Uint8Array): PartitionTableEntry[] | undefined;
   readonly chipId: number;
   readonly capacity: number;
   // Programming consumes the current snapshot. On success the returned reader owns the new layout.

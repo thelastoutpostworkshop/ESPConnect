@@ -5,7 +5,7 @@ import type { FlashChange, FlashRange, FlashSnapshot, InspectionReader } from '.
 import type { AlertType, EraseFlashPayload, FlashPartitionOption, ProgressDialogState } from '../types/flash-firmware';
 import { transferMeter } from '../utils/flashFeedback';
 import { connectionLabel } from '../utils/connectionLabel';
-import { FirmwareTargetError, fitsFlash, flashNumber, sectorSize } from '../utils/flashProgram';
+import { FirmwareTableError, FirmwareTargetError, fitsFlash, flashNumber, sectorSize } from '../utils/flashProgram';
 
 interface ProgrammingContext {
   reader: Readonly<Ref<InspectionReader | null>>;
@@ -77,7 +77,7 @@ export function useFlashProgramming(context: ProgrammingContext) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (revision !== id || reader.value !== current) return;
         if (bytes.length !== file.size) throw new Error('Incomplete file');
-        inputs.push({ name: file.name, bytes });
+        inputs.push({ name: file.name, bytes, table: programmer.partitionTable(bytes) });
       }
       rows.value = inspectFirmware(inputs, programmer.chipId, programmer.capacity, context.layout());
       sources = inputs;
@@ -176,10 +176,10 @@ export function useFlashProgramming(context: ProgrammingContext) {
       result.value = t('flashFirmware.programming.verified', { size: verifiedBytes.toLocaleString() }) + ' · ' + connection;
     } catch (error) {
       if (reader.value !== current) return;
-      if (error instanceof FirmwareTargetError) {
+      if (error instanceof FirmwareTargetError || error instanceof FirmwareTableError) {
         // File validation happened before importing a writer or opening a port.
         statusType.value = 'warning';
-        status.value = t('flashFirmware.programming.targetMismatch');
+        status.value = t(error instanceof FirmwareTableError ? 'firmwareUx.tableError' : 'flashFirmware.programming.targetMismatch');
         return;
       }
       const key = verified ? 'refreshFailed' : controller.signal.aborted ? 'stopped' : 'failed';

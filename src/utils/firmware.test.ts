@@ -54,15 +54,10 @@ describe('firmware preview', () => {
   });
 
   it('uses classic boot offsets and uploaded table geometry for a set of files', () => {
-    const table = new Uint8Array(64).fill(0xff);
-    const header = new DataView(table.buffer);
-    header.setUint16(0, 0x50aa, true);
-    table[2] = 0;
-    header.setUint32(4, 0x20000, true);
-    header.setUint32(8, 0x10000, true);
+    const table = [{ type: 0, offset: 0x20000, size: 0x10000 }];
     const rows = inspectFirmware([
       { name: 'project.bootloader.bin', bytes: image(0, false) },
-      { name: 'partitions.bin', bytes: table },
+      { name: 'partitions.bin', bytes: new Uint8Array(3072), table },
       { name: 'app.bin', bytes: image(0) },
     ], 0, capacity, layout);
     expect(rows.map(row => row.offset)).toEqual(['0x1000', '0xC000', '0x20000']);
