@@ -48,6 +48,8 @@ Use [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1) to go directl
 
 A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
 
+If an H2 or C6 stays in download mode after a native USB inspection, the Session Log can identify the ROM startup message and suggest a manual reset. Release **BOOT** (GPIO9) and press **EN/RESET**. This check only listens for the message. It never sends a probe or changes registers.
+
 To test immediate port switching on a real H2, run the following from ESPStub. Supply the UART and native USB ports of the same board with a valid partition table. The test resets the board, checks the same device and partition layout at all four UART rates and repeats the switch after a ROM register read. It leaves flash unchanged.
 
 ```sh
@@ -128,6 +130,8 @@ In **Flash Tools**, downloads and checksums use the read-only inspector. The pro
 - **Download Flash Backup** covers the span from the first reserved or partition byte through the end of the last partition, including gaps.
 - **Download Flash Region** and **Compute MD5** accept decimal or hexadecimal offsets and positive lengths. The inspector computes MD5 on the board. The range must fit within both the detected flash capacity and the inspector's read limit.
 - **Download Entire Flash** includes unused space. It compares two full reads in one session before offering a single binary. Progress counts bytes across both passes. Full backups require the entire flash to fit within the inspector's read limit.
+
+On ESP32-S3, C3, C6 and H2, Flash Tools checks each download packet with a CRC32 covering the requested address, length and contents. The inspector can process the next request while the browser verifies the current reply. After a checksum failure or a missing reply, an automatic session can reconnect once, verify the device and restart the entire download. A full backup restarts both passes. Check **Session Log** for the retry. If verification fails again, no file is saved.
 
 Without a valid partition table, the trial still supports raw regions, full backups and MD5 by offset. **Stop** cancels a pending read or checksum. No partial files are offered. A change in device identity, a changed table for a partition-based request or a failed transfer discards the session.
 
