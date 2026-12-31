@@ -102,6 +102,7 @@ export function filesystemEditor(format: Format, offset: number, image: Uint8Arr
     size,
     get changedSectors() { return writes.length; },
     backup: () => original.slice(),
+    download: () => current.slice(),
     async stage(changes) {
       if (pending) throw new Error('Filesystem busy');
       pending = true;

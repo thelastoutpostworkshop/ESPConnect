@@ -29,6 +29,8 @@ export interface FilesystemEditor {
   readonly size: number;
   readonly changedSectors: number;
   backup(): Uint8Array;
+  /** A copy of the verified draft, independent of the original backup. */
+  download(): Uint8Array;
   stage(changes: readonly FilesystemEdit[] | Uint8Array): Promise<FilesystemView>;
   save(onProgress: (phase: 'check' | 'verify', completed: number, total: number) => void): Promise<'saved' | 'changed'>;
 }

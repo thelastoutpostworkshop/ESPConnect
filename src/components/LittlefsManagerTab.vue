@@ -23,7 +23,7 @@
             :model-value="selectedPartitionId" :disabled="loading || busy || saving || !partitions.length"
             @update:model-value="value => emit('select-partition', value)" />
           <v-btn color="primary" variant="tonal" :disabled="!hasPartition || loading || busy || saving"
-            :title="t('filesUx.refresh')" @click="emit('refresh')">
+            :title="localOnly ? undefined : t('filesUx.refresh')" @click="emit('refresh')">
             <v-icon start>mdi-refresh</v-icon>
             {{ t('filesystem.controls.read') }}
           </v-btn>
@@ -43,20 +43,24 @@
             {{ t('filesystem.controls.format') }}
           </v-btn>
           <v-spacer />
-          <v-btn color="primary" variant="elevated"
+          <v-btn v-if="fileTools && dirty" color="primary" :variant="localOnly ? 'elevated' : 'tonal'"
+            :disabled="locked || !hasClient" prepend-icon="mdi-download" @click="fileTools.exportImage()">
+            {{ t('editorUx.export') }}
+          </v-btn>
+          <v-btn v-if="!localOnly" color="primary" variant="elevated"
             :disabled="readOnly || !dirty || !backupDone || saving || loading || busy || !hasClient"
             @click="emit('save')">
             <v-icon start>mdi-content-save-outline</v-icon>
             {{ t('filesystem.controls.save') }}
           </v-btn>
         </div>
-        <v-alert v-if="(!inspectionMode || hasClient) && !backupDone" type="warning" variant="tonal" density="compact" border="start">
+        <v-alert v-if="!localOnly && (!inspectionMode || hasClient) && !backupDone" type="warning" variant="tonal" density="compact" border="start">
           {{ inspectionMode ? t('filesystem.edit.backup') : t('filesystem.backupReminder', {
             backup: t('filesystem.controls.backup'),
             save: t('filesystem.controls.save'),
           }) }}
         </v-alert>
-        <p v-if="dirty" class="text-caption text-medium-emphasis mb-0">
+        <p v-if="dirty && !localOnly" class="text-caption text-medium-emphasis mb-0">
           {{ t('filesystem.saveHint', { save: t('filesystem.controls.save') }) }}
         </p>
       </v-card-text>
@@ -184,6 +188,10 @@
             </div>
           </div>
           <v-spacer />
+          <v-btn v-if="fileTools && inspectionDetails" color="secondary" variant="tonal" size="small"
+            prepend-icon="mdi-folder-zip-outline" :disabled="locked || !files.length" @click="fileTools.archive()">
+            {{ t('editorUx.folder') }}
+          </v-btn>
           <v-btn v-if="!flat" color="secondary" variant="tonal" size="small"
             :disabled="readOnly || !hasClient || loading || busy || saving" @click="promptNewFolder">
             <v-icon start>mdi-folder-plus</v-icon>
@@ -241,7 +249,15 @@
             {{ fileCountLabel }}
           </v-chip>
         </div>
+        <div v-if="fileTools && selected.length" class="d-flex align-center flex-wrap ga-2 mt-2">
+          <v-chip size="small" closable @click:close="selected = []">{{ t('editorUx.selected', { count: selected.length }) }}</v-chip>
+          <v-btn size="small" variant="tonal" :disabled="locked" prepend-icon="mdi-folder-zip-outline"
+            @click="fileTools.archive(selected)">{{ t('editorUx.zip') }}</v-btn>
+          <v-btn size="small" variant="text" color="error" :disabled="locked || readOnly || !hasClient"
+            prepend-icon="mdi-delete" @click="fileTools.removeMany(selected)">{{ t('editorUx.remove') }}</v-btn>
+        </div>
         <v-data-table :headers="headers" :items="filteredFiles" :items-per-page-options="filesPerPageOptions"
+          v-model="selected" :show-select="!!fileTools && !!files.length" item-value="path" select-strategy="all"
           v-model:items-per-page="filesPerPage" v-model:page="filesPage" density="compact" class="filesystem-table mt-2">
           <template v-if="inspectionMode" #no-data>{{ emptyMessage }}</template>
           <template #item.name="{ item }">
@@ -265,6 +281,16 @@
           </template>
           <template #item.actions="{ item }">
             <div class="filesystem-table__actions">
+              <v-btn v-if="fileTools && hasClient && item.type === 'file' && textFile(item.name)" icon variant="text" size="small"
+                :disabled="readOnly || locked" :aria-label="t('editorUx.edit', { file: item.name })"
+                :title="t('editorUx.edit', { file: item.name })" @click="editorDialog?.edit(item.path)">
+                <v-icon size="18">mdi-file-edit-outline</v-icon>
+              </v-btn>
+              <v-btn v-if="fileTools && item.type === 'dir'" icon variant="text" size="small"
+                :disabled="locked" :aria-label="t('editorUx.zipFolder', { file: item.name })"
+                :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path])">
+                <v-icon size="18">mdi-folder-zip-outline</v-icon>
+              </v-btn>
               <v-btn v-if="item.type === 'file'" icon variant="text" size="small"
                 :title="`${previewLabel(item.name)} ${item.name}`" :aria-label="`${previewLabel(item.name)} ${item.name}`"
                 :disabled="loading || busy || saving || !isViewable(item.name)" @click="emit('view-file', item.path)">
@@ -313,6 +339,8 @@
     </v-card>
 
     <input ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
+    <FilesystemEditorDialog v-if="fileTools && hasClient" ref="editorDialog" :tools="fileTools"
+      :busy="locked || readOnly" :error="error" />
 
     <v-dialog v-model="reviewOpen" scrollable max-width="620">
       <v-card>
@@ -337,7 +365,7 @@
               {{ t('filesUx.undo') }}
             </v-btn>
           </div>
-          <p class="mt-3 text-caption">{{ backupDone ? t('filesystem.saveHint', { save: t('filesystem.controls.save') })
+          <p v-if="!localOnly" class="mt-3 text-caption">{{ backupDone ? t('filesystem.saveHint', { save: t('filesystem.controls.save') })
             : t('filesystem.edit.backup') }}</p>
         </v-card-text>
         <v-card-actions class="flex-wrap">
@@ -346,7 +374,9 @@
           </v-btn>
           <v-spacer />
           <v-btn variant="text" @click="reviewOpen = false">{{ t('filesystem.preview.close') }}</v-btn>
-          <v-btn color="primary" variant="tonal" :disabled="busy || loading || saving || readOnly || !hasClient"
+          <v-btn v-if="localOnly && fileTools" color="primary" variant="tonal" :disabled="locked || !hasClient"
+            @click="reviewOpen = false; fileTools.exportImage()">{{ t('editorUx.export') }}</v-btn>
+          <v-btn v-else-if="!localOnly" color="primary" variant="tonal" :disabled="busy || loading || saving || readOnly || !hasClient"
             @click="reviewOpen = false; backupDone ? emit('save') : emit('backup')">
             {{ t(backupDone ? 'filesystem.controls.save' : 'filesystem.controls.backup') }}
           </v-btn>
@@ -380,6 +410,8 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DataTableHeader } from 'vuetify';
 import type { PendingChange } from '../utils/filesystemChanges';
+import { textFile, type FileTools } from '../utils/filesystemTools';
+import FilesystemEditorDialog from './FilesystemEditorDialog.vue';
 import type {
   FatfsDetails,
   SpiffsDetails,
@@ -409,6 +441,8 @@ const props = withDefaults(
     busy?: boolean;
     saving?: boolean;
     inspectionMode?: boolean;
+    fileTools?: FileTools;
+    localOnly?: boolean;
     inspectionDetails?: LittlefsDetails | FatfsDetails | SpiffsDetails | null;
     readOnly?: boolean;
     readOnlyReason?: string;
@@ -479,7 +513,6 @@ const emit = defineEmits<{
   (e: 'view-file', path: string): void;
   (e: 'validate-upload', file: File | null): void;
   (e: 'upload-file', payload: LittlefsUploadPayload): void;
-  (e: 'upload-batch', batch: LittlefsUploadPayload[]): void;
   (e: 'rename-file', path: string, name: string): void;
   (e: 'delete-file', path: string): void;
   (e: 'format'): void;
@@ -494,6 +527,9 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const detailsOpen = ref(false);
 const reviewOpen = ref(false);
+const editorDialog = ref<InstanceType<typeof FilesystemEditorDialog> | null>(null);
+const selected = ref<string[]>([]);
+const locked = computed(() => props.loading || props.busy || props.saving);
 
 watch(() => props.pending.length, count => {
   if (!count) reviewOpen.value = false;
@@ -634,7 +670,8 @@ watch([() => props.selectedPartitionId, () => props.currentPath, inspectionForma
   filesPage.value = 1;
 });
 
-watch([fileSearch, fileTypeFilter, () => props.files.length], () => {
+watch([fileSearch, fileTypeFilter, () => props.files, () => props.currentPath], () => {
+  selected.value = [];
   filesPage.value = 1;
 });
 
@@ -710,7 +747,7 @@ function getFileCategory(name = ''): Exclude<FileCategory, 'all'> {
   if (info?.mode === 'image') return 'image';
   if (info?.mode === 'audio') return 'audio';
   const ext = normalizeExtension(name);
-  if (FALLBACK_TEXT_EXT.includes(ext)) return 'text';
+  if (FALLBACK_TEXT_EXT.includes(ext) || textFile(name)) return 'text';
   if (FALLBACK_IMAGE_EXT.includes(ext)) return 'image';
   if (FALLBACK_AUDIO_EXT.includes(ext)) return 'audio';
   return 'other';
@@ -906,7 +943,7 @@ async function processDroppedItems(items: DataTransferItem[], fallbackFiles: Fil
 
   if (props.inspectionMode) {
     if (partition === props.selectedPartitionId && folder === props.currentPath && !props.busy && props.hasClient) {
-      emit('upload-batch', [...entryMap.values()]);
+      void editorDialog.value?.upload([...entryMap.values()]);
     }
     return;
   }
@@ -930,7 +967,8 @@ function submitUpload(): void {
   const file = uploadFile.value;
   if (!file) return;
   emit('reset-upload-block');
-  emit('upload-file', { file, path: file.name });
+  if (props.inspectionMode) void editorDialog.value?.upload([{ file, path: file.name }]);
+  else emit('upload-file', { file, path: file.name });
   uploadFile.value = null;
 }
 
@@ -1121,6 +1159,9 @@ function confirmNewFolder(): void {
 
   .filesystem-table__actions {
     gap: 0;
+    max-width: 112px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .filesystem-table__actions .v-btn {

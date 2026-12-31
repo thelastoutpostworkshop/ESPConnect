@@ -7,6 +7,7 @@ import { SPIFFS_VIEWER_MAX_BYTES } from '../constants/filesystems';
 import { connectionLabel } from '../utils/connectionLabel';
 import { sectorSize } from '../utils/flashProgram';
 import { formatBytes } from '../utils/formatBytes';
+import { folderArchive, maxTextSize, selectedEntries, type Replacement } from '../utils/filesystemTools';
 import { filesystemChanges, filesystemSnapshot, undoFile, type ImageChange, type PendingChange } from '../utils/filesystemChanges';
 import type { useFatfsManager, useLittlefsManager, useSpiffsManager } from './useFilesystemManagers';
 
@@ -37,6 +38,7 @@ function inspectionTarget(manager: Manager) {
 
 interface FilesystemActions {
   confirm(options: { title: string; message: string; confirmText: string; cancelText: string; destructive: boolean }): Promise<boolean>;
+  canSave(): boolean;
   maintenance: Ref<boolean>;
   download(name: string, bytes: Uint8Array): void;
   saved(message: string): void;
@@ -127,6 +129,7 @@ export function useFilesystemInspection(
       } else {
         acceptSnapshot();
       }
+      return true;
     } catch {
       if (editor === draft) state.error = t(restore ? 'filesystem.edit.incompatible' : 'filesystem.edit.invalid');
     } finally {
@@ -135,6 +138,45 @@ export function useFilesystemInspection(
   }
 
   const edits = {
+    getFile,
+    exportImage() {
+      const offset = state.selectedId;
+      if (!editor || offset === null || !state.dirty || blocked.value || state.busy || state.saving) return;
+      try {
+        actions.download(expected + '-' + offset.toString(16) + '-modified.bin', editor.download());
+      } catch {
+        state.error = t('filesystem.inspection.downloadFailed');
+      }
+    },
+    archive(paths?: string[]) {
+      if (!cached || blocked.value || state.busy || state.saving) return;
+      try {
+        const bytes = folderArchive(tree.files, cached, tree.currentPath, paths);
+        const folder = tree.currentPath.split('/').at(-1)?.replace(/[^a-z0-9_-]+/gi, '_');
+        actions.download(expected + (folder ? '-' + folder : '') + '.zip', bytes);
+        state.error = null;
+      } catch {
+        state.error = t('editorUx.zipError');
+      }
+    },
+    removeMany(paths: string[]) {
+      return stage(async () => {
+        const all = selectedEntries(tree.files, tree.currentPath, paths);
+        const list = paths.slice(0, 8);
+        if (paths.length > list.length) list.push(t('filesUx.more', { count: paths.length - list.length }));
+        if (!await ask(t('editorUx.remove'), t('editorUx.confirmDelete', { count: all.length }) + '\n\n' + list.join('\n'))) return;
+        // Empty directories last. SPIFFS folders disappear along with their files.
+        return all.filter(entry => expectedFormat !== 'spiffs' || entry.type === 'file')
+          .sort((a, b) => b.path.length - a.path.length)
+          .map(({ path }) => ({ kind: 'delete' as const, path }));
+      });
+    },
+    writeText(path: string, originalBytes: Uint8Array, bytes: Uint8Array) {
+      return stage(async () => {
+        if (originalBytes !== cached?.get(path) || bytes.length > maxTextSize) throw new Error('Invalid edit');
+        return [{ kind: 'write', path, bytes }];
+      });
+    },
     undo(path: string | null) {
       return stage(async () => {
         if (!original || !staged || !state.dirty || !editor) return;
@@ -175,14 +217,14 @@ export function useFilesystemInspection(
         if (await ask(title('restore'), t('filesystem.edit.restore'))) return new Uint8Array(await file.arrayBuffer());
       }, true);
     },
-    upload(batch: LittlefsUploadPayload[]) {
+    upload(batch: LittlefsUploadPayload[], compare: (files: Replacement[]) => Promise<boolean>) {
       return stage(async () => {
         const planned: FilesystemEdit[] = [];
         const key = (path: string) => expectedFormat === 'fatfs' ? path.toUpperCase() : path;
         const existing = new Map(tree.files.map(entry => [key(entry.path), entry]));
         const names = new Set<string>();
         let size = 0;
-        let overwrite = false;
+        const overwrite: Replacement[] = [];
         for (const item of batch) {
           if (!item.path.split('/').every(validName)) throw new RangeError();
           const path = absolute(item.path);
@@ -196,11 +238,12 @@ export function useFilesystemInspection(
             if (!item.file || match?.type === 'dir') throw new RangeError();
             size += item.file.size;
             if (size > editor!.size) throw new RangeError();
-            if (match) overwrite = true;
-            planned.push({ kind: 'write', path: match?.path ?? path, bytes: new Uint8Array(await item.file.arrayBuffer()) });
+            const bytes = new Uint8Array(await item.file.arrayBuffer());
+            if (match) overwrite.push({ path: match.path, before: cached!.get(match.path)!, after: bytes });
+            planned.push({ kind: 'write', path: match?.path ?? path, bytes });
           }
         }
-        if (overwrite && !await ask(t('filesystem.upload.uploadButton'), t('filesystem.edit.overwrite'))) return;
+        if (overwrite.length && !await compare(overwrite)) return;
         return planned;
       });
     },
@@ -234,14 +277,14 @@ export function useFilesystemInspection(
       const draft = editor;
       const offset = state.selectedId;
       const device = reader.value;
-      if (!device || !draft || offset === null || !state.backupDone || !state.dirty || blocked.value || state.busy) return;
+      if (!actions.canSave() || !device || !draft || offset === null || !state.backupDone || !state.dirty || blocked.value || state.busy) return;
       const count = draft.changedSectors;
       const summary = pending.value.slice(0, 5).map(item => [t('filesUx.' + item.kind), item.path].join(' ').trim());
       if (pending.value.length > summary.length) summary.push(t('filesUx.more', { count: pending.value.length - summary.length }));
       const confirmed = await ask(title('save'), t('filesystem.edit.save', {
         name, count, offset: '0x' + offset.toString(16).toUpperCase(),
       }) + '\n\n' + summary.join('\n'));
-      if (!confirmed || draft !== editor || device !== reader.value || blocked.value || state.busy) return;
+      if (!confirmed || !actions.canSave() || draft !== editor || device !== reader.value || blocked.value || state.busy) return;
       const connection = connectionLabel(baud);
       state.saving = actions.maintenance.value = saveDialog.visible = true;
       state.error = null;

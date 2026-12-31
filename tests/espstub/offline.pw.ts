@@ -43,6 +43,18 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   expect(readFileSync(await (await download).path()).equals(volume)).toBe(true);
   await row.locator('.partition-open').click();
   await expect(page.getByText('hello.txt', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save to Flash' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit hello.txt' }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByRole('textbox').fill('Edited offline');
+  await editor.getByRole('button', { name: 'Stage changes' }).click();
+  const modified = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export modified .bin' }).first().click();
+  const exported = readFileSync(await (await modified).path());
+  expect(exported.length).toBe(volume.length);
+  expect(exported.equals(volume)).toBe(false);
+  await page.getByRole('button', { name: 'Review changes (1)' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo /hello.txt' }).click();
   await page.getByText('Image details', { exact: true }).first().click();
   await expect(page.getByTestId('image-summary')).toContainText('ESP32-C3');
   await page.getByTestId('image-summary').getByRole('button').click();

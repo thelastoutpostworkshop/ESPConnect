@@ -17,10 +17,34 @@ function crc32(bytes: Uint8Array) {
 
 // Flash images are bounded to tens of MiB. ZIP32 STORE needs no compression
 // library, network requests or asynchronous processing after a verified read.
-function storeZip(entries: { name: string; bytes: Uint8Array; crc: number }[]) {
-  const files = entries.map(entry => ({ ...entry, name: encoder.encode(entry.name) }));
+export function storeZip(entries: { name: string; bytes: Uint8Array; crc?: number }[]) {
+  // Partition contents are untrusted. Reject unsafe extraction paths, Windows
+  // device names, and names that collapse together on common host filesystems.
+  const seen = new Map<string, string>();
+  for (const { name } of entries) {
+    const path = name.endsWith('/') ? name.slice(0, -1) : name;
+    const parts = path.split('/');
+    if (parts.some(part => !part || /[. ]$|[\x00-\x1f\\:*?"<>|]|^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) {
+      throw new Error('Unsafe ZIP path');
+    }
+    const key = path.normalize().toUpperCase();
+    if (seen.has(key)) throw new Error('Duplicate ZIP path');
+    seen.set(key, name);
+  }
+  for (const [key, name] of seen) {
+    const parent = key.lastIndexOf('/');
+    if (parent >= 0 && seen.get(key.slice(0, parent)) !== name.slice(0, name.lastIndexOf('/', name.length - 2) + 1)) {
+      throw new Error('Invalid ZIP parent');
+    }
+  }
+  const files = entries.map(entry => ({
+    name: encoder.encode(entry.name), bytes: entry.bytes, crc: entry.crc ?? crc32(entry.bytes),
+  }));
   const directory = files.reduce((n, f) => n + 30 + f.name.length + f.bytes.length, 0);
   const records = files.reduce((n, f) => n + 46 + f.name.length, 0);
+  if (files.length >= 0xffff || files.some(f => f.name.length > 0xffff) || directory + records + 22 >= 0xffffffff) {
+    throw new RangeError('ZIP32 limit exceeded');
+  }
   const data = new Uint8Array(directory + records + 22);
   const view = new DataView(data.buffer);
   const short = (at: number, n: number) => view.setUint16(at, n, true);
@@ -31,9 +55,11 @@ function storeZip(entries: { name: string; bytes: Uint8Array; crc: number }[]) {
     long(local, 0x04034b50);
     long(central, 0x02014b50);
     short(central + 4, 20);
+    if (name.at(-1) === 47) long(central + 38, 0x10); // DOS directory attribute
     // Local and central headers share these fields starting at version needed.
     for (const at of [local + 4, central + 6]) {
       short(at, 20);
+      if (name.some(byte => byte >= 128)) short(at + 2, 0x0800); // UTF-8 filenames
       short(at + 8, 0x21); // 1980-01-01, a valid and reproducible DOS date.
       long(at + 10, crc);
       long(at + 14, bytes.length);

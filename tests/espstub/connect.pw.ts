@@ -3675,6 +3675,55 @@ async function volumeBytes(page: Page) {
 }
 
 for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['SPIFFS', 'spi-usb']] as const) {
+  test('edits JSON, compares uploads and exports a local ' + fs + ' draft', async ({ page }) => {
+    await connect(page, scenario);
+    const { table, panel } = await openFilesystem(page, fs);
+    await expect(table).toContainText('hello.txt');
+    const original = await volumeBytes(page);
+    const picker = panel.locator('.upload-picker input[type=file]');
+    const upload = fsButton(panel, 'Upload');
+    const dialog = page.getByRole('dialog');
+    const file = { name: 'cfg.json', mimeType: 'application/json', buffer: Buffer.from('{"id":1}') };
+    await picker.setInputFiles(file);
+    await upload.click();
+    await fsButton(table, 'Edit cfg.json').click();
+    const input = dialog.getByRole('textbox');
+    await input.fill('{');
+    await expect(fsButton(dialog, 'Stage changes')).toBeDisabled();
+    await input.fill('{"id":2}');
+    await fsButton(dialog, 'Format JSON').click();
+    await fsButton(dialog, 'Stage changes').click();
+    await expect(dialog).toHaveCount(0);
+    const formatted = Buffer.from('{\n  "id": 2\n}');
+    expect(await downloadBytes(page, table, 'cfg.json')).toEqual(formatted);
+    await picker.setInputFiles(file);
+    await upload.click();
+    await expect(dialog.locator('pre').first()).toHaveText(formatted.toString());
+    await expect(dialog.locator('pre').last()).toHaveText(file.buffer.toString());
+    await fsButton(dialog, 'Cancel').click();
+    await expect(dialog).toHaveCount(0);
+    const image = page.waitForEvent('download');
+    await fsButton(panel, 'Export modified .bin').click();
+    const bytes = readFileSync(await (await image).path());
+    expect(bytes.length).toBe(original.length);
+    expect(bytes.equals(original)).toBe(false);
+    await expect(fsButton(panel, 'Save to Flash')).toBeDisabled();
+    for (const name of ['hello.txt', 'cfg.json']) {
+      await table.getByRole('row').filter({ hasText: name }).getByRole('checkbox').check();
+    }
+    const archive = page.waitForEvent('download');
+    await fsButton(panel, 'Download ZIP').click();
+    const zip = readFileSync(await (await archive).path());
+    expect(zip.includes(formatted)).toBe(true);
+    expect(zip.includes(Buffer.from('hello.txt'))).toBe(true);
+    await confirmMutation(page, fsButton(panel, 'Delete selected'), 'Confirm');
+    await expect(table).not.toContainText('hello.txt');
+    await expect(table).not.toContainText('cfg.json');
+    expect((await volumeBytes(page)).equals(original)).toBe(true);
+    expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+  });
+
   test('reviews and undoes individual ' + fs + ' changes without touching the device', async ({ page }) => {
     await connect(page, scenario);
     const { panel, table } = await openFilesystem(page, fs);

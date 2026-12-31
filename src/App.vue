@@ -189,7 +189,7 @@
                 :read-only="!!spiffsInspectionDetails && !spiffsEditable" :has-client="spiffsEditable"
                 :dirty="spiffsState.dirty" :backup-done="spiffsState.backupDone" :saving="spiffsState.saving"
                 @backup="spiffsEdits.backup" @restore="spiffsEdits.restore"
-                @upload-file="payload => spiffsEdits.upload([payload])" @upload-batch="spiffsEdits.upload"
+                :local-only="!!offline" :file-tools="spiffsEdits"
                 @rename-file="spiffsEdits.rename" @delete-file="spiffsEdits.remove" @format="spiffsEdits.format"
                 @save="spiffsEdits.save(spiffsSelectedPartition?.label || 'SPIFFS', inspectionBaud)"
                 :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
@@ -239,8 +239,8 @@
                 @backup="espstubTrial ? littlefsEdits.backup() : handleLittlefsBackup()" @restore="file => espstubTrial ? littlefsEdits.restore(file) : handleLittlefsRestore(file)"
                 @download-file="handleLittlefsDownloadFile" @view-file="handleLittlefsView"
                 @validate-upload="file => !espstubTrial && handleLittlefsUploadSelection(file)"
-                @upload-file="payload => espstubTrial ? littlefsEdits.upload([payload]) : handleLittlefsUpload(payload)"
-                @upload-batch="littlefsEdits.upload" @rename-file="littlefsEdits.rename"
+                :local-only="!!offline" :file-tools="espstubTrial ? littlefsEdits : undefined"
+                @upload-file="handleLittlefsUpload" @rename-file="littlefsEdits.rename"
                 @delete-file="path => espstubTrial ? littlefsEdits.remove(path) : handleLittlefsDelete(path)"
                 @format="espstubTrial ? littlefsEdits.format() : handleLittlefsFormat()"
                 @save="espstubTrial ? littlefsEdits.save(littlefsSelectedPartition?.label || 'LittleFS', inspectionBaud) : handleLittlefsSave()"
@@ -272,8 +272,8 @@
                 @select-partition="handleSelectFatfsPartition" @refresh="handleRefreshFatfs" @backup="espstubTrial ? fatfsEdits.backup() : handleFatfsBackup()"
                 @restore="file => espstubTrial ? fatfsEdits.restore(file) : handleFatfsRestore(file)" @download-file="handleFatfsDownloadFile" @view-file="handleFatfsView"
                 @validate-upload="file => !espstubTrial && handleFatfsUploadSelection(file)"
-                @upload-file="payload => espstubTrial ? fatfsEdits.upload([payload]) : handleFatfsUpload(payload)"
-                @upload-batch="fatfsEdits.upload" @rename-file="fatfsEdits.rename"
+                :local-only="!!offline" :file-tools="espstubTrial ? fatfsEdits : undefined"
+                @upload-file="handleFatfsUpload" @rename-file="fatfsEdits.rename"
                 @delete-file="path => espstubTrial ? fatfsEdits.remove(path) : handleFatfsDelete(path)"
                 @format="espstubTrial ? fatfsEdits.format() : handleFatfsFormat()"
                 @save="espstubTrial ? fatfsEdits.save(fatfsSelectedPartition?.label || 'FATFS', inspectionBaud) : handleFatfsSave()"
@@ -4449,6 +4449,7 @@ const filesystemDirty = computed(() => espstubTrial && (spiffsState.dirty || lit
 const creatingFilesystem = ref(false);
 const filesystemSaving = computed(() => espstubTrial && (creatingFilesystem.value || spiffsState.saving || littlefsState.saving || fatfsState.saving));
 const filesystemActions = {
+  canSave: () => !offline.value,
   confirm: showConfirmation,
   maintenance: maintenanceBusy,
   download: saveBinaryFile,

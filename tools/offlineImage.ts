@@ -9,7 +9,7 @@ import { readFilesystem, inspectFilesystem } from '../../ESPStub/client/src/file
 import { blockSize } from '../../ESPStub/client/src/fs-types';
 import { createAppPartition, applyAppHeader } from '../src/utils/applications';
 import type { OfflineImage, InspectionReader } from '../src/services/deviceBackend';
-import { filesystemView } from './espstubFilesystem';
+import { filesystemView, filesystemEditor } from './espstubFilesystem';
 import { nvsDetails } from './espstubNvs';
 
 function tableIn(bytes: Uint8Array) {
@@ -101,7 +101,9 @@ export async function openImage(file: File): Promise<OfflineImage> {
       if (volume.status !== 'ok' && volume.status !== 'empty') return { status: 'corrupt' };
       onProgress(p.size, p.size);
       const view = filesystemView(volume, p.size);
-      return { status: 'ok', ...view };
+      // Work on an independent partition copy. The full backup always stays pristine.
+      const editor = filesystemEditor(expectedFormat, offset, image.slice(), view, unavailable);
+      return { status: 'ok', ...view, editor };
     },
   };
   return {
