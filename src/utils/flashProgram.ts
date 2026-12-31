@@ -19,12 +19,27 @@ export class FirmwareTargetError extends Error {}
 
 // Raw flash data does not necessarily contain an ESP image. Only check a
 // recognizable bootloader or app header at the beginning of the input.
-export function checkFirmwareTarget(bytes: Uint8Array, chipId: number) {
+export function imageChipId(bytes: Uint8Array) {
   if (bytes.length < 32 || bytes[0] !== 0xe9 || bytes[1] < 1 || bytes[1] > 16 || bytes[23] > 1) return;
   const header = new DataView(bytes.buffer, bytes.byteOffset, 32);
   const firstSegment = header.getUint32(28, true);
   if (!firstSegment || firstSegment > bytes.length - 32) return;
-  if (header.getUint16(12, true) !== chipId) throw new FirmwareTargetError('Firmware target mismatch');
+  return header.getUint16(12, true);
+}
+
+export function checkFirmwareTarget(bytes: Uint8Array, chipId: number) {
+  const id = imageChipId(bytes);
+  if (id != null && id !== chipId) throw new FirmwareTargetError('Firmware target mismatch');
+}
+
+// Even disjoint byte ranges must not cause a second erase of the same sector.
+export function batchRangeIssue(ranges: readonly { offset: number; length: number }[], capacity: number) {
+  if (ranges.length < 2 || ranges.some(r => !fitsFlash(r.offset, r.length, capacity))) return 'range';
+  let next = 0;
+  for (const { offset, length } of [...ranges].sort((a, b) => a.offset - b.offset)) {
+    if (offset < next) return 'overlap';
+    next = Math.ceil((offset + length) / sectorSize) * sectorSize;
+  }
 }
 
 type Operation =
@@ -43,6 +58,16 @@ export function planFlash(
   const afterBoot = bootOffset + sectorSize;
   if (!Number.isSafeInteger(capacity) || capacity < afterBoot || capacity % sectorSize || capacity > maxProgramBytes) {
     throw new RangeError('Unsupported flash capacity');
+  }
+  if (change.kind === 'batch') {
+    const ranges = change.images.map(({ offset, bytes }) => ({ offset, length: bytes.length }));
+    if (batchRangeIssue(ranges, capacity)) throw new RangeError('Invalid batch ranges');
+    // Validate every source before importing the writer. Use one identity-checked
+    // session, verify each sector, and leave the bootloader until last.
+    return [...change.images].sort((a, b) => b.offset - a.offset).flatMap(({ offset, bytes }) => {
+      checkFirmwareTarget(bytes, chipId);
+      return planFlash({ kind: 'write', bytes, offset, eraseFirst: false }, capacity, chipId, entries);
+    });
   }
   const offset = change.kind === 'restore' ? 0 : change.offset;
   const length = change.kind === 'erase' ? change.length : change.bytes.length;

@@ -298,6 +298,8 @@
                 :flash-progress="flashProgress" :flash-progress-dialog="flashProgressDialog"
                 :maintenance-busy="maintenanceBusy || inspectionBusy" :espstub-trial="espstubTrial"
                 :can-program="!!programming.capacity" :restoring="programming.restoring" :file-key="programming.fileKey"
+                :firmware-rows="programming.rows" :firmware-issue="programming.issue"
+                :capacity="programming.capacity" @batch-offset="programming.setOffset"
                 :program-status="programming.status" :program-status-type="programming.statusType"
                 :flash-stop-disabled="programming.stopDisabled"
                 :computing-md5="computingMd5" :download-stopping="espstubTrial && downloadCancelRequested"
@@ -369,6 +371,8 @@
               {{ confirmationDialog.title || t('dialogs.confirmationTitle') }}
             </v-card-title>
             <v-card-text class="text-body-2">
+              <FlashImpactMap v-if="confirmationDialog.ranges.length && flashSizeBytes"
+                :capacity="flashSizeBytes" :partitions="partitionDownloadOptions" :ranges="confirmationDialog.ranges" />
               <div class="confirmation-message">
                 {{ confirmationDialog.message }}
               </div>
@@ -820,6 +824,9 @@ import { useDisplay, useTheme } from 'vuetify';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
 import StartupCheck from './components/StartupCheck.vue';
 import { headerSize, startupFindings, startupTarget, type StartupFinding } from './utils/startupCheck';
+import FlashImpactMap from './components/FlashImpactMap.vue';
+import type { FlashRange } from './services/deviceBackend';
+import { extractAppDescriptor } from './utils/firmware';
 import FlashFirmwareTab from './components/FlashFirmwareTab.vue';
 import AppsTab from './components/AppsTab.vue';
 import FilesystemManagerTab from './components/FilesystemManagerTab.vue';
@@ -864,13 +871,10 @@ import {
   FATFS_DEFAULT_BLOCK_SIZE,
 } from './constants/filesystems';
 import {
-  APP_DESCRIPTOR_LENGTH,
-  APP_DESCRIPTOR_MAGIC,
   APP_IMAGE_HEADER_MAGIC,
   APP_SCAN_LENGTH,
   APP_VERSION,
   OTA_SELECT_ENTRY_SIZE,
-  asciiDecoder,
 } from './constants/app';
 import { PACKAGE_LABELS, ECO_LABELS, EMBEDDED_FLASH_CAPACITY, EMBEDDED_PSRAM_CAPACITY, packageFormFactor } from './constants/chipLabels';
 import { JEDEC_FLASH_PARTS, JEDEC_MANUFACTURERS, VENDOR_ALIASES, JEDEC_CAPACITY_CODES } from './constants/flashIds';
@@ -3988,6 +3992,7 @@ type SetBaudOptions = {
 };
 
 type ConfirmationOptions = {
+  ranges?: FlashRange[];
   title?: string;
   message?: string;
   confirmText?: string;
@@ -4646,6 +4651,7 @@ let monitorPendingText = '';
 let monitorFlushHandle: ReturnType<typeof setTimeout> | number | null = null;
 let monitorFlushUsingAnimationFrame = false;
 const confirmationDialog = reactive({
+  ranges: [] as FlashRange[],
   visible: false,
   title: '',
   message: '',
@@ -4946,6 +4952,8 @@ const programming = reactive(useFlashProgramming({
     ? { ...options, message: options.message + '\n\n' + t('filesystem.edit.discard') }
     : options),
   describeImpact,
+  offset: flashOffset,
+  layout: () => ({ entries: partitionTable.value, tableOffset: partitionTableOffset.value }),
   refresh: refreshProgrammedDevice,
   async failure(message) {
     appendLog('Flash operation interrupted or verification failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
@@ -5303,64 +5311,6 @@ function readUint32LE(buffer: Uint8Array, offset: number) {
   ) >>> 0;
 }
 
-// Decode a null-terminated C string from a Uint8Array.
-function decodeCString(bytes: Uint8Array) {
-  if (!bytes || !bytes.length) {
-    return '';
-  }
-  let end = bytes.indexOf(0);
-  if (end === -1) {
-    end = bytes.length;
-  }
-  if (end <= 0) {
-    return '';
-  }
-  try {
-    return asciiDecoder.decode(bytes.subarray(0, end)).trim();
-  } catch (error) {
-    appendLog('Failed to decode string', error);
-    return '';
-  }
-}
-
-// Locate and parse an app descriptor from a firmware buffer.
-type AppDescriptor = {
-  version: string;
-  projectName: string;
-  time: string;
-  date: string;
-  idfVersion: string;
-};
-
-function extractAppDescriptor(buffer: Uint8Array): AppDescriptor | null {
-  if (!buffer || buffer.length < APP_DESCRIPTOR_LENGTH) {
-    return null;
-  }
-  for (let offset = 0; offset + 4 <= buffer.length; offset += 4) {
-    if (readUint32LE(buffer, offset) !== APP_DESCRIPTOR_MAGIC) {
-      continue;
-    }
-    if (offset + APP_DESCRIPTOR_LENGTH > buffer.length) {
-      continue;
-    }
-    const view = buffer.subarray(offset, offset + APP_DESCRIPTOR_LENGTH);
-    const versionOffset = 16;
-    const projectOffset = versionOffset + 32;
-    const timeOffset = projectOffset + 32;
-    const dateOffset = timeOffset + 16;
-    const idfOffset = dateOffset + 16;
-    const descriptor = {
-      version: decodeCString(view.subarray(versionOffset, versionOffset + 32)),
-      projectName: decodeCString(view.subarray(projectOffset, projectOffset + 32)),
-      time: decodeCString(view.subarray(timeOffset, timeOffset + 16)),
-      date: decodeCString(view.subarray(dateOffset, dateOffset + 16)),
-      idfVersion: decodeCString(view.subarray(idfOffset, idfOffset + 32)),
-    };
-    return descriptor;
-  }
-  return null;
-}
-
 // Scan application partitions to build metadata and identify the active slot.
 const OTA_DATA_SECTOR_BYTES = 0x1000;
 
@@ -5709,6 +5659,7 @@ function showConfirmation(options: ConfirmationOptions = {}) {
   return new Promise<boolean>(resolve => {
     confirmationResolver = resolve;
     confirmationDialog.title = options.title || 'Please confirm';
+    confirmationDialog.ranges = options.ranges ?? [];
     confirmationDialog.message = options.message || '';
     confirmationDialog.confirmText = options.confirmText || 'Confirm';
     confirmationDialog.cancelText = options.cancelText || 'Cancel';
@@ -6225,7 +6176,8 @@ function describeImpact(offset: number, length: number | null) {
 function legacyImpact(offset: number, length: number, blockSize: number) {
   const start = Math.floor(offset / sectorSize) * sectorSize;
   const paddedEnd = offset + Math.ceil(length / blockSize) * blockSize;
-  return describeImpact(start, Math.ceil(paddedEnd / sectorSize) * sectorSize - start);
+  const size = Math.ceil(paddedEnd / sectorSize) * sectorSize - start;
+  return { ranges: [{ offset: start, length: size }], description: describeImpact(start, size) };
 }
 
 const partitionOptionLookup = computed(() => {
@@ -6311,7 +6263,7 @@ const portActivity = computed(() => {
 });
 
 const canFlash = computed(() => connected.value && !flashInProgress.value &&
-  (espstubTrial ? Boolean(programming.file && programming.capacity) : Boolean(firmwareBuffer.value)));
+  (espstubTrial ? Boolean(programming.rows.length && !programming.issue && programming.capacity) : Boolean(firmwareBuffer.value)));
 
 watch(flashOffset, offset => {
   if (espstubTrial && selectedPreset.value != null && flashNumber(offset) !== flashNumber(selectedPreset.value)) {
@@ -7600,14 +7552,18 @@ async function flashFirmware() {
   const flashBaudLabel = loaderConnectionLabel();
   const binary = firmwareBuffer.value;
   const eraseFirst = eraseFlash.value;
+  const impact = eraseFirst
+    ? { ranges: flashSizeBytes.value ? [{ offset: 0, length: flashSizeBytes.value }] : [], description: describeImpact(0, flashSizeBytes.value) }
+    : legacyImpact(offsetNumber, binary.byteLength, 4);
   const confirmFlash = await showConfirmation({
+    ranges: impact.ranges,
     title: t('flashFirmware.firmware.flashButton'),
     message: [
       t('flashFirmware.programming.writeMessage', {
         file: firmwareLabel, size: binary.byteLength.toLocaleString(), offset: '0x' + offsetNumber.toString(16).toUpperCase(),
       }),
       eraseFirst ? t('flashFirmware.programming.eraseFirst') : '',
-      eraseFirst ? describeImpact(0, flashSizeBytes.value) : legacyImpact(offsetNumber, binary.byteLength, 4),
+      impact.description,
     ].filter(Boolean).join('\n\n'),
     confirmText: t('flashFirmware.firmware.flashButton'),
     cancelText: t('dialogs.cancel'),
@@ -8509,13 +8465,15 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
       return;
     }
 
+    const impact = legacyImpact(option.offset, option.size, writeSize);
     const confirmErase = await showConfirmation({
+      ranges: impact.ranges,
       title: t('flashFirmware.backup.erasePartitionConfirmTitle'),
       message: t('flashFirmware.backup.erasePartitionConfirmMessage', {
         label: option.baseLabel,
         offset: option.offsetHex,
         size: option.sizeText,
-      }) + '\n\n' + legacyImpact(option.offset, option.size, writeSize),
+      }) + '\n\n' + impact.description,
       confirmText: t('flashFirmware.backup.eraseConfirmButton'),
       cancelText: t('dialogs.cancel'),
       destructive: true,
@@ -8587,13 +8545,15 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
     const lengthHex = '0x' + length.toString(16).toUpperCase();
     const regionPayload = payload as Extract<EraseFlashPayload, { mode: 'region' }>;
     const label = regionPayload.label || t('flashFirmware.backup.downloadRegion');
+    const impact = legacyImpact(offset, length, writeSize);
     const confirmErase = await showConfirmation({
+      ranges: impact.ranges,
       title: t('flashFirmware.backup.eraseRegionConfirmTitle'),
       message: t('flashFirmware.backup.eraseRegionConfirmMessage', {
         label,
         offset: offsetHex,
         length: length.toLocaleString(),
-      }) + '\n\n' + legacyImpact(offset, length, writeSize),
+      }) + '\n\n' + impact.description,
       confirmText: t('flashFirmware.backup.eraseConfirmButton'),
       cancelText: t('dialogs.cancel'),
       destructive: true,
@@ -8642,6 +8602,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
 
   const confirmErase = await showConfirmation({
     title: t('flashFirmware.backup.eraseConfirmTitle'),
+    ranges: flashSizeBytes.value ? [{ offset: 0, length: flashSizeBytes.value }] : [],
     message: t('flashFirmware.backup.eraseConfirmMessage') + '\n\n' + describeImpact(0, flashSizeBytes.value),
     confirmText: t('flashFirmware.backup.eraseConfirmButton'),
     cancelText: t('dialogs.cancel'),
@@ -8689,7 +8650,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
 async function handleFirmwareInput(files: File | File[] | null) {
   const file = Array.isArray(files) ? files[0] : files;
   if (espstubTrial) {
-    programming.selectFile(file ?? null);
+    void programming.selectFiles(Array.isArray(files) ? files : file ? [file] : []);
     if (programming.restoring) {
       flashOffset.value = '0x0';
       eraseFlash.value = false;

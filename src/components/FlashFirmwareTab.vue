@@ -164,17 +164,18 @@
     </template>
     <v-card-text class="tools-card__body">
       <v-row class="mb-2" density="comfortable">
-        <v-col cols="12" md="8">
-          <v-file-input :key="fileKey" data-testid="firmware-input" :label="t('flashFirmware.firmware.binaryLabel')" prepend-icon="mdi-file-upload" accept=".bin"
-            density="comfortable" :disabled="flashWriteDisabled"
+        <v-col cols="12" :md="batch ? 12 : 8">
+          <v-file-input :key="fileKey" :multiple="espstubTrial" data-testid="firmware-input" :label="t('flashFirmware.firmware.binaryLabel')" prepend-icon="mdi-file-upload" accept=".bin"
+            density="comfortable" :disabled="flashWriteDisabled" :persistent-hint="espstubTrial"
+            :hint="espstubTrial ? t('firmwareUx.multiple') : undefined"
             @update:model-value="value => emit('firmware-input', value)" />
         </v-col>
-        <v-col cols="12" md="4">
+        <v-col v-if="!batch" cols="12" md="4">
           <v-text-field :model-value="flashOffset" :label="t('flashFirmware.firmware.flashOffset')" placeholder="0x0" density="comfortable"
             :disabled="flashWriteDisabled || restoring" @update:model-value="value => emit('update:flashOffset', value)"
             data-testid="flash-offset-input" />
         </v-col>
-        <v-col v-if="!restoring && offsetPresets.length" cols="12" :md="espstubTrial ? 8 : 4">
+        <v-col v-if="!batch && !restoring && offsetPresets.length" cols="12" :md="espstubTrial ? 8 : 4">
           <v-select :model-value="selectedPreset" :items="offsetPresets" :label="t('flashFirmware.firmware.recommendedOffsets')" item-title="label"
             item-value="value" clearable density="comfortable" :disabled="flashWriteDisabled"
             data-testid="flash-preset-select"
@@ -198,17 +199,21 @@
         </v-col>
       </v-row>
 
-      <v-checkbox v-if="!restoring" data-testid="flash-erase-first" :model-value="eraseFlash" :label="t('flashFirmware.firmware.eraseBeforeFlash')" density="comfortable" hide-details
+      <FirmwarePreview v-if="firmwareRows.length && capacity" :rows="firmwareRows" :capacity="capacity"
+        :flash-offset="flashOffset" :disabled="flashWriteDisabled" :erase-first="eraseFlash"
+        :restoring="!!restoring" :partitions="partitionOptions" :issue="firmwareIssue" @offset="setOffset" />
+      <v-checkbox v-if="!batch && !restoring" data-testid="flash-erase-first" :model-value="eraseFlash" :label="t('flashFirmware.firmware.eraseBeforeFlash')" density="comfortable" hide-details
         :disabled="flashWriteDisabled" @update:model-value="value => emit('update:eraseFlash', value === true)" />
 
       <p class="flash-tools__hint text-medium-emphasis">
-        {{ t(espstubTrial ? 'flashFirmware.programming.hint' : 'flashFirmware.firmware.hint') }}
+        {{ t(batch ? 'firmwareUx.confirm' : espstubTrial ? 'flashFirmware.programming.hint' : 'flashFirmware.firmware.hint') }}
       </p>
 
       <v-btn data-testid="flash-program" color="primary" size="large" block class="mt-2" :disabled="!canFlash || flashWriteDisabled"
         @click="emit('flash')">
         <v-icon start>mdi-lightning-bolt</v-icon>
-        {{ t(restoring ? 'flashFirmware.programming.restore' : 'flashFirmware.firmware.flashButton') }}
+        {{ batch ? t('firmwareUx.program', { count: firmwareRows.length }) :
+          t(restoring ? 'flashFirmware.programming.restore' : 'flashFirmware.firmware.flashButton') }}
       </v-btn>
       <v-alert v-if="programStatus" data-testid="program-status" :type="programStatusType" variant="tonal"
         density="comfortable" border="start" class="mt-3">
@@ -409,6 +414,8 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import type { FirmwareRow } from '../utils/firmware';
+import FirmwarePreview from './FirmwarePreview.vue';
 import { useI18n } from 'vue-i18n';
 import type {
   AlertType,
@@ -432,6 +439,9 @@ const props = withDefaults(
     busy: boolean;
     canFlash: boolean;
     canProgram?: boolean;
+    capacity?: number;
+    firmwareIssue?: string;
+    firmwareRows?: FirmwareRow[];
     restoring?: boolean;
     programStatus?: string | null;
     programStatusType?: AlertType;
@@ -471,6 +481,7 @@ const props = withDefaults(
     downloadProgress?: ProgressDialogState;
   }>(),
   {
+    firmwareRows: () => [],
     selectedPreset: null,
     offsetPresets: () => [],
     maintenanceBusy: false,
@@ -506,6 +517,7 @@ const emit = defineEmits<{
   (e: 'update:selectedPreset', value: string | number | null): void;
   (e: 'update:eraseFlash', value: boolean): void;
   (e: 'firmware-input', value: FirmwareInputValue): void;
+  (e: 'batch-offset', index: number, value: string): void;
   (e: 'flash'): void;
   (e: 'apply-preset', value: string | number | null): void;
   (e: 'update:registerAddress', value: string): void;
@@ -553,6 +565,16 @@ const registerPlaceholder = computed(() =>
 const allowedMask = computed(() => props.selectedRegisterInfo?.writeMask);
 const registerValueDisabled = computed(() => registerBusy.value || (props.espstubTrial && !allowedMask.value));
 const flashWriteDisabled = computed(() => (props.espstubTrial && !props.canProgram) || props.busy || props.maintenanceBusy);
+
+const batch = computed(() => props.firmwareRows.length > 1);
+
+function setOffset(index: number, offset: string) {
+  if (batch.value) emit('batch-offset', index, offset);
+  else {
+    emit('update:selectedPreset', props.offsetPresets.some(preset => preset.value === offset) ? offset : null);
+    emit('update:flashOffset', offset);
+  }
+}
 
 function handlePresetChange(value: string | number | null) {
   emit('update:selectedPreset', value);

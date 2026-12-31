@@ -78,9 +78,11 @@ export type FlashDownloadRequest = {
 export type FlashChange =
   | ({ kind: 'erase' } & FlashRange)
   | { kind: 'write'; offset: number; bytes: Uint8Array; eraseFirst: boolean }
+  | { kind: 'batch'; images: readonly { offset: number; bytes: Uint8Array }[] }
   | { kind: 'restore'; bytes: Uint8Array };
 
 export interface FlashProgrammer {
+  readonly chipId: number;
   readonly capacity: number;
   // Programming consumes the current snapshot. On success the returned reader owns the new layout.
   run(change: FlashChange, signal: AbortSignal, onProgress: (progress: {

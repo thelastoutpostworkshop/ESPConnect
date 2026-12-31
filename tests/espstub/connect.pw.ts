@@ -3126,6 +3126,53 @@ async function checkChip(page: Page, expected: Buffer) {
   await checkBinary(await file, 'flash_0x0_0x20000.bin', expected);
 }
 
+for (const scenario of ['flash-erase', 'flash-corrupt'] as const) {
+  test('Flash programming checks a complete batch and verifies each sector once on ' + scenario, async ({ page }) => {
+    const { forbidden } = await openFlashTools(page, scenario);
+    const first = Buffer.alloc(37, 21);
+    const second = Buffer.alloc(49, 146);
+    await page.getByTestId('firmware-input').locator('input[type=file]').setInputFiles([
+      { name: 'first.bin', mimeType: 'application/octet-stream', buffer: first },
+      { name: 'second.bin', mimeType: 'application/octet-stream', buffer: second },
+    ]);
+    const program = page.getByTestId('flash-program');
+    await expect(program).toBeDisabled();
+    await expect(page.getByTestId('flash-erase-first')).toHaveCount(0);
+    await page.getByTestId('batch-offset-0').locator('input').fill('0xD000');
+    const target = page.getByTestId('batch-offset-1').locator('input');
+    await target.fill('0xD100');
+    await expect(page.getByTestId('firmware-preview')).toContainText('same 4 KiB sector');
+    await expect(program).toBeDisabled();
+    await target.fill('0x11000');
+    await program.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByTestId('flash-impact-map')).toBeVisible();
+    await expect(dialog).toContainText('first.bin');
+    await expect(dialog).toContainText('second.bin');
+    await expect(dialog).toContainText('settings (0xD000)');
+    await expect(dialog).toContainText('calibration (0x11000)');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+    expect(forbidden).toEqual([]);
+    await confirmMutation(page, program, 'Flash 2 files');
+    if (scenario === 'flash-corrupt') {
+      await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+      const { opens, mutations } = await page.evaluate(() => window.trial);
+      expect(opens).toBe(2);
+      expect(mutations.map(([, at]) => at)).toEqual([0x11000, 0x11000]);
+      return;
+    }
+    await expect(page.getByTestId('program-status')).toContainText('Verified');
+    const { opens, mutations } = await page.evaluate(() => window.trial);
+    expect(opens).toBe(3); // One connection, one verified batch and one refresh.
+    expect(mutations.filter(([op]) => op === 0xe5).map(([, at]) => at)).toEqual([0x11000, 0xd000]);
+    const expected = flashImage();
+    first.copy(expected, 0xd000);
+    second.copy(expected, 0x11000);
+    await checkChip(page, expected);
+  });
+}
+
 test('Flash programming preserves both edges, uses raw and compressed sectors and refreshes on UART', async ({ page }) => {
   const { integrity, compute, forbidden } = await openFlashTools(page, 'flash-program-uart');
   await selectFlashPartition(page, integrity);

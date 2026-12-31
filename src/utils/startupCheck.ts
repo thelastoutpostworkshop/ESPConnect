@@ -17,6 +17,12 @@ const targets = new Map<string, StartupTarget>([
   ['ESP32-H2', { chipId: h2, offset: h2Boot }],
 ]);
 
+export function firmwareTarget(chipId: number) {
+  for (const [name, target] of targets) {
+    if (target.chipId === chipId) return { name, offset: target.offset };
+  }
+}
+
 export const headerSize = 24; // esp_image_header_t
 
 export function startupTarget(details: DeviceDetails | null, capacity: number | null) {

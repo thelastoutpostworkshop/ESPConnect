@@ -17,6 +17,7 @@ import { monitorUx } from '../locales/monitorUx';
 import { healthUx } from '../locales/healthUx';
 import { reportUx } from '../locales/reportUx';
 import { imageUx } from '../locales/imageUx';
+import { firmwareUx } from '../locales/firmwareUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -77,6 +78,7 @@ export const i18n = createI18n({
       healthUx: healthUx.en,
       reportUx: reportUx.en,
       imageUx: imageUx.en,
+      firmwareUx: firmwareUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
@@ -89,6 +91,7 @@ export const i18n = createI18n({
       healthUx: healthUx.fr,
       reportUx: reportUx.fr,
       imageUx: imageUx.fr,
+      firmwareUx: firmwareUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
@@ -101,6 +104,7 @@ export const i18n = createI18n({
       healthUx: healthUx.zh,
       reportUx: reportUx.zh,
       imageUx: imageUx.zh,
+      firmwareUx: firmwareUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
@@ -113,6 +117,7 @@ export const i18n = createI18n({
       healthUx: healthUx.tr,
       reportUx: reportUx.tr,
       imageUx: imageUx.tr,
+      firmwareUx: firmwareUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
@@ -125,6 +130,7 @@ export const i18n = createI18n({
       healthUx: healthUx.de,
       reportUx: reportUx.de,
       imageUx: imageUx.de,
+      firmwareUx: firmwareUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
@@ -137,6 +143,7 @@ export const i18n = createI18n({
       healthUx: healthUx.cs,
       reportUx: reportUx.cs,
       imageUx: imageUx.cs,
+      firmwareUx: firmwareUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
@@ -149,6 +156,7 @@ export const i18n = createI18n({
       healthUx: healthUx.es,
       reportUx: reportUx.es,
       imageUx: imageUx.es,
+      firmwareUx: firmwareUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
@@ -161,6 +169,7 @@ export const i18n = createI18n({
       healthUx: healthUx.vi,
       reportUx: reportUx.vi,
       imageUx: imageUx.vi,
+      firmwareUx: firmwareUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },

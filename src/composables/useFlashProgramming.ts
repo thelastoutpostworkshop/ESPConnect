@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { FlashChange, FlashSnapshot, InspectionReader } from '../services/deviceBackend';
+import { firmwareIssue, hex, inspectFirmware, singleImageIssue, type FirmwareRow, type FlashLayout, type FirmwareSource } from '../utils/firmware';
+import type { FlashChange, FlashRange, FlashSnapshot, InspectionReader } from '../services/deviceBackend';
 import type { AlertType, EraseFlashPayload, FlashPartitionOption, ProgressDialogState } from '../types/flash-firmware';
 import { transferMeter } from '../utils/flashFeedback';
 import { connectionLabel } from '../utils/connectionLabel';
@@ -15,7 +16,10 @@ interface ProgrammingContext {
   dialog: ProgressDialogState;
   eraseStatus: Ref<string | null>;
   eraseStatusType: Ref<AlertType>;
+  offset: Readonly<Ref<string>>;
+  layout(): FlashLayout;
   confirm(options: {
+    ranges: FlashRange[];
     title: string; message: string; confirmText: string; cancelText: string; destructive: boolean;
   }): Promise<boolean>;
   describeImpact(offset: number, length: number): string;
@@ -23,43 +27,76 @@ interface ProgrammingContext {
   failure(message: string): Promise<void>;
 }
 
-const hex = (value: number) => '0x' + value.toString(16).toUpperCase();
-
 export function useFlashProgramming(context: ProgrammingContext) {
   const { t } = useI18n();
   const { reader, dialog, maintenanceBusy, inProgress, eraseStatus, eraseStatusType } = context;
   const capacity = computed(() => reader.value?.programmer?.capacity);
-  const file = shallowRef<File | null>(null);
+  const rows = shallowRef<FirmwareRow[]>([]);
+  let sources: FirmwareSource[] = [];
+  let revision = 0;
+  const issue = computed(() => {
+    if (!rows.value.length || !capacity.value) return;
+    return rows.value.length > 1 ? firmwareIssue(rows.value, capacity.value, context.layout())
+      : singleImageIssue(rows.value[0], flashNumber(context.offset.value), capacity.value, context.layout());
+  });
   const fileKey = ref(0);
-  const restoring = computed(() => !!file.value && file.value.size === capacity.value);
+  const restoring = ref(false);
   const status = ref<string | null>(null);
   const statusType = ref<AlertType>('info');
   const stopDisabled = ref(false);
   let active: AbortController | null = null;
   let confirming = false;
 
-  function selectFile(selected: File | null) {
+  async function selectFiles(files: File[]) {
+    const id = ++revision;
+    const current = reader.value;
+    const programmer = current?.programmer;
     status.value = null;
-    file.value = null;
-    if (!selected) return;
-    // Never mistake a truncated or differently sized Download Entire Flash image for a partial write.
-    const backup = /^flash_0x0_(0x[0-9a-f]+)(?: \(\d+\))?\.bin$/i.exec(selected.name);
-    if (backup && (Number(backup[1]) !== selected.size || selected.size !== capacity.value)) {
-      status.value = t('flashFirmware.programming.backupMismatch');
-      statusType.value = 'warning';
-      return;
+    rows.value = [];
+    sources = [];
+    restoring.value = false;
+    if (!programmer || !files.length) return;
+    statusType.value = 'warning';
+    for (const file of files) {
+      const backup = /^flash_0x0_(0x[0-9a-f]+)(?: \(\d+\))?\.bin$/i.exec(file.name);
+      if (backup && (Number(backup[1]) !== file.size || file.size !== programmer.capacity || files.length !== 1)) {
+        status.value = t('flashFirmware.programming.backupMismatch');
+        return;
+      }
     }
-    if (!/\.bin$/i.test(selected.name) || !selected.size || selected.size > (capacity.value ?? 0)) {
+    if (files.some(file => !/\.bin$/i.test(file.name) || !file.size) ||
+        files.reduce((total, file) => total + file.size, 0) > programmer.capacity) {
       status.value = t('flashFirmware.programming.fileError');
-      statusType.value = 'warning';
       return;
     }
-    file.value = selected;
+    restoring.value = files.length === 1 && files[0].size === programmer.capacity;
+    // Pin the exact bytes shown in the preview through confirmation.
+    try {
+      const inputs: FirmwareSource[] = [];
+      for (const file of files) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (revision !== id || reader.value !== current) return;
+        if (bytes.length !== file.size) throw new Error('Incomplete file');
+        inputs.push({ name: file.name, bytes });
+      }
+      rows.value = inspectFirmware(inputs, programmer.chipId, programmer.capacity, context.layout());
+      sources = inputs;
+    } catch {
+      if (revision !== id || reader.value !== current) return;
+      restoring.value = false;
+      statusType.value = 'error';
+      status.value = t('flashFirmware.programming.fileError');
+    }
+  }
+
+  function setOffset(index: number, offset: string) {
+    if (active || confirming) return;
+    rows.value = rows.value.map((row, i) => i === index ? { ...row, offset } : row);
   }
 
   function reset() {
     fileKey.value++;
-    selectFile(null);
+    void selectFiles([]);
   }
 
   function stop() {
@@ -70,28 +107,34 @@ export function useFlashProgramming(context: ProgrammingContext) {
   }
 
   async function run(
-    operation: { kind: 'erase'; offset: number; length: number } |
-      { kind: 'write' | 'restore'; file: File; offset: number; eraseFirst: boolean },
+    operation: FlashChange,
     title: string, message: string, confirmText: string,
   ) {
     const current = reader.value;
     const programmer = current?.programmer;
     if (!programmer || active || confirming || context.blocked.value) return;
     const connection = connectionLabel(context.baud.value);
-    const entire = operation.kind === 'restore' || (operation.kind === 'write' && operation.eraseFirst);
-    const length = operation.kind === 'erase' ? operation.length : operation.file.size;
-    const impact = context.describeImpact(entire ? 0 : operation.offset, entire ? programmer.capacity : length);
+    const selected = rows.value;
+    const ranges = operation.kind === 'batch'
+      ? operation.images.map(image => ({ offset: image.offset, length: image.bytes.length }))
+      : operation.kind === 'restore' || (operation.kind === 'write' && operation.eraseFirst)
+        ? [{ offset: 0, length: programmer.capacity }]
+        : [{ offset: operation.offset, length: operation.kind === 'erase' ? operation.length : operation.bytes.length }];
+    const impact = ranges.map(({ offset, length }, i) => {
+      const description = context.describeImpact(offset, length);
+      return operation.kind === 'batch' ? selected[i].name + '\n' + description : description;
+    }).join('\n\n');
     confirming = true;
     let approved: boolean;
     try {
       approved = await context.confirm({
-        title, confirmText, cancelText: t('dialogs.cancel'), destructive: true,
+        ranges, title, confirmText, cancelText: t('dialogs.cancel'), destructive: true,
         message: [message, impact, t('flashFirmware.programming.caution'), connection].join('\n\n'),
       });
     } finally {
       confirming = false;
     }
-    if (!approved || reader.value !== current || context.blocked.value ||
+    if (!approved || reader.value !== current || rows.value !== selected || context.blocked.value ||
         connection !== connectionLabel(context.baud.value)) return;
 
     const erasing = operation.kind === 'erase';
@@ -109,26 +152,7 @@ export function useFlashProgramming(context: ProgrammingContext) {
     Object.assign(dialog, { visible: true, transfer: undefined, value: 0, indeterminate: true, label: action + ' · ' + connection });
     let verified = false;
     try {
-      let change: FlashChange;
-      if (operation.kind === 'erase') {
-        change = operation;
-      } else {
-        let bytes: Uint8Array;
-        try {
-          bytes = new Uint8Array(await operation.file.arrayBuffer());
-          if (bytes.length !== operation.file.size) throw new Error('Incomplete file');
-        } catch {
-          statusType.value = 'error';
-          status.value = t('flashFirmware.programming.fileError');
-          return;
-        }
-        if (reader.value !== current || controller.signal.aborted) return;
-        change = operation.kind === 'restore'
-          ? { kind: 'restore', bytes }
-          : { kind: 'write', offset: operation.offset, bytes, eraseFirst: operation.eraseFirst };
-      }
-
-      const { verifiedBytes, snapshot } = await programmer.run(change, controller.signal, progress => {
+      const { verifiedBytes, snapshot } = await programmer.run(operation, controller.signal, progress => {
         if (reader.value !== current || controller.signal.aborted) return;
         const { phase, completed, total } = progress;
         dialog.value = Math.floor(completed * 100 / total);
@@ -172,24 +196,32 @@ export function useFlashProgramming(context: ProgrammingContext) {
 
   function write(offsetText: string, eraseFirst: boolean, partition?: FlashPartitionOption) {
     const offset = flashNumber(offsetText);
-    const binary = file.value;
+    const binary = rows.value[0];
     const size = capacity.value;
     statusType.value = 'warning';
-    if (!size || !binary || !fitsFlash(offset, binary.size, size)) {
+    if (issue.value) return;
+    if (rows.value.length > 1) {
+      if (!size) return;
+      const images = rows.value.map((row, i) => ({ bytes: sources[i].bytes, offset: flashNumber(row.offset) }));
+      const title = t('firmwareUx.program', { count: images.length });
+      return run({ kind: 'batch', images }, title, t('firmwareUx.confirm'), title);
+    }
+    if (!size || !binary || !fitsFlash(offset, binary.length, size)) {
       status.value = t('flashFirmware.programming.fileError');
       return;
     }
-    if (!restoring.value && partition && (offset !== partition.offset || binary.size > partition.size)) {
+    if (!restoring.value && partition && (offset !== partition.offset || binary.length > partition.size)) {
       status.value = t('flashFirmware.programming.presetRange');
       return;
     }
     const kind = restoring.value ? 'restore' : 'write';
     const action = t(restoring.value ? 'flashFirmware.programming.restore' : 'flashFirmware.firmware.flashButton');
     const prompt = t(restoring.value ? 'flashFirmware.programming.restoreMessage' : 'flashFirmware.programming.writeMessage', {
-      file: binary.name, size: binary.size.toLocaleString(), offset: hex(offset),
+      file: binary.name, size: binary.length.toLocaleString(), offset: hex(offset),
     });
     const warning = eraseFirst && !restoring.value ? '\n\n' + t('flashFirmware.programming.eraseFirst') : '';
-    return run({ kind, file: binary, offset, eraseFirst }, action, prompt + warning, action);
+    const bytes = sources[0].bytes;
+    return run(kind === 'restore' ? { kind, bytes } : { kind, offset, eraseFirst, bytes }, action, prompt + warning, action);
   }
 
   function erase(payload: EraseFlashPayload, partition?: FlashPartitionOption) {
@@ -220,5 +252,5 @@ export function useFlashProgramming(context: ProgrammingContext) {
     return run({ kind: 'erase', offset, length }, title, prompt, t('flashFirmware.backup.eraseConfirmButton'));
   }
 
-  return { capacity, file, fileKey, restoring, status, statusType, stopDisabled, selectFile, reset, write, erase, stop };
+  return { capacity, rows, issue, setOffset, fileKey, restoring, status, statusType, stopDisabled, selectFiles, reset, write, erase, stop };
 }

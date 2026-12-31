@@ -226,7 +226,7 @@ function createReader(
   const programmer: FlashProgrammer | null =
     !esp32Target || device.security.chipId === ESP8266 || device.security.unknownFlags ||
       !capacity || capacity !== device.metadata.flashBytes || capacity > readLimit || capacity > maxProgramBytes ? null : {
-      capacity,
+      capacity, chipId: device.metadata.chipId,
       async run(change, cancel, onProgress) {
         const operations = planFlash(change, capacity, device.metadata.chipId, entries);
         return session(Boolean(layout), cancel, async settings => {
