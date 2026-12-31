@@ -153,7 +153,7 @@
                 </template>
                 <div v-else-if="entry.detectedFilesystem === 'erased'" class="d-flex flex-wrap align-center ga-1">
                   {{ filesystemLabel(entry) }}
-                  <v-btn variant="text" size="small" color="primary" :disabled="checkDisabled"
+                  <v-btn v-if="!hideCreate" variant="text" size="small" color="primary" :disabled="checkDisabled"
                     @click="emit('create-filesystem', entry.offset)">
                     {{ t('partitions.create.title') }}
                   </v-btn>
@@ -222,6 +222,7 @@ const props = withDefaults(
     partitionSegments?: PartitionSegment[];
     formattedPartitions?: FormattedPartitionRow[];
     showDetectedFilesystem?: boolean;
+    hideCreate?: boolean;
     checkDisabled?: boolean;
     actionsDisabled?: boolean;
     targets?: ReadonlyMap<number, string>;

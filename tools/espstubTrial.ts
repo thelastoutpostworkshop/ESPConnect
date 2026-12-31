@@ -555,5 +555,6 @@ export const deviceBackend: DeviceBackend = {
   kind: 'espstub',
   uartBaudRates,
   requestPort: (filters = []) => navigator.serial.requestPort({ filters }),
+  openImage: async file => (await import('./offlineImage')).openImage(file),
   inspect: inspectBoard,
 };

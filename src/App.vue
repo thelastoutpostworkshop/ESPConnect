@@ -43,9 +43,9 @@
         <v-btn v-show="connected" color="error" variant="outlined" density="comfortable" :disabled="!connected || busy || filesystemSaving" @click="requestDisconnect"
           data-testid="disconnect-btn">
           <v-icon start>mdi-close-circle</v-icon>
-          {{ t('actions.disconnect') }}
+          {{ t(offline ? 'imageUx.close' : 'actions.disconnect') }}
         </v-btn>
-        <v-select v-model="toolbarBaud" :items="selectingMonitorBaud ? monitorBaudOptions : baudrateOptions"
+        <v-select v-if="!offline" v-model="toolbarBaud" :items="selectingMonitorBaud ? monitorBaudOptions : baudrateOptions"
           :label="selectingMonitorBaud ? t('serialMonitor.trial.baudRate') : trialNativeUsb ? t('boardUx.nextBaud') : t('forms.baudRate')" density="compact"
           variant="outlined" hide-details class="status-select" :title="trialNativeUsb ? t('serialMonitor.trial.usb') : undefined" data-testid="baud-select"
           :disabled="inspectionBusy || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
@@ -82,10 +82,11 @@
         @click="toggleTheme">
         <v-icon>{{ themeIcon }}</v-icon>
       </v-btn>
-      <v-chip :color="connected ? 'success' : 'grey-darken-1'" class="board-status" variant="elevated"
+      <v-chip :color="offline ? 'info' : connected ? 'success' : 'grey-darken-1'" class="board-status" variant="elevated"
         density="comfortable" data-testid="connection-status">
         <template #prepend>
-          <v-icon v-if="connected" start class="status-chip-icon status-chip-icon--connected">
+          <v-icon v-if="offline" start>mdi-file-outline</v-icon>
+          <v-icon v-else-if="connected" start class="status-chip-icon status-chip-icon--connected">
             mdi-usb-port
           </v-icon>
           <v-icon v-else start class="status-chip-icon status-chip-icon--disconnected">
@@ -93,14 +94,14 @@
           </v-icon>
         </template>
         {{ connectionChipLabel }}
-        <span v-if="connected" class="ms-1" data-testid="connection-link">· {{ activeLink }}</span>
-        <span v-if="connected && (viewportWidth > 1230 || compactNav)" class="ms-1">· {{ portActivity }}</span>
+        <span v-if="connected && !offline" class="ms-1" data-testid="connection-link">· {{ activeLink }}</span>
+        <span v-if="connected && !offline && (viewportWidth > 1230 || compactNav)" class="ms-1">· {{ portActivity }}</span>
       </v-chip>
     </v-app-bar>
     <v-main>
       <v-container fluid class="pa-1 pa-sm-4">
         <v-card elevation="8" class="pa-2 pa-sm-4 pa-md-6">
-          <v-alert v-if="!serialSupported" type="error" class="mb-4" variant="tonal" icon="mdi-alert-circle-outline">
+          <v-alert v-if="!serialSupported && !offline" type="error" class="mb-4" variant="tonal" icon="mdi-alert-circle-outline">
             {{ t('alerts.browserUnsupported') }}
           </v-alert>
           <v-alert v-else-if="showSerialMonitorReconnectNotice" type="info" class="mb-4" variant="tonal"
@@ -115,9 +116,38 @@
               <v-btn size="small" variant="text" @click="visitSection('log')">{{ t('boardUx.openLog') }}</v-btn>
             </div>
           </v-alert>
+          <v-alert v-if="offline" variant="tonal" color="info" class="mb-3 text-break" icon="mdi-file-outline"
+            data-testid="offline-notice">
+            <bdi>{{ offline.name }}</bdi> · {{ formatBytes(offline.flashBytes) }} · {{ t('imageUx.local') }}
+          </v-alert>
+          <v-dialog v-model="imageDialog" max-width="500" :persistent="busy">
+            <v-card :title="t('imageUx.open')">
+              <v-card-text>
+                <p class="mb-4">{{ t('imageUx.hint') }}</p>
+                <v-file-input accept=".bin,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
+                  :disabled="busy" :loading="busy" data-testid="image-file" @update:model-value="loadImage" />
+                <v-alert v-if="imageError" type="error" variant="tonal">{{ t('imageUx.invalid') }}</v-alert>
+              </v-card-text>
+              <v-card-actions><v-btn :disabled="busy" @click="imageDialog = false">{{ t('dialogs.cancel') }}</v-btn></v-card-actions>
+            </v-card>
+          </v-dialog>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
-              <DeviceInfoTab :chip-details="chipDetails">
+              <v-card v-if="offline" variant="outlined" :title="t('imageUx.info')" data-testid="image-summary">
+                <v-card-text>
+                  <div>{{ t('navigation.partitions') }} · 0x{{ offline.table.tableOffset.toString(16) }} ·
+                    {{ t(offline.table.checksum === 'valid' ? 'imageUx.checked' : 'imageUx.unchecked') }}</div>
+                  <div v-if="offline.boot" class="mt-2">
+                    {{ t('imageUx.boot') }} · {{ offline.boot.target }} · 0x{{ offline.boot.offset.toString(16) }} ·
+                    {{ t('imageUx.entry', { address: '0x' + offline.boot.entry.toString(16), count: offline.boot.segments }) }}
+                  </div>
+                  <div v-else class="mt-2">{{ t('imageUx.noBoot') }}</div>
+                </v-card-text>
+                <v-card-actions>
+                  <v-btn color="primary" @click="visitSection('partitions')">{{ t('navigation.partitions') }}</v-btn>
+                </v-card-actions>
+              </v-card>
+              <DeviceInfoTab v-else :chip-details="chipDetails">
                 <template #after-summary>
                   <StartupCheck v-if="espstubTrial && connected && !noIdfLayout"
                     :available="!!startupBoard" :blocked="partitionActionBlocked" :dirty="filesystemDirty"
@@ -125,6 +155,8 @@
                 </template>
                 <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
                   :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
+                <v-btn v-if="espstubTrial" class="mt-4 ms-2" variant="outlined" color="primary" prepend-icon="mdi-folder-open-outline"
+                  :disabled="busy" @click="imageError = false; imageDialog = true" data-testid="open-image">{{ t('imageUx.open') }}</v-btn>
               </DeviceInfoTab>
             </v-window-item>
 
@@ -132,7 +164,7 @@
               <PartitionsTab :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
                 :unused-summary="unusedFlashSummary" :flash-size-label="partitionFlashSizeLabel"
                 :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial"
-                :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
+                :hide-create="!!offline" :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
                 :targets="partitionTargets" :actions-disabled="rowActionBlocked"
                 @open="openPartitionTool" @download="downloadFromMap"
                 @check-erased="checkErasedPartition" @cancel-check="erasedCheck?.controller.abort()"
@@ -816,7 +848,7 @@ import { createAppPartition, applyAppHeader } from './utils/applications';
 import { formatBytes } from './utils/formatBytes';
 import { connectionLabel } from './utils/connectionLabel';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
-import { deviceBackend, type FilesystemImage, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
+import { deviceBackend, type OfflineImage, type FilesystemImage, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
 import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
@@ -4228,6 +4260,31 @@ const isE2E =
   import.meta.env.VITE_E2E === 'true' ||
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
 const serialSupported = isE2E || 'serial' in navigator;
+const offline = shallowRef<OfflineImage | null>(null);
+const imageDialog = ref(false);
+const imageError = ref(false);
+
+async function loadImage(input: File | File[] | null) {
+  const file = Array.isArray(input) ? input[0] : input;
+  if (!file || connected.value || busy.value || deviceBackend.kind !== 'espstub') return;
+  busy.value = true;
+  imageError.value = false;
+  try {
+    const image = await deviceBackend.openImage(file);
+    offline.value = image;
+    imageDialog.value = false;
+    connectionIssue.value = null;
+    resetAppMetadata();
+    applyFlashSnapshot(image);
+    connected.value = true;
+    visitSection('partitions');
+  } catch {
+    imageError.value = true;
+  } finally {
+    busy.value = false;
+  }
+}
+
 const espstubTrial = deviceBackend.kind === 'espstub';
 const manualReset = espstubTrial && typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).get('manualReset') === '1';
@@ -4614,7 +4671,7 @@ function recordPartitionTableReadError(error: unknown) {
 const firmwareBuffer = ref<ArrayBuffer | null>(null);
 const firmwareName = ref('');
 const chipDetails = ref<DeviceDetails | null>(null);
-const partitionFlashSizeLabel = computed(() => chipDetails.value?.flashSize ?? null);
+const partitionFlashSizeLabel = computed(() => offline.value ? formatBytes(offline.value.flashBytes) : chipDetails.value?.flashSize ?? null);
 const partitionTable = ref<PartitionTableEntry[]>([]);
 const erasedCheck = shallowRef<{ offset: number; controller: AbortController } | null>(null);
 const partitionActionBlocked = computed(() => !connected.value || !inspectionReader.value || busy.value ||
@@ -4702,7 +4759,7 @@ const pendingCounts = computed<Record<string, number>>(() => ({
   fatfs: fatfsPending.value.length,
 }));
 const navigationItems = computed(() => [
-  { title: t('navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
+  { title: t(offline.value ? 'imageUx.info' : 'navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
   { title: t('navigation.partitions'), value: 'partitions', icon: 'mdi-table', disabled: !connected.value || noIdfLayout.value },
   {
     title: t('navigation.apps'),
@@ -4743,10 +4800,10 @@ const navigationItems = computed(() => [
     title: t('navigation.flash'),
     value: 'flash',
     icon: 'mdi-chip',
-    disabled: !connected.value || maintenanceNavigationLocked.value || inspectionBusy.value,
+    disabled: !!offline.value || !connected.value || maintenanceNavigationLocked.value || inspectionBusy.value,
   },
   { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line',
-    disabled: espstubTrial && !connected.value && !monitorRecording.state.value.size },
+    disabled: !!offline.value || espstubTrial && !connected.value && !monitorRecording.state.value.size },
   { title: t('navigation.log'), value: 'log', icon: 'mdi-clipboard-text-outline', disabled: false },
   {
     title: t('navigation.about'),
@@ -4821,6 +4878,16 @@ async function openPartitionTool(offset: number) {
 
 function downloadFromMap(offset: number) {
   if (rowActionBlocked.value || !partitionOptionLookup.value.has(offset)) return;
+  if (offline.value) {
+    const source = offline.value;
+    const row = formattedPartitions.value.find(p => p.offset === offset);
+    if (!row) return;
+    void source.reader.readFlash({ mode: 'regions', ranges: [{ offset, length: row.size }], fromTable: true,
+      signal: new AbortController().signal, onProgress: () => {} }).then(([data]) => {
+      if (source === offline.value) saveBinaryFile('partition-' + row.offsetHex + '.bin', data);
+    });
+    return;
+  }
   handleSelectPartition(offset);
   activeTab.value = 'flash';
   void handleDownloadPartition();
@@ -5775,7 +5842,7 @@ const RESERVED_SEGMENTS = computed(() => {
   const ptOffset = Number.isSafeInteger(partitionTableOffset.value) && partitionTableOffset.value > 0
     ? partitionTableOffset.value
     : 0x8000;
-  const bootOffset = espstubTrial && chipDetails.value?.name === 'ESP32' ? 0x1000 : 0;
+  const bootOffset = offline.value?.boot?.offset ?? (espstubTrial && chipDetails.value?.name === 'ESP32' ? 0x1000 : 0);
   return [
     {
       key: 'bootloader',
@@ -6216,6 +6283,7 @@ watch([md5Offset, md5Length], ([offsetValue, lengthValue]) => {
 });
 
 const connectionChipLabel = computed(() => {
+  if (offline.value) return t('imageUx.offline');
   if (!connected.value) {
     return t('status.disconnected');
   }
@@ -6286,7 +6354,7 @@ function appendLog(message: string, detailOrPrefix: unknown = '[ESPConnect-ui]',
 const logText = computed(() => logBuffer.value);
 
 const canStartMonitor = computed(() =>
-  connected.value && !busy.value && !flashInProgress.value &&
+  !offline.value && connected.value && !busy.value && !flashInProgress.value &&
   (espstubTrial ? Boolean(inspectionReader.value) && !inspectionBusy.value : Boolean(transport.value))
 );
 const canIssueMonitorCommands = computed(() => connected.value && (espstubTrial
@@ -6313,7 +6381,7 @@ function exportSessionReport() {
     version: APP_VERSION,
     created: new Date().toISOString(),
     backend: deviceBackend.kind,
-    connected: connected.value,
+    connected: connected.value && !offline.value,
     connectionIssue: connectionIssue.value,
     board: connected.value && chipDetails.value ? {
       chip: chipDetails.value.name,
@@ -6846,6 +6914,7 @@ async function disconnectTransport() {
     loader.value = null;
     esptoolClient.value = null;
     connected.value = false;
+    offline.value = null;
     chipDetails.value = null;
     partitionTable.value = [];
     partitionTableReadError.value = null;
@@ -6988,6 +7057,7 @@ async function readLegacyPartitions(client: EsptoolClient, chipName: string) {
 
 // Open a serial connection, handshake the bootloader, and load device metadata.
 async function connect() {
+  if (connected.value) return;
   if (!serialSupported) {
     appendLog('Web Serial API not available in this browser.');
     return;
@@ -7388,9 +7458,10 @@ async function requestDisconnect() {
 }
 
 async function disconnect() {
+  const fromImage = !!offline.value;
   busy.value = true;
   await disconnectTransport();
-  appendLog('Serial port disconnected.');
+  if (!fromImage) appendLog('Serial port disconnected.');
   busy.value = false;
 }
 

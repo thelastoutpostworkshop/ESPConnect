@@ -16,6 +16,7 @@ import { filesUx } from '../locales/filesUx';
 import { monitorUx } from '../locales/monitorUx';
 import { healthUx } from '../locales/healthUx';
 import { reportUx } from '../locales/reportUx';
+import { imageUx } from '../locales/imageUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -75,6 +76,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.en,
       healthUx: healthUx.en,
       reportUx: reportUx.en,
+      imageUx: imageUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
@@ -86,6 +88,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.fr,
       healthUx: healthUx.fr,
       reportUx: reportUx.fr,
+      imageUx: imageUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
@@ -97,6 +100,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.zh,
       healthUx: healthUx.zh,
       reportUx: reportUx.zh,
+      imageUx: imageUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
@@ -108,6 +112,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.tr,
       healthUx: healthUx.tr,
       reportUx: reportUx.tr,
+      imageUx: imageUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
@@ -119,6 +124,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.de,
       healthUx: healthUx.de,
       reportUx: reportUx.de,
+      imageUx: imageUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
@@ -130,6 +136,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.cs,
       healthUx: healthUx.cs,
       reportUx: reportUx.cs,
+      imageUx: imageUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
@@ -141,6 +148,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.es,
       healthUx: healthUx.es,
       reportUx: reportUx.es,
+      imageUx: imageUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
@@ -152,6 +160,7 @@ export const i18n = createI18n({
       monitorUx: monitorUx.vi,
       healthUx: healthUx.vi,
       reportUx: reportUx.vi,
+      imageUx: imageUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },

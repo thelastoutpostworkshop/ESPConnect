@@ -88,6 +88,14 @@ export interface FlashProgrammer {
   }) => void): Promise<{ verifiedBytes: number; snapshot: FlashSnapshot }>;
 }
 
+export interface OfflineImage {
+  name: string;
+  flashBytes: number;
+  reader: InspectionReader;
+  table: Extract<InspectionResult['table'], { status: 'ok' }> & { checksum: 'valid' | 'absent' };
+  boot?: { offset: number; target: string; entry: number; segments: number };
+}
+
 export type FlashSnapshot = Pick<InspectionResult, 'reader' | 'flashBytes' | 'table'>;
 
 export interface RegisterDiagnostics {
@@ -151,7 +159,7 @@ export type InspectBoard = (
 // must never retry on a different backend.
 export type DeviceBackend =
   | { kind: 'esptool'; requestPort: typeof requestSerialPort; createClient: typeof createEsptoolClient }
-  | { kind: 'espstub'; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
+  | { kind: 'espstub'; openImage(file: File): Promise<OfflineImage>; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
 
 export const deviceBackend: DeviceBackend = {
   kind: 'esptool',
