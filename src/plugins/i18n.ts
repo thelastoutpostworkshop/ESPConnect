@@ -12,6 +12,7 @@ import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetif
 import { boardUx } from '../locales/boardUx';
 import { flashUx } from '../locales/flashUx';
 import { backupUx } from '../locales/backupUx';
+import { filesUx } from '../locales/filesUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -67,6 +68,7 @@ export const i18n = createI18n({
       boardUx: boardUx.en,
       flashUx: flashUx.en,
       backupUx: backupUx.en,
+      filesUx: filesUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
@@ -74,6 +76,7 @@ export const i18n = createI18n({
       boardUx: boardUx.fr,
       flashUx: flashUx.fr,
       backupUx: backupUx.fr,
+      filesUx: filesUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
@@ -81,6 +84,7 @@ export const i18n = createI18n({
       boardUx: boardUx.zh,
       flashUx: flashUx.zh,
       backupUx: backupUx.zh,
+      filesUx: filesUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
@@ -88,6 +92,7 @@ export const i18n = createI18n({
       boardUx: boardUx.tr,
       flashUx: flashUx.tr,
       backupUx: backupUx.tr,
+      filesUx: filesUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
@@ -95,6 +100,7 @@ export const i18n = createI18n({
       boardUx: boardUx.de,
       flashUx: flashUx.de,
       backupUx: backupUx.de,
+      filesUx: filesUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
@@ -102,6 +108,7 @@ export const i18n = createI18n({
       boardUx: boardUx.cs,
       flashUx: flashUx.cs,
       backupUx: backupUx.cs,
+      filesUx: filesUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
@@ -109,6 +116,7 @@ export const i18n = createI18n({
       boardUx: boardUx.es,
       flashUx: flashUx.es,
       backupUx: backupUx.es,
+      filesUx: filesUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
@@ -116,6 +124,7 @@ export const i18n = createI18n({
       boardUx: boardUx.vi,
       flashUx: flashUx.vi,
       backupUx: backupUx.vi,
+      filesUx: filesUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },

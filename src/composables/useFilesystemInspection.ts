@@ -1,4 +1,4 @@
-import { computed, reactive, ref, type Ref } from 'vue';
+import { computed, reactive, ref, shallowRef, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { FatfsDetails, SpiffsDetails } from '../types/filesystem';
 import type { LittlefsDetails, LittlefsEntry, LittlefsUploadPayload } from '../types/littlefs';
@@ -7,6 +7,7 @@ import { SPIFFS_VIEWER_MAX_BYTES } from '../constants/filesystems';
 import { connectionLabel } from '../utils/connectionLabel';
 import { sectorSize } from '../utils/flashProgram';
 import { formatBytes } from '../utils/formatBytes';
+import { filesystemChanges, filesystemSnapshot, undoFile, type ImageChange, type PendingChange } from '../utils/filesystemChanges';
 import type { useFatfsManager, useLittlefsManager, useSpiffsManager } from './useFilesystemManagers';
 
 type Issue = Exclude<FilesystemReadResult, { status: 'ok' }> | { status: 'tooLarge' };
@@ -78,6 +79,17 @@ export function useFilesystemInspection(
 
   // A draft belongs to exactly one device, partition and successful read.
   let editor: FilesystemEditor | undefined;
+  let original: ReturnType<typeof filesystemSnapshot> | undefined;
+  let staged: ReturnType<typeof filesystemSnapshot> | undefined;
+  let imageChange: ImageChange | undefined;
+  const pending = shallowRef<PendingChange[]>([]);
+
+  function acceptSnapshot() {
+    original = staged;
+    imageChange = undefined;
+    pending.value = [];
+    state.dirty = false;
+  }
   const editable = computed(() => !!details.value && !!editor);
   const title = (key: string) => t('filesystem.controls.' + key);
   const ask = (label: string, message: string) => actions.confirm({
@@ -88,6 +100,7 @@ export function useFilesystemInspection(
   const validName = (name: string) => !!name.trim() && name !== '.' && name !== '..' && !/[\\/]/.test(name);
 
   function applyView(view: FilesystemView) {
+    staged = filesystemSnapshot(view);
     cached = view.cachedFiles;
     tree.files = view.entries;
     details.value = view.details;
@@ -107,6 +120,13 @@ export function useFilesystemInspection(
       if (editor !== draft) return;
       applyView(result);
       state.dirty = !!draft.changedSectors;
+      if (state.dirty) {
+        if (restore) imageChange = 'restore';
+        else if (!(changes instanceof Uint8Array) && changes.some(edit => edit.kind === 'format')) imageChange = 'format';
+        pending.value = filesystemChanges(original!, staged!, imageChange);
+      } else {
+        acceptSnapshot();
+      }
     } catch {
       if (editor === draft) state.error = t(restore ? 'filesystem.edit.incompatible' : 'filesystem.edit.invalid');
     } finally {
@@ -115,6 +135,20 @@ export function useFilesystemInspection(
   }
 
   const edits = {
+    undo(path: string | null) {
+      return stage(async () => {
+        if (!original || !staged || !state.dirty || !editor) return;
+        if (path === null) {
+          const current = editor;
+          if (await confirmDiscard() && current === editor) return current.backup();
+          return;
+        }
+        const change = pending.value.find(item => item.path === path);
+        if (!change || change.path === null || change.blocked) return;
+        // Restore the exact image on the final undo, including allocation metadata.
+        return pending.value.length === 1 ? editor.backup() : undoFile(original, staged, path);
+      });
+    },
     created(offset: number, size: number) {
       // Creation required a backup of this exact partition in this session.
       backedUpPartitions.set(offset, size);
@@ -202,9 +236,11 @@ export function useFilesystemInspection(
       const device = reader.value;
       if (!device || !draft || offset === null || !state.backupDone || !state.dirty || blocked.value || state.busy) return;
       const count = draft.changedSectors;
+      const summary = pending.value.slice(0, 5).map(item => [t('filesUx.' + item.kind), item.path].join(' ').trim());
+      if (pending.value.length > summary.length) summary.push(t('filesUx.more', { count: pending.value.length - summary.length }));
       const confirmed = await ask(title('save'), t('filesystem.edit.save', {
         name, count, offset: '0x' + offset.toString(16).toUpperCase(),
-      }));
+      }) + '\n\n' + summary.join('\n'));
       if (!confirmed || draft !== editor || device !== reader.value || blocked.value || state.busy) return;
       const connection = connectionLabel(baud);
       state.saving = actions.maintenance.value = saveDialog.visible = true;
@@ -225,7 +261,7 @@ export function useFilesystemInspection(
           state.error = t('filesystem.edit.changed');
           return;
         }
-        state.dirty = false;
+        acceptSnapshot();
         actions.saved(t('flashFirmware.programming.verified', { size: (count * sectorSize).toLocaleString() }) + ' · ' + connection);
       } catch {
         if (editor === draft) await actions.failed();
@@ -239,7 +275,10 @@ export function useFilesystemInspection(
     // Disconnect drops the reader before clearing each tab. A refresh keeps the session.
     if (!reader.value) backedUpPartitions.clear();
     editor = undefined;
-    state.dirty = state.backupDone = false;
+    staged = undefined;
+    acceptSnapshot();
+    state.lastReadAt = null;
+    state.backupDone = false;
     details.value = null;
     state.error = null;
     issue.value = null;
@@ -336,6 +375,8 @@ export function useFilesystemInspection(
       editor = result.editor;
       state.backupDone = !!editor && backedUpPartitions.get(offset) === editor.size;
       applyView(result);
+      acceptSnapshot();
+      state.lastReadAt = Date.now();
     } catch (cause) {
       if (!current()) return;
       if (signal.aborted && cause === signal.reason) {
@@ -351,5 +392,5 @@ export function useFilesystemInspection(
     }
   }
 
-  return { edits, editable, read, ensureLoaded, getFile, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
+  return { edits, editable, pending, read, ensureLoaded, getFile, select, navigate, navigateUp, tree, clear, cancel, error, details, usage };
 }

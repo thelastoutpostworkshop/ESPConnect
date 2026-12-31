@@ -14,6 +14,11 @@
           :active="activeTab === item.value" :disabled="item.disabled" class="app-drawer__list-item" rounded="lg"
           @click="!item.disabled && visitSection(item.value)">
           <v-list-item-title>{{ item.title }}</v-list-item-title>
+          <template v-if="pendingCounts[item.value]" #append>
+            <v-chip size="x-small" color="warning" :aria-label="t('filesUx.review', { count: pendingCounts[item.value] })">
+              {{ pendingCounts[item.value] }}
+            </v-chip>
+          </template>
         </v-list-item>
       </v-list>
       <v-divider class="app-drawer__divider" />
@@ -142,6 +147,7 @@
             <v-window-item value="spiffs">
               <LittlefsManagerTab v-if="espstubTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsVisibleFiles" :current-path="spiffsTree.currentPath"
+                :last-read-at="spiffsState.lastReadAt" :pending="spiffsPending" @undo="spiffsEdits.undo"
                 :loading="spiffsState.loading" :busy="inspectionBusy || spiffsState.busy" inspection-mode fs-label="SPIFFS"
                 :read-only="!!spiffsInspectionDetails && !spiffsEditable" :has-client="spiffsEditable"
                 :dirty="spiffsState.dirty" :backup-done="spiffsState.backupDone" :saving="spiffsState.saving"
@@ -158,6 +164,7 @@
                 @download-file="handleSpiffsDownloadFile" @view-file="handleSpiffsView" />
               <FilesystemManagerTab v-else-if="connected && !espstubTrial" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsState.files" :status="spiffsState.status"
+                :last-read-at="spiffsState.lastReadAt"
                 :loading="spiffsState.loading" :busy="spiffsState.busy" :saving="spiffsState.saving"
                 :read-only="spiffsState.readOnly" :read-only-reason="spiffsState.readOnlyReason"
                 :dirty="spiffsState.dirty" :backup-done="spiffsState.backupDone || spiffsState.sessionBackupDone"
@@ -177,6 +184,7 @@
             <v-window-item value="littlefs">
               <LittlefsManagerTab v-if="connected && littleFsAvailable" :partitions="littleFsPartitions"
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
+                :last-read-at="littlefsState.lastReadAt" :pending="littlefsPending" @undo="littlefsEdits.undo"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
                 :loading="littlefsState.loading" :busy="littlefsState.busy || inspectionBusy" :saving="littlefsState.saving"
                 :inspection-mode="espstubTrial" :inspection-details="littlefsInspectionDetails"
@@ -208,6 +216,7 @@
             <v-window-item value="fatfs">
               <LittlefsManagerTab v-if="connected && fatfsAvailable" :partitions="fatfsPartitions"
                 :selected-partition-id="fatfsState.selectedId" :files="fatfsVisibleFiles"
+                :last-read-at="fatfsState.lastReadAt" :pending="fatfsPending" @undo="fatfsEdits.undo"
                 :current-path="fatfsState.currentPath" :status="fatfsState.status" :loading="fatfsState.loading"
                 :busy="fatfsState.busy || inspectionBusy" :saving="fatfsState.saving"
                 :inspection-mode="espstubTrial" :inspection-details="fatfsInspectionDetails"
@@ -1134,6 +1143,7 @@ async function loadLittlefsPartition(partition: FilesystemPartition) {
   littlefsLoadCancelRequested.value = false;
   littlefsState.selectedId = partition.id;
   littlefsState.loading = true;
+  littlefsState.lastReadAt = null;
   littlefsState.error = null;
   littlefsState.readOnly = false;
   littlefsState.readOnlyReason = '';
@@ -1156,6 +1166,7 @@ async function loadLittlefsPartition(partition: FilesystemPartition) {
     littlefsState.lastReadOffset = partition.offset;
     littlefsState.lastReadSize = partition.size;
     littlefsState.lastReadImage = image;
+    littlefsState.lastReadAt = Date.now();
     const module = await loadLittlefsModule();
     const createLittleFSFromImage =
       typeof module.createLittleFSFromImage === 'function' ? module.createLittleFSFromImage : null;
@@ -1998,6 +2009,7 @@ async function loadFatfsPartition(partition: FilesystemPartition) {
   fatfsLoadCancelRequested.value = false;
   fatfsState.selectedId = partition.id;
   fatfsState.loading = true;
+  fatfsState.lastReadAt = null;
   fatfsState.error = null;
   fatfsState.readOnly = false;
   fatfsState.readOnlyReason = '';
@@ -2019,6 +2031,7 @@ async function loadFatfsPartition(partition: FilesystemPartition) {
     fatfsState.lastReadOffset = partition.offset;
     fatfsState.lastReadSize = partition.size;
     fatfsState.lastReadImage = image;
+    fatfsState.lastReadAt = Date.now();
     const module = await loadFatfsModule();
     const createFatFSFromImage =
       typeof module.createFatFSFromImage === 'function' ? module.createFatFSFromImage : null;
@@ -2940,6 +2953,7 @@ function resetSpiffsState() {
   spiffsState.lastReadOffset = null;
   spiffsState.lastReadSize = 0;
   spiffsState.lastReadImage = null;
+  spiffsState.lastReadAt = null;
   spiffsState.client = null;
   spiffsState.files = [];
   spiffsState.status = 'Load a SPIFFS partition to begin.';
@@ -2989,6 +3003,7 @@ function resetLittlefsState() {
   littlefsState.lastReadOffset = null;
   littlefsState.lastReadSize = 0;
   littlefsState.lastReadImage = null;
+  littlefsState.lastReadAt = null;
   littlefsState.client = null;
   littlefsState.files = [];
   littlefsState.currentPath = '/';
@@ -3050,6 +3065,7 @@ function resetFatfsState() {
   fatfsState.lastReadOffset = null;
   fatfsState.lastReadSize = 0;
   fatfsState.lastReadImage = null;
+  fatfsState.lastReadAt = null;
   fatfsState.client = null;
   fatfsState.files = [];
   fatfsState.allFiles = [];
@@ -3167,6 +3183,7 @@ async function loadSpiffsPartition(partition: FilesystemPartition) {
   spiffsLoadCancelRequested.value = false;
   spiffsState.selectedId = partition.id;
   spiffsState.loading = true;
+  spiffsState.lastReadAt = null;
   spiffsState.error = null;
   spiffsState.readOnly = false;
   spiffsState.readOnlyReason = '';
@@ -3188,6 +3205,7 @@ async function loadSpiffsPartition(partition: FilesystemPartition) {
     spiffsState.lastReadOffset = partition.offset;
     spiffsState.lastReadSize = partition.size;
     spiffsState.lastReadImage = image;
+    spiffsState.lastReadAt = Date.now();
     let client;
     try {
       client = await createSpiffsFromImage(image);
@@ -4374,6 +4392,7 @@ const filesystemActions = {
 
 const {
   edits: spiffsEdits, editable: spiffsEditable,
+  pending: spiffsPending,
   read: readInspectedSpiffs,
   ensureLoaded: ensureInspectedSpiffs,
   getFile: getCachedSpiffsFile,
@@ -4388,6 +4407,7 @@ const {
 } = useFilesystemInspection(spiffsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure, filesystemActions);
 const {
   edits: littlefsEdits, editable: littlefsEditable,
+  pending: littlefsPending,
   read: readInspectedLittlefs,
   ensureLoaded: ensureInspectedLittlefs,
   getFile: getCachedLittlefsFile,
@@ -4401,6 +4421,7 @@ const {
 } = useFilesystemInspection(littlefsManager, inspectionReader, inspectionBusy, onFilesystemConnectionFailure, filesystemActions);
 const {
   edits: fatfsEdits, editable: fatfsEditable,
+  pending: fatfsPending,
   read: readInspectedFatfs,
   ensureLoaded: ensureInspectedFatfs,
   getFile: getCachedFatfsFile,
@@ -4662,6 +4683,11 @@ const toolbarBaud = computed<number>({
 const sessionLogRef = ref<SessionLogTabRef | null>(null);
 // ESP8266 has no ESP-IDF table. A blank ESP32 still has a Partitions view.
 const noIdfLayout = computed(() => espstubTrial && chipDetails.value?.name === 'ESP8266');
+const pendingCounts = computed<Record<string, number>>(() => ({
+  spiffs: spiffsPending.value.length,
+  littlefs: littlefsPending.value.length,
+  fatfs: fatfsPending.value.length,
+}));
 const navigationItems = computed(() => [
   { title: t('navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
   { title: t('navigation.partitions'), value: 'partitions', icon: 'mdi-table', disabled: !connected.value || noIdfLayout.value },

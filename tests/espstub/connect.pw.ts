@@ -3559,6 +3559,45 @@ async function volumeBytes(page: Page) {
   return Buffer.from(await page.evaluate(() => window.trial.volumeImage()), 'base64');
 }
 
+for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['SPIFFS', 'spi-usb']] as const) {
+  test('reviews and undoes individual ' + fs + ' changes without touching the device', async ({ page }) => {
+    await connect(page, scenario);
+    const { panel, table } = await openFilesystem(page, fs);
+    await expect(table).toContainText('hello.txt');
+    await expect(panel).toContainText('Last read at');
+    const details = fsButton(panel, 'Technical details');
+    const field = panel.locator('.littlefs-details dt').first();
+    await expect(field).toBeHidden();
+    await details.click();
+    await expect(field).toBeVisible();
+    await details.click();
+    const original = await downloadBytes(page, table, 'hello.txt');
+    await panel.locator('.upload-picker input[type=file]').setInputFiles({
+      name: 'review.txt', mimeType: 'text/plain', buffer: Buffer.from('New'),
+    });
+    await fsButton(panel, 'Upload').click();
+    await expect(table).toContainText('review.txt');
+    await confirmMutation(page, fsButton(table, 'Delete hello.txt'), 'Confirm');
+    await expect(filesystemMenu(page, fs).locator('.v-chip')).toHaveText('2');
+    await fsButton(panel, 'Review changes (2)').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Removed');
+    await expect(dialog).toContainText('Added');
+    await fsButton(dialog, 'Undo /hello.txt').click();
+    await expect(dialog).toContainText('Review changes (1)');
+    await expect(table).toContainText('hello.txt');
+    await expect(table).toContainText('review.txt');
+    await fsButton(dialog, 'Undo /review.txt').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(panel).not.toContainText('Unsaved changes');
+    await expect(table).not.toContainText('review.txt');
+    await expect(fsButton(panel, 'Save to Flash')).toBeDisabled();
+    expect(await downloadBytes(page, table, 'hello.txt')).toEqual(original);
+    expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+    expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+  });
+}
+
 async function backupVolume(page: Page, panel: Locator, fs: BrowserFs, original: Buffer, offset = 0x320000) {
   const pending = page.waitForEvent('download');
   await fsButton(panel, 'Backup').click();

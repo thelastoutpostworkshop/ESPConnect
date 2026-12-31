@@ -45,6 +45,7 @@ export function useSpiffsManager() {
   const spiffsLoadCancelRequested = ref(false);
   const spiffsState = reactive({
     selectedId: null as number | null,
+    lastReadAt: null as number | null,
     lastReadOffset: null as number | null,
     lastReadSize: 0,
     lastReadImage: null as Uint8Array | null,
@@ -103,6 +104,7 @@ export function useLittlefsManager(defaultBlockSize: number) {
   const littlefsLoadCancelRequested = ref(false);
   const littlefsState = reactive({
     selectedId: null as number | null,
+    lastReadAt: null as number | null,
     lastReadOffset: null as number | null,
     lastReadSize: 0,
     lastReadImage: null as Uint8Array | null,
@@ -153,6 +155,7 @@ export function useFatfsManager(defaultBlockSize: number) {
   const fatfsLoadCancelRequested = ref(false);
   const fatfsState = reactive({
     selectedId: null as number | null,
+    lastReadAt: null as number | null,
     lastReadOffset: null as number | null,
     lastReadSize: 0,
     lastReadImage: null as Uint8Array | null,

@@ -1,0 +1,58 @@
+export const filesUx = {
+  en: {
+    details: 'Technical details', lastRead: 'Last read at {time}', refresh: 'Read from flash again. This may reset the board.',
+    review: 'Review changes ({count})', added: 'Added', removed: 'Removed', modified: 'Replaced',
+    format: 'Volume formatted', restore: 'Image restored', metadata: 'Filesystem metadata changed', more: 'And {count} more',
+    undo: 'Undo', undoPath: 'Undo {path}', undoAll: 'Undo all',
+    folderFirst: 'Undo the contents of this folder first.',
+  },
+  fr: {
+    details: 'Détails techniques', lastRead: 'Dernière lecture à {time}', refresh: 'Relire la mémoire flash. Cela peut redémarrer la carte.',
+    review: 'Vérifier les modifications ({count})', added: 'Ajout', removed: 'Suppression', modified: 'Remplacement',
+    format: 'Volume formaté', restore: 'Image restaurée', metadata: 'Métadonnées du système de fichiers modifiées', more: 'Et {count} de plus',
+    undo: 'Annuler', undoPath: 'Annuler la modification de {path}', undoAll: 'Tout annuler',
+    folderFirst: 'Annulez d’abord les modifications dans ce dossier.',
+  },
+  zh: {
+    details: '技术详情', lastRead: '上次读取时间 {time}', refresh: '重新读取闪存。此操作可能会重置开发板。',
+    review: '查看更改（{count}）', added: '新增', removed: '移除', modified: '替换',
+    format: '已格式化卷', restore: '已还原镜像', metadata: '文件系统元数据已更改', more: '另有 {count} 项',
+    undo: '撤销', undoPath: '撤销对 {path} 的更改', undoAll: '全部撤销',
+    folderFirst: '请先撤销此文件夹内的更改。',
+  },
+  tr: {
+    details: 'Teknik ayrıntılar', lastRead: 'Son okuma {time}', refresh: 'Flash belleği tekrar oku. Kart yeniden başlatılabilir.',
+    review: 'Değişiklikleri incele ({count})', added: 'Eklendi', removed: 'Kaldırıldı', modified: 'Değiştirildi',
+    format: 'Birim biçimlendirildi', restore: 'İmaj geri yüklendi', metadata: 'Dosya sistemi üst verileri değişti', more: 'Ve {count} tane daha',
+    undo: 'Geri al', undoPath: '{path} değişikliğini geri al', undoAll: 'Tümünü geri al',
+    folderFirst: 'Önce bu klasörün içindeki değişiklikleri geri alın.',
+  },
+  de: {
+    details: 'Technische Details', lastRead: 'Zuletzt gelesen um {time}', refresh: 'Flash erneut lesen. Dies kann das Board neu starten.',
+    review: 'Änderungen prüfen ({count})', added: 'Hinzugefügt', removed: 'Entfernt', modified: 'Ersetzt',
+    format: 'Volume formatiert', restore: 'Abbild wiederhergestellt', metadata: 'Metadaten des Dateisystems geändert', more: 'Und {count} weitere',
+    undo: 'Rückgängig', undoPath: 'Änderung an {path} rückgängig machen', undoAll: 'Alles rückgängig',
+    folderFirst: 'Zuerst die Änderungen in diesem Ordner rückgängig machen.',
+  },
+  cs: {
+    details: 'Technické údaje', lastRead: 'Poslední čtení v {time}', refresh: 'Znovu načíst flash. Deska se může restartovat.',
+    review: 'Zkontrolovat změny ({count})', added: 'Přidáno', removed: 'Odebráno', modified: 'Nahrazeno',
+    format: 'Svazek zformátován', restore: 'Obraz obnoven', metadata: 'Metadata systému souborů byla změněna', more: 'A dalších {count}',
+    undo: 'Vrátit', undoPath: 'Vrátit změnu {path}', undoAll: 'Vrátit vše',
+    folderFirst: 'Nejprve vraťte změny obsahu této složky.',
+  },
+  es: {
+    details: 'Detalles técnicos', lastRead: 'Última lectura a las {time}', refresh: 'Volver a leer la memoria flash. Esto puede reiniciar la placa.',
+    review: 'Revisar cambios ({count})', added: 'Añadido', removed: 'Eliminado', modified: 'Reemplazado',
+    format: 'Volumen formateado', restore: 'Imagen restaurada', metadata: 'Se modificaron los metadatos del sistema de archivos', more: 'Y {count} más',
+    undo: 'Deshacer', undoPath: 'Deshacer el cambio en {path}', undoAll: 'Deshacer todo',
+    folderFirst: 'Deshaz primero los cambios en esta carpeta.',
+  },
+  vi: {
+    details: 'Chi tiết kỹ thuật', lastRead: 'Lần đọc gần nhất lúc {time}', refresh: 'Đọc lại bộ nhớ flash. Thao tác này có thể khởi động lại bo mạch.',
+    review: 'Xem lại thay đổi ({count})', added: 'Đã thêm', removed: 'Đã xóa', modified: 'Đã thay thế',
+    format: 'Đã định dạng phân vùng', restore: 'Đã khôi phục ảnh', metadata: 'Siêu dữ liệu hệ thống tệp đã thay đổi', more: 'Và {count} mục khác',
+    undo: 'Hoàn tác', undoPath: 'Hoàn tác thay đổi ở {path}', undoAll: 'Hoàn tác tất cả',
+    folderFirst: 'Hãy hoàn tác nội dung của thư mục này trước.',
+  },
+};

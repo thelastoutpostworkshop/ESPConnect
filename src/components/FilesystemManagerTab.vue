@@ -8,18 +8,23 @@
       {{ readOnlyMessage }}
     </v-alert>
 
-    <v-card variant="tonal" prepend-icon="mdi-folder-wrench">
-      <template v-slot:title>
-        <span class="font-weight-black">{{ partitionHeading }}</span>
-      </template>
-      <v-card-text class="d-flex flex-column gap-4">
-        <v-select :items="partitions" item-title="label" item-value="id" density="comfortable"
-          :label="t('filesystem.partitionSelectLabel')"
-          :model-value="selectedPartitionId" :disabled="loading || busy || saving || !partitions.length"
-          @update:model-value="value => emit('select-partition', value)" />
+    <v-card variant="tonal">
+      <div class="d-flex align-center flex-wrap ga-2 px-4 py-2">
+        <v-icon>mdi-folder-wrench</v-icon>
+        <h2 class="font-weight-black">{{ partitionHeading }}</h2>
+        <v-spacer />
+        <span v-if="lastReadAt" class="text-caption text-medium-emphasis">
+          {{ t('filesUx.lastRead', { time: new Date(lastReadAt).toLocaleTimeString(locale) }) }}
+        </span>
+      </div>
+      <v-card-text class="d-flex flex-column ga-2 pt-0">
         <div class="filesystem-manager__controls">
+          <v-select :items="partitions" item-title="label" item-value="id" density="compact" hide-details
+            class="filesystem-partition-select" :label="t('filesystem.partitionSelectLabel')"
+            :model-value="selectedPartitionId" :disabled="loading || busy || saving || !partitions.length"
+            @update:model-value="value => emit('select-partition', value)" />
           <v-btn color="primary" variant="tonal" :disabled="!hasPartition || loading || busy || saving"
-            @click="emit('refresh')">
+            :title="t('filesUx.refresh')" @click="emit('refresh')">
             <v-icon start>mdi-refresh</v-icon>
             {{ t('filesystem.controls.read') }}
           </v-btn>
@@ -46,13 +51,13 @@
             {{ t('filesystem.controls.save') }}
           </v-btn>
         </div>
-        <v-alert v-if="!backupDone" type="warning" variant="tonal" density="comfortable" border="start" class="mt-2">
+        <v-alert v-if="!backupDone" type="warning" variant="tonal" density="compact" border="start">
           {{ t('filesystem.backupReminder', {
             backup: t('filesystem.controls.backup'),
             save: t('filesystem.controls.save'),
           }) }}
         </v-alert>
-        <p class="text-caption text-medium-emphasis mb-0">
+        <p v-if="dirty" class="text-caption text-medium-emphasis mb-0">
           {{ t('filesystem.saveHint', { save: t('filesystem.controls.save') }) }}
         </p>
       </v-card-text>
@@ -64,13 +69,13 @@
     </v-alert>
 
     <v-card v-else :variant="dragActive ? 'outlined' : 'tonal'">
-      <v-card-title class="d-flex align-center justify-space-between">
-        <span>{{ t('filesystem.filesTitle') }}</span>
+      <div class="d-flex flex-wrap ga-2 align-center px-4 py-2">
+        <h2>{{ t('filesystem.filesTitle') }}</h2>
         <v-chip v-if="dirty" color="warning" size="large" variant="tonal">
           {{ t('filesystem.unsavedChanges') }}
         </v-chip>
-      </v-card-title>
-      <v-card-text>
+      </div>
+      <v-card-text class="pt-0">
         <div v-if="usage?.capacityBytes" class="filesystem-usage">
           <div class="">
             <span>
@@ -82,22 +87,26 @@
             </span>
             <span></span>
           </div>
-          <v-progress-linear :model-value="usagePercent" height="15" rounded color="primary" />
+          <v-progress-linear :model-value="usagePercent" height="8" rounded color="primary" />
           <div class="text-caption text-medium-emphasis">
             {{ t('filesystem.usage.free', { free: formatSize(usage.freeBytes) }) }}
           </div>
         </div>
-        <div>
-          <v-row>
-            <v-col>
+        <v-btn class="filesystem-tools-toggle" size="small" variant="tonal" block :aria-expanded="toolsOpen"
+          :append-icon="toolsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="toolsOpen = !toolsOpen">
+          {{ t('filesystem.upload.uploadButton') }} · {{ t('filesystem.filter.search') }}
+        </v-btn>
+        <div :class="{ 'filesystem-tools-collapsed': !toolsOpen }">
+          <v-row align="center" density="compact">
+            <v-col cols="12" sm="5">
               <div>
-                <v-file-input v-model="uploadFile" density="comfortable" accept="*/*"
+                <v-file-input v-model="uploadFile" density="compact" hide-details accept="*/*"
                   :label="t('filesystem.upload.selectFile')"
                   prepend-icon="mdi-file-upload" class="upload-picker"
                   :disabled="readOnly || !hasClient || loading || busy || saving" />
               </div>
             </v-col>
-            <v-col>
+            <v-col cols="auto">
               <div>
                 <v-btn color="primary" variant="tonal"
                   :disabled="readOnly || !uploadFile || !hasClient || loading || busy || saving || uploadBlocked"
@@ -119,8 +128,8 @@
             </v-col>
           </v-row>
         </div>
-        <v-divider :thickness="2" class="mt-3"></v-divider>
-        <div v-if="files.length" class="filesystem-table__toolbar mt-4">
+        <div v-if="files.length" class="filesystem-table__toolbar mt-3"
+          :class="{ 'filesystem-tools-collapsed': !toolsOpen && !fileSearch && fileTypeFilter === 'all' }">
           <v-text-field v-model="fileSearch" :label="t('filesystem.filter.search')" variant="outlined"
             density="comfortable" clearable
             hide-details prepend-inner-icon="mdi-magnify"
@@ -134,7 +143,7 @@
         </div>
         <v-data-table :headers="fileTableHeaders" :items="filteredFiles" item-key="name"
           v-model:items-per-page="filesPerPage" v-model:page="filesPage" :items-per-page-options="filesPerPageOptions"
-          density="compact" class="filesystem-table mt-4">
+          density="compact" class="filesystem-table mt-2">
           <template #item.name="{ item }">
             <code>{{ formatFileName(unwrapItem(item).name) }}</code>
           </template>
@@ -199,6 +208,7 @@ const props = withDefaults(
   defineProps<{
     partitions?: FilesystemPartitionOption[];
     selectedPartitionId?: PartitionId | null;
+    lastReadAt?: number | null;
     files?: FilesystemEntry[];
     status?: string;
     loading?: boolean;
@@ -287,12 +297,13 @@ const emit = defineEmits<{
   (e: 'save'): void;
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
   const uploadFile = ref<File | null>(null);
 const dropQueue = ref<File[]>([]);
 const restoreInput = ref<HTMLInputElement | null>(null);
 const fileSearch = ref('');
+const toolsOpen = ref(false);
 const filesPerPage = ref(25);
 const filesPage = ref(1);
 const fileTypeFilter = ref<FileCategory>('all');
@@ -645,7 +656,34 @@ function previewLabel(name?: string): string {
 .filesystem-manager {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+}
+
+.filesystem-manager h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.filesystem-tools-toggle {
+  display: none;
+}
+
+@media (max-width: 650px) {
+  .filesystem-manager .filesystem-tools-toggle {
+    display: flex;
+    margin-bottom: 8px;
+  }
+
+  .filesystem-manager .filesystem-tools-collapsed {
+    display: none;
+  }
+}
+
+.filesystem-partition-select {
+  flex: 1 1 165px;
+  min-width: min(165px, 100%);
 }
 
 .filesystem-manager__controls {
@@ -687,8 +725,8 @@ function previewLabel(name?: string): string {
 .filesystem-usage {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: 3px;
+  margin-bottom: 8px;
 }
 
 .filesystem-usage__labels {
