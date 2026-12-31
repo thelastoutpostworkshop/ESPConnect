@@ -1,5 +1,7 @@
 import { reactive, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { partitionArchive } from '../utils/partitionArchive';
+import { transferMeter } from '../utils/flashFeedback';
 import { connectionLabel } from '../utils/connectionLabel';
 import type { FlashRange, InspectionReader } from '../services/deviceBackend';
 import type { AlertType, FlashPartitionOption, ProgressDialogState } from '../types/flash-firmware';
@@ -7,8 +9,9 @@ import type { AlertType, FlashPartitionOption, ProgressDialogState } from '../ty
 type FlashInspection =
   | { mode: 'md5'; offset: string; length: string; fromTable: boolean }
   | { mode: 'manual'; offset: string; length: string }
+  | { mode: 'compare'; partitions: readonly [FlashPartitionOption]; bytes: Uint8Array }
   | { mode: 'entire' }
-  | { mode: 'partition' | 'all-partitions' | 'used-flash'; partitions: readonly FlashPartitionOption[] };
+  | { mode: 'partition' | 'all-partitions' | 'archive' | 'used-flash'; partitions: readonly FlashPartitionOption[] };
 
 interface FlashFile extends FlashRange {
   name: string;
@@ -114,6 +117,8 @@ export function useFlashInspection(
       ? t('flashFirmware.inspection.calculating', { size: total.toLocaleString() })
       : t('flashFirmware.progress.preparingDownload');
     downloadProgress.label = preparing + ' · ' + connection;
+    const meter = transferMeter();
+    downloadProgress.transfer = undefined;
     downloadProgress.value = 0;
     downloadProgress.indeterminate = true;
     downloadProgress.visible = true;
@@ -137,6 +142,7 @@ export function useFlashInspection(
           const target = mode === 'entire'
             ? t('flashFirmware.inspection.pass', { number: rangeIndex + 1 })
             : files[rangeIndex].label;
+          downloadProgress.transfer = meter(bytesRead, totalBytes);
           downloadProgress.indeterminate = false;
           downloadProgress.value = Math.min(100, Math.floor(bytesRead * 100 / totalBytes));
           downloadProgress.label = t(rate ? 'flashFirmware.inspection.progress' : 'dialogs.usbReadProgress', {
@@ -148,9 +154,22 @@ export function useFlashInspection(
       if (!current()) return;
       signal.throwIfAborted();
       try {
-        files.forEach((file, index) => save(file.name, result[index]));
+        if (request.mode === 'compare') {
+          const bytes = request.bytes;
+          const equal = result[0].length === bytes.length && result[0].every((b, i) => b === bytes[i]);
+          statusType.value = equal ? 'success' : 'warning';
+          status.value = t(equal ? 'backupUx.same' : 'backupUx.different', { name: request.partitions[0].label });
+          return;
+        }
+        if (mode === 'archive') {
+          save('partitions.zip', partitionArchive(request.partitions, result));
+        } else {
+          files.forEach((file, index) => save(file.name, result[index]));
+        }
         statusType.value = 'success';
-        status.value = t('flashFirmware.inspection.complete', { count: files.length, size: total.toLocaleString() }) + ' · ' + connection;
+        status.value = (mode === 'archive'
+          ? t('flashUx.archiveSaved', { count: files.length })
+          : t('flashFirmware.inspection.complete', { count: files.length, size: total.toLocaleString() })) + ' · ' + connection;
       } catch {
         statusType.value = 'error';
         status.value = t('flashFirmware.inspection.saveFailed') + ' · ' + connection;

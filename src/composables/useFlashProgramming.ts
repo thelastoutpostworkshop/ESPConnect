@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { FlashChange, FlashSnapshot, InspectionReader } from '../services/deviceBackend';
 import type { AlertType, EraseFlashPayload, FlashPartitionOption, ProgressDialogState } from '../types/flash-firmware';
+import { transferMeter } from '../utils/flashFeedback';
 import { connectionLabel } from '../utils/connectionLabel';
 import { FirmwareTargetError, fitsFlash, flashNumber, sectorSize } from '../utils/flashProgram';
 
@@ -17,6 +18,7 @@ interface ProgrammingContext {
   confirm(options: {
     title: string; message: string; confirmText: string; cancelText: string; destructive: boolean;
   }): Promise<boolean>;
+  describeImpact(offset: number, length: number): string;
   refresh(snapshot: FlashSnapshot): void;
   failure(message: string): Promise<void>;
 }
@@ -76,12 +78,15 @@ export function useFlashProgramming(context: ProgrammingContext) {
     const programmer = current?.programmer;
     if (!programmer || active || confirming || context.blocked.value) return;
     const connection = connectionLabel(context.baud.value);
+    const entire = operation.kind === 'restore' || (operation.kind === 'write' && operation.eraseFirst);
+    const length = operation.kind === 'erase' ? operation.length : operation.file.size;
+    const impact = context.describeImpact(entire ? 0 : operation.offset, entire ? programmer.capacity : length);
     confirming = true;
     let approved: boolean;
     try {
       approved = await context.confirm({
         title, confirmText, cancelText: t('dialogs.cancel'), destructive: true,
-        message: [message, t('flashFirmware.programming.caution'), connection].join('\n\n'),
+        message: [message, impact, t('flashFirmware.programming.caution'), connection].join('\n\n'),
       });
     } finally {
       confirming = false;
@@ -100,7 +105,8 @@ export function useFlashProgramming(context: ProgrammingContext) {
     inProgress.value = true;
     stopDisabled.value = false;
     result.value = null;
-    Object.assign(dialog, { visible: true, value: 0, indeterminate: true, label: action + ' · ' + connection });
+    const meter = transferMeter();
+    Object.assign(dialog, { visible: true, transfer: undefined, value: 0, indeterminate: true, label: action + ' · ' + connection });
     let verified = false;
     try {
       let change: FlashChange;
@@ -128,6 +134,7 @@ export function useFlashProgramming(context: ProgrammingContext) {
         dialog.value = Math.floor(completed * 100 / total);
         verified = phase === 'refresh';
         dialog.indeterminate = verified;
+        dialog.transfer = verified ? undefined : meter(completed, total);
         stopDisabled.value = verified || completed === total;
         const label = verified ? t('flashFirmware.programming.refreshing') :
           action + ' ' + t('flashFirmware.programming.progress', {

@@ -5,6 +5,7 @@ export type ProgressDialogState = {
   value: number;
   label: string;
   indeterminate?: boolean;
+  transfer?: { speed: string; seconds: number };
 };
 
 export type FlashOffsetPreset = {

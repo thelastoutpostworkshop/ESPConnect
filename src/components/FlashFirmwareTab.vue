@@ -5,13 +5,65 @@
   <v-alert v-if="espstubTrial && !canProgram" type="info" variant="tonal" density="comfortable" class="mb-4">
     {{ t(chipName === 'ESP8266' ? 'flashFirmware.programming.readOnly8266' : 'flashFirmware.programming.unsupported') }}
   </v-alert>
+  <div class="d-flex flex-wrap align-center justify-space-between mb-3 ga-2">
+    <v-switch v-model="advanced" :label="t('backupUx.advanced')" color="primary" density="compact" hide-details />
+    <v-menu v-if="recentDownloads.length" :close-on-content-click="false" max-width="440">
+      <template #activator="{ props: trigger }">
+        <v-btn variant="text" prepend-icon="mdi-history" v-bind="trigger" data-testid="download-history">
+          {{ t('backupUx.history') }} ({{ recentDownloads.length }})
+        </v-btn>
+      </template>
+      <v-card max-height="380" class="overflow-y-auto">
+        <v-card-text>
+          <p class="text-medium-emphasis">{{ t('backupUx.metadata') }}</p>
+          <div v-for="(file, index) in recentDownloads" :key="index" class="mt-3 text-break">
+            <strong>{{ file.name }}</strong>
+            <div>{{ file.board }} · {{ file.size }} · {{ file.date }}</div>
+          </div>
+        </v-card-text>
+        <v-card-actions><v-btn @click="emit('clear-downloads')">{{ t('sessionLog.actions.clear') }}</v-btn></v-card-actions>
+      </v-card>
+    </v-menu>
+  </div>
   <v-card class="tools-card mb-6" variant="tonal" prepend-icon="mdi-archive-arrow-down" data-testid="tool-backup-card">
     <template v-slot:title>
-      <span class="font-weight-black">{{ t('flashFirmware.backup.title') }}</span>
+      <span class="font-weight-black">{{ t('flashUx.backup') }}</span>
     </template>
     <v-card-text class="tools-card__body">
 
+      <div v-if="espstubTrial" class="backup-scope backup-scope--full">
+        <div>
+          <strong>{{ t('flashUx.full') }}</strong>
+          <p class="text-body-2 text-medium-emphasis">{{ t('flashUx.verified') }}</p>
+        </div>
+        <v-btn color="primary" :disabled="busy || maintenanceBusy" data-testid="tool-backup-full"
+          prepend-icon="mdi-download" @click="emit('download-entire-flash')">
+          {{ t('flashFirmware.backup.downloadEntireFlash') }}
+        </v-btn>
+      </div>
       <div v-if="partitionOptions.length" class="partition-tools">
+        <div class="backup-scope">
+          <span class="text-body-2 text-medium-emphasis">{{ t('flashUx.usedHint') }}</span>
+          <v-btn color="primary" variant="tonal" :disabled="busy || maintenanceBusy"
+            prepend-icon="mdi-content-save" @click="emit('download-used-flash')">
+            {{ t('flashUx.used') }}
+          </v-btn>
+        </div>
+        <v-divider />
+        <div class="backup-scope">
+          <span class="text-body-2 text-medium-emphasis">{{ t('flashUx.archiveHint') }}</span>
+          <div class="tools-card__actions">
+            <v-btn color="primary" variant="tonal" :disabled="busy || maintenanceBusy"
+              data-testid="tool-backup-archive" prepend-icon="mdi-folder-zip-outline" @click="emit('download-archive')">
+              {{ t('flashUx.archive') }}
+            </v-btn>
+            <v-btn color="primary" variant="text" :disabled="busy || maintenanceBusy"
+              prepend-icon="mdi-select-group" @click="emit('download-all-partitions')">
+              {{ t('flashFirmware.backup.downloadAllPartitions') }}
+            </v-btn>
+          </div>
+        </div>
+        <v-divider class="mb-1" />
         <v-select :model-value="selectedPartition" :items="partitionOptions" item-title="label" item-value="value"
           :label="t('flashFirmware.backup.partitionLabel')" density="comfortable" clearable :disabled="busy || maintenanceBusy"
           @update:model-value="value => emit('update:selectedPartition', value)">
@@ -36,30 +88,30 @@
             <v-icon start>mdi-download-multiple</v-icon>
             {{ t('flashFirmware.backup.downloadSelectedPartition') }}
           </v-btn>
-          <v-btn color="error" variant="tonal" :disabled="flashWriteDisabled || selectedPartition === null"
-            @click="emit('erase-flash', { mode: 'partition', partition: selectedPartition })">
-            <v-icon start>mdi-delete-empty</v-icon>
-            {{ t('flashFirmware.backup.eraseSelectedPartition') }}
+          <v-btn color="primary" variant="text" prepend-icon="mdi-file-compare" data-testid="compare-partition"
+            :disabled="busy || maintenanceBusy || !comparisonTarget" @click="comparisonFile = null; comparisonOpen = true">
+            {{ t('backupUx.compare') }}
           </v-btn>
-          <v-btn color="primary" variant="text" :disabled="busy || maintenanceBusy"
-            @click="emit('download-all-partitions')">
-            <v-icon start>mdi-select-group</v-icon>
-            {{ t('flashFirmware.backup.downloadAllPartitions') }}
-          </v-btn>
-          <v-btn color="secondary" variant="text" :disabled="busy || maintenanceBusy"
-            @click="emit('download-used-flash')">
-            <v-icon start>mdi-content-save</v-icon>
-            {{ t('flashFirmware.backup.downloadFlashBackup') }}
-          </v-btn>
+          <v-dialog v-model="comparisonOpen" max-width="490">
+            <v-card :title="t('backupUx.compare')">
+              <v-card-text>
+                <p class="mb-2">{{ comparisonTarget?.label }}</p>
+                <p class="text-body-2 mb-4">{{ t('backupUx.readOnly', { size: comparisonTarget?.size }) }}</p>
+                <v-file-input accept=".bin" data-testid="compare-file" :label="t('backupUx.image')"
+                  :error-messages="comparisonFile && comparisonFile.size !== comparisonTarget?.size ? t('backupUx.size') : ''"
+                  @update:model-value="file => comparisonFile = Array.isArray(file) ? file[0] ?? null : file ?? null" />
+              </v-card-text>
+              <v-card-actions>
+                <v-btn @click="comparisonOpen = false">{{ t('dialogs.cancel') }}</v-btn>
+                <v-btn color="primary" :disabled="busy || maintenanceBusy || !comparisonFile || comparisonFile.size !== comparisonTarget?.size"
+                  @click="compare">{{ t('backupUx.compare') }}</v-btn>
+              </v-card-actions>
+            </v-card>
+          </v-dialog>
         </div>
-        <p v-if="espstubTrial" class="flash-tools__hint text-medium-emphasis">
-          {{ t('flashFirmware.backup.scopeHint', {
-            used: t('flashFirmware.backup.downloadFlashBackup'), full: t('flashFirmware.backup.downloadEntireFlash'),
-          }) }}
-        </p>
       </div>
       <v-divider v-if="partitionOptions.length" class="my-4" />
-      <v-row density="comfortable">
+      <v-row v-show="advanced" density="comfortable">
         <v-col cols="12" md="6">
           <v-text-field :model-value="flashReadOffset" :label="t('flashFirmware.backup.startOffset')" placeholder="0x0" density="comfortable"
             :disabled="busy || maintenanceBusy" @update:model-value="value => emit('update:flashReadOffset', value)" />
@@ -70,27 +122,36 @@
             @update:model-value="value => emit('update:flashReadLength', value)" />
         </v-col>
       </v-row>
-      <div class="tools-card__actions">
+      <div v-show="advanced" class="tools-card__actions">
         <v-btn color="primary" variant="tonal" :disabled="busy || maintenanceBusy" @click="emit('download-flash')">
           <v-icon start>mdi-download-box</v-icon>
           {{ t('flashFirmware.backup.downloadRegion') }}
         </v-btn>
-        <v-btn v-if="espstubTrial" color="primary" variant="tonal" :disabled="busy || maintenanceBusy"
-          data-testid="tool-backup-full" @click="emit('download-entire-flash')">
-          <v-icon start>mdi-download</v-icon>
-          {{ t('flashFirmware.backup.downloadEntireFlash') }}
-        </v-btn>
-        <v-btn color="error" variant="tonal" :disabled="flashWriteDisabled"
-          @click="emit('erase-flash', { mode: 'region', offset: flashReadOffset, length: flashReadLength })">
-          <v-icon start>mdi-select-remove</v-icon>
-          {{ t('flashFirmware.backup.eraseRegion') }}
-        </v-btn>
-        <v-btn color="error" variant="outlined" :disabled="flashWriteDisabled"
-          @click="emit('erase-flash', { mode: 'full' })">
-          <v-icon start>mdi-delete-sweep</v-icon>
-          {{ t('flashFirmware.backup.eraseEntireFlash') }}
-        </v-btn>
       </div>
+      <v-divider />
+      <details class="erase-tools">
+        <summary data-testid="tool-erase-toggle" class="text-error font-weight-medium">
+          <v-icon start>mdi-alert-outline</v-icon>{{ t('flashUx.erase') }}
+        </summary>
+        <div class="tools-card__actions mt-3">
+          <v-btn v-if="partitionOptions.length" color="error" variant="tonal"
+            :disabled="flashWriteDisabled || selectedPartition === null"
+            @click="emit('erase-flash', { mode: 'partition', partition: selectedPartition })">
+            <v-icon start>mdi-delete-empty</v-icon>
+            {{ t('flashFirmware.backup.eraseSelectedPartition') }}
+          </v-btn>
+          <v-btn v-show="advanced" color="error" variant="tonal" :disabled="flashWriteDisabled"
+            @click="emit('erase-flash', { mode: 'region', offset: flashReadOffset, length: flashReadLength })">
+            <v-icon start>mdi-select-remove</v-icon>
+            {{ t('flashFirmware.backup.eraseRegion') }}
+          </v-btn>
+          <v-btn color="error" variant="outlined" :disabled="flashWriteDisabled"
+            @click="emit('erase-flash', { mode: 'full' })">
+            <v-icon start>mdi-delete-sweep</v-icon>
+            {{ t('flashFirmware.backup.eraseEntireFlash') }}
+          </v-btn>
+        </div>
+      </details>
       <v-alert v-if="flashReadStatus" :type="flashReadStatusType" variant="tonal" density="comfortable" border="start"
         class="mt-3">
         {{ flashReadStatus }}
@@ -158,7 +219,7 @@
 
 
 
-  <v-card v-if="!espstubTrial || registerOptions.length" class="tools-card mt-6" variant="tonal" prepend-icon="mdi-chip" data-testid="tool-register-card">
+  <v-card v-show="advanced" v-if="!espstubTrial || registerOptions.length" class="tools-card mt-6" variant="tonal" prepend-icon="mdi-chip" data-testid="tool-register-card">
     <template v-slot:title>
       <span class="font-weight-black">{{ t('flashFirmware.registerAccess.title') }}</span>
     </template>
@@ -239,7 +300,7 @@
       </v-alert>
     </v-card-text>
   </v-card>
-  <v-card class="tools-card mt-6" variant="tonal" prepend-icon="mdi-shield-check-outline"
+  <v-card v-show="advanced" class="tools-card mt-6" variant="tonal" prepend-icon="mdi-shield-check-outline"
     data-testid="tool-integrity-card">
     <template v-slot:title>
       <span class="font-weight-black">{{ t('flashFirmware.integrity.title') }}</span>
@@ -304,6 +365,9 @@
         <div class="progress-dialog__label">
           {{ flashProgressDialog.label || t('flashFirmware.progress.preparingFlash') }}
         </div>
+        <div v-if="flashProgressDialog.transfer && !flashProgressDialog.indeterminate" class="text-caption">
+          {{ t('flashUx.rate', flashProgressDialog.transfer) }}
+        </div>
         <v-progress-linear :model-value="flashProgressDialog.value" height="24" color="primary" rounded striped
           :indeterminate="flashProgressDialog.indeterminate === true" />
       </v-card-text>
@@ -326,6 +390,9 @@
         <div class="progress-dialog__label">
           {{ downloadProgress.label || (computingMd5 ? t('flashFirmware.integrity.computeButton') : t('flashFirmware.progress.preparingDownload')) }}
         </div>
+        <div v-if="downloadProgress.transfer && !downloadProgress.indeterminate && !computingMd5 && !downloadStopping" class="text-caption">
+          {{ t('flashUx.rate', downloadProgress.transfer) }}
+        </div>
         <v-progress-linear :model-value="downloadProgress.value" height="24" color="primary" rounded striped
           :indeterminate="computingMd5 || downloadProgress.indeterminate === true" />
       </v-card-text>
@@ -341,7 +408,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type {
   AlertType,
@@ -357,6 +424,7 @@ import type {
 
 const props = withDefaults(
   defineProps<{
+    recentDownloads: { name: string; board: string; size: string; date: string }[];
     flashOffset: string;
     selectedPreset?: string | number | null;
     offsetPresets?: FlashOffsetPreset[];
@@ -454,6 +522,9 @@ const emit = defineEmits<{
   (e: 'download-flash'): void;
   (e: 'download-partition'): void;
   (e: 'download-all-partitions'): void;
+  (e: 'clear-downloads'): void;
+  (e: 'compare-partition', file: File): void;
+  (e: 'download-archive'): void;
   (e: 'download-used-flash'): void;
   (e: 'download-entire-flash'): void;
   (e: 'cancel-flash'): void;
@@ -462,6 +533,17 @@ const emit = defineEmits<{
   (e: 'select-register', value: string | null): void;
   (e: 'update:integrityPartition', value: PartitionOptionValue | null): void;
 }>();
+
+const advanced = ref(true);
+const comparisonOpen = ref(false);
+const comparisonFile = ref<File | null>(null);
+const comparisonTarget = computed(() => props.partitionOptions.find(p => p.value === props.selectedPartition));
+function compare() {
+  const file = comparisonFile.value;
+  if (!file || file.size !== comparisonTarget.value?.size) return;
+  comparisonOpen.value = false;
+  emit('compare-partition', file);
+}
 
 const { t } = useI18n();
 const registerBusy = computed(() => props.busy || props.maintenanceBusy);
@@ -560,6 +642,33 @@ function resolvePartitionColor(option: unknown): string {
 .download-progress {
   flex: 1 1 100%;
   min-width: 260px;
+}
+
+.backup-scope {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.backup-scope--full {
+  background: rgba(var(--v-theme-primary), 0.09);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.erase-tools summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+
+.tools-card__body .v-btn {
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+  padding-block: 8px;
+  max-width: 100%;
 }
 
 .partition-tools {

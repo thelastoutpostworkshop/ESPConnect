@@ -10,6 +10,8 @@ import vi from '../locales/vi';
 import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetifyTr, de as vuetifyDe, cs as vuetifyCs, es as vuetifyEs, vi as vuetifyVi } from 'vuetify/locale';
 
 import { boardUx } from '../locales/boardUx';
+import { flashUx } from '../locales/flashUx';
+import { backupUx } from '../locales/backupUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -63,41 +65,57 @@ export const i18n = createI18n({
   messages: {
     en: {
       boardUx: boardUx.en,
+      flashUx: flashUx.en,
+      backupUx: backupUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
     fr: {
       boardUx: boardUx.fr,
+      flashUx: flashUx.fr,
+      backupUx: backupUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
     zh: {
       boardUx: boardUx.zh,
+      flashUx: flashUx.zh,
+      backupUx: backupUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
     tr: {
       boardUx: boardUx.tr,
+      flashUx: flashUx.tr,
+      backupUx: backupUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
     de: {
       boardUx: boardUx.de,
+      flashUx: flashUx.de,
+      backupUx: backupUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
     cs: {
       boardUx: boardUx.cs,
+      flashUx: flashUx.cs,
+      backupUx: backupUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
     es: {
       boardUx: boardUx.es,
+      flashUx: flashUx.es,
+      backupUx: backupUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
     vi: {
       boardUx: boardUx.vi,
+      flashUx: flashUx.vi,
+      backupUx: backupUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },

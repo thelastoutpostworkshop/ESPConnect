@@ -263,6 +263,8 @@
                 :md5-result="md5Result" :md5-connection="md5Connection" :md5-status="md5Status" :md5-status-type="md5StatusType"
                 :flash-read-offset="flashReadOffset" :flash-read-length="flashReadLength"
                 :flash-read-status="flashReadStatus" :flash-read-status-type="flashReadStatusType"
+                :recent-downloads="recentDownloads" @clear-downloads="recentDownloads = []"
+                @compare-partition="comparePartition"
                 :partition-options="partitionDownloadOptions" :selected-partition="selectedPartitionDownload"
                 :integrity-partition="integrityPartition" :download-progress="downloadProgress"
                 @firmware-input="handleFirmwareInput" @flash="flashFirmware" @apply-preset="applyOffsetPreset"
@@ -275,6 +277,7 @@
                 @update:selected-partition="handleSelectPartition"
                 @update:integrity-partition="handleSelectIntegrityPartition" @download-flash="handleDownloadFlash"
                 @download-partition="handleDownloadPartition" @download-all-partitions="handleDownloadAllPartitions"
+                @download-archive="handleDownloadFlash({ mode: 'archive' })"
                 @download-used-flash="handleDownloadUsedFlash" @download-entire-flash="handleDownloadFlash({ mode: 'entire' })"
                 @cancel-flash="handleCancelFlash"
                 @erase-flash="handleEraseFlash" @cancel-download="handleCancelDownload"
@@ -781,6 +784,8 @@ import registerGuides from './data/register-guides.json';
 import { createSpiffsFromImage, SpiffsErrorCode } from './wasm/spiffs';
 import { useFlashInspection } from './composables/useFlashInspection';
 import { useFlashProgramming } from './composables/useFlashProgramming';
+import { affectedFlash, transferMeter } from './utils/flashFeedback';
+import { partitionArchive } from './utils/partitionArchive';
 import { flashNumber, sectorSize } from './utils/flashProgram';
 import { useFilesystemInspection } from './composables/useFilesystemInspection';
 import { useFatfsManager, useLittlefsManager, useSpiffsManager } from './composables/useFilesystemManagers';
@@ -2894,6 +2899,23 @@ function formatUsbBridge(info: SerialPortInfo | null | undefined): string | null
   return label || vendorHex;
 }
 
+// Keep only download metadata, in memory for this window. Browsers cannot confirm a file was saved.
+const recentDownloads = ref<{ name: string; board: string; size: string; date: string }[]>([]);
+function rememberDownload(name: string, length: number) {
+  recentDownloads.value.unshift({
+    name: sanitizeFileName(name, 'download'),
+    board: chipDetails.value?.name ?? '—',
+    size: formatBytes(length) ?? String(length),
+    date: new Date().toLocaleString(),
+  });
+  recentDownloads.value.splice(50);
+}
+
+function saveBackup(name: string, data: Uint8Array) {
+  saveBinaryFile(name, data);
+  rememberDownload(name, data.length);
+}
+
 // Trigger a binary download on the host.
 function saveBinaryFile(name: string, data: Uint8Array) {
   if (!data) return;
@@ -3927,11 +3949,12 @@ type DownloadFlashOptions = {
   label?: string;
   fileName?: string;
   suppressStatus?: boolean;
+  collect?: (image: Uint8Array) => void;
   onProgress?: (progress: WriteFilesystemProgress) => void;
 };
 
 type DownloadFlashPayload = {
-  mode: 'manual' | 'partition' | 'all-partitions' | 'used-flash' | 'entire' | 'custom';
+  mode: 'manual' | 'partition' | 'all-partitions' | 'archive' | 'used-flash' | 'entire' | 'custom';
   partition?: any;
   partitions?: any[];
   offset?: number;
@@ -4790,7 +4813,7 @@ const {
   md5Result, md5Connection, md5Status, md5StatusType, flashReadStatus, flashReadStatusType,
   downloadProgress, downloadCancelRequested, computingMd5, inspectFlash, stopInspection,
 } = useFlashInspection(
-  inspectionReader, inspectionBusy, maintenanceBusy, flashSizeBytes, inspectionBaud, saveBinaryFile,
+  inspectionReader, inspectionBusy, maintenanceBusy, flashSizeBytes, inspectionBaud, saveBackup,
   async () => {
     appendLog('Flash inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
     await disconnect();
@@ -4810,6 +4833,7 @@ const programming = reactive(useFlashProgramming({
   confirm: options => showConfirmation(filesystemDirty.value
     ? { ...options, message: options.message + '\n\n' + t('filesystem.edit.discard') }
     : options),
+  describeImpact,
   refresh: refreshProgrammedDevice,
   async failure(message) {
     appendLog('Flash operation interrupted or verification failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
@@ -6033,6 +6057,21 @@ const partitionDownloadOptions = computed(() => {
       };
     });
 });
+
+function describeImpact(offset: number, length: number | null) {
+  const { range, names } = affectedFlash(partitionDownloadOptions.value, offset, length ?? Infinity);
+  return [
+    length ? t('flashUx.affected', { range }) : t('flashFirmware.backup.eraseConfirmTitle'),
+    names.length ? names.join(', ') : t('flashUx.unmapped'),
+  ].join('\n');
+}
+
+// Legacy uploads may erase the edge sectors and pad the final transfer block.
+function legacyImpact(offset: number, length: number, blockSize: number) {
+  const start = Math.floor(offset / sectorSize) * sectorSize;
+  const paddedEnd = offset + Math.ceil(length / blockSize) * blockSize;
+  return describeImpact(start, Math.ceil(paddedEnd / sectorSize) * sectorSize - start);
+}
 
 const partitionOptionLookup = computed(() => {
   const map = new Map();
@@ -7354,16 +7393,22 @@ async function flashFirmware() {
 
   const firmwareLabel = firmwareName.value || 'selected firmware';
   const flashBaudLabel = loaderConnectionLabel();
+  const binary = firmwareBuffer.value;
+  const eraseFirst = eraseFlash.value;
   const confirmFlash = await showConfirmation({
-    title: 'Confirm Flash',
-    message:
-      `Flash ${firmwareLabel} at 0x${offsetNumber.toString(16).toUpperCase()}?\n` +
-      'This will overwrite the target region and may erase existing data.',
-    confirmText: 'Flash',
-    cancelText: 'Cancel',
+    title: t('flashFirmware.firmware.flashButton'),
+    message: [
+      t('flashFirmware.programming.writeMessage', {
+        file: firmwareLabel, size: binary.byteLength.toLocaleString(), offset: '0x' + offsetNumber.toString(16).toUpperCase(),
+      }),
+      eraseFirst ? t('flashFirmware.programming.eraseFirst') : '',
+      eraseFirst ? describeImpact(0, flashSizeBytes.value) : legacyImpact(offsetNumber, binary.byteLength, 4),
+    ].filter(Boolean).join('\n\n'),
+    confirmText: t('flashFirmware.firmware.flashButton'),
+    cancelText: t('dialogs.cancel'),
     destructive: true,
   });
-  if (!confirmFlash) {
+  if (!confirmFlash || loader.value !== loaderInstance || firmwareBuffer.value !== binary) {
     appendLog('Firmware flash cancelled by user.', '[ESPConnect-Warn]');
     return;
   }
@@ -7381,12 +7426,14 @@ async function flashFirmware() {
   appendLog(`Flashing ${firmwareLabel} at 0x${offsetNumber.toString(16)}...`);
 
   try {
-    const bytes = new Uint8Array(firmwareBuffer.value);
+    const bytes = new Uint8Array(binary);
+    const meter = transferMeter();
+    flashProgressDialog.transfer = undefined;
     const startTime = performance.now();
 
     await runLoaderOperation(async () => {
       const eraseFlashFn = (loaderInstance as ESPLoader & { eraseFlash?: () => Promise<void> }).eraseFlash;
-      if (eraseFlash.value && typeof eraseFlashFn === 'function') {
+      if (eraseFirst && typeof eraseFlashFn === 'function') {
         flashProgressDialog.label = `Erasing flash @ ${flashBaudLabel}...`;
         await eraseFlashFn.call(loaderInstance);
       }
@@ -7402,6 +7449,7 @@ async function flashFirmware() {
           flashProgress.value = clamped;
           flashProgressDialog.visible = true;
           flashProgressDialog.value = clamped;
+          flashProgressDialog.transfer = meter(written, total);
           const writtenLabel = written.toLocaleString();
           const totalLabel = total ? total.toLocaleString() : '';
           flashProgressDialog.label = total
@@ -7719,6 +7767,8 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
 
   downloadCancelRequested.value = false;
 
+  const meter = transferMeter();
+  downloadProgress.transfer = undefined;
   const chunkBuffers: Uint8Array[] = [];
   const chunkSize = Math.max(0x1000, Math.min(MAX_CHUNK_SIZE, length));
   let totalReceived = 0;
@@ -7741,6 +7791,7 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
           (_packet, received) => {
             const chunkReceived = Math.min(received, currentChunkSize);
             const overallReceived = chunkBase + chunkReceived;
+            if (!suppressStatus) downloadProgress.transfer = meter(overallReceived, length);
             const progressValue = length
               ? Math.min(100, Math.floor((overallReceived / length) * 100))
               : 0;
@@ -7829,6 +7880,10 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
       downloadCancelRequested.value = false;
     }
 
+    if (options.collect) {
+      options.collect(buffer);
+      return;
+    }
     const blob = new Blob([toArrayBuffer(buffer)], { type: 'application/octet-stream' });
     const baseName =
       fileName ||
@@ -7842,6 +7897,7 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
+    rememberDownload(finalName, buffer.length);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     if (!suppressStatus) {
@@ -7872,6 +7928,45 @@ async function downloadFlashRegion(offset: number, length: number, options: Down
     );
     return finalName;
   });
+}
+
+async function comparePartition(file: File) {
+  const target = partitionOptionLookup.value.get(selectedPartitionDownload.value);
+  if (!target || rowActionBlocked.value || target.size !== file.size) return;
+  const device = chipDetails.value;
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    if (device === chipDetails.value) showToast(t('backupUx.fileError'), { color: 'error' });
+    return;
+  }
+  if (device !== chipDetails.value || rowActionBlocked.value || target.value !== selectedPartitionDownload.value) return;
+  if (espstubTrial) {
+    await inspectFlash({ mode: 'compare', partitions: [target], bytes });
+    return;
+  }
+  if (!loader.value) return;
+  maintenanceBusy.value = true;
+  try {
+    await downloadFlashRegion(target.offset, target.size, {
+      label: target.baseLabel,
+      collect: image => {
+        if (device !== chipDetails.value) return;
+        const equal = image.length === bytes.length && image.every((b, i) => b === bytes[i]);
+        flashReadStatusType.value = equal ? 'success' : 'warning';
+        flashReadStatus.value = t(equal ? 'backupUx.same' : 'backupUx.different', { name: target.label });
+      },
+    });
+  } catch {
+    if (device === chipDetails.value) {
+      flashReadStatusType.value = 'warning';
+      flashReadStatus.value = t('backupUx.incomplete');
+    }
+  } finally {
+    downloadProgress.visible = false;
+    maintenanceBusy.value = false;
+  }
 }
 
 // Handle flash download flows (manual, partition, all, used, custom).
@@ -7925,7 +8020,7 @@ async function handleDownloadFlash(payload: DownloadFlashPayload = { mode: 'manu
       return;
     }
 
-    if (mode === 'all-partitions') {
+    if (mode === 'all-partitions' || mode === 'archive') {
       const partitions = ((payload && payload.partitions) || partitionDownloadOptions.value).filter(
         option => option.size > 0
       );
@@ -7938,18 +8033,24 @@ async function handleDownloadFlash(payload: DownloadFlashPayload = { mode: 'manu
       downloadProgress.value = 0;
       const connection = loaderConnectionLabel();
       downloadProgress.label = `Preparing ${partitions.length} partition download${partitions.length === 1 ? '' : 's'}... · ${connection}`;
+      const images: Uint8Array[] = [];
+      const totalBytes = partitions.reduce((sum, item) => sum + item.size, 0);
+      const meter = transferMeter();
+      let completedBytes = 0;
       let completed = 0;
       for (const option of partitions) {
         const partitionIndex = completed;
         const totalPartitions = partitions.length;
-        const partitionFraction = 1 / totalPartitions;
         await downloadFlashRegion(option.offset, option.size, {
           label: option.baseLabel,
           fileName: sanitizeFileName(option.baseLabel + '_' + option.offsetHex, 'partition'),
           suppressStatus: true,
+          collect: mode === 'archive' ? image => images.push(image) : undefined,
           onProgress: progress => {
             const partValue = Math.min(100, Math.max(0, progress?.value ?? 0));
-            const overall = Math.min(100, (partitionIndex + partValue / 100) * partitionFraction * 100);
+            const received = completedBytes + (progress.written ?? 0);
+            const overall = Math.min(100, received * 100 / totalBytes);
+            downloadProgress.transfer = meter(received, totalBytes);
             downloadProgress.visible = true;
             downloadProgress.value = overall;
             const progressLabel = progress?.label
@@ -7959,11 +8060,13 @@ async function handleDownloadFlash(payload: DownloadFlashPayload = { mode: 'manu
           },
         });
         completed += 1;
-        downloadProgress.value = Math.min(100, (completed / totalPartitions) * 100);
+        completedBytes += option.size;
+        downloadProgress.value = Math.min(100, completedBytes * 100 / totalBytes);
         downloadProgress.label = `Partition ${completed} of ${totalPartitions}: ${option.baseLabel} complete. · ${connection}`;
       }
+      if (mode === 'archive') saveBackup('partitions.zip', partitionArchive(partitions, images));
       downloadProgress.value = 100;
-      downloadProgress.label =
+      downloadProgress.label = mode === 'archive' ? t('flashUx.archiveSaved', { count: images.length }) :
         'Downloaded ' + partitions.length + ' partition' + (partitions.length === 1 ? '' : 's') + '. · ' + connection;
       downloadProgress.visible = false;
       flashReadStatusType.value = 'success';
@@ -8147,6 +8250,8 @@ async function eraseFlashRegion(offset: number, length: number, options: { label
   flashProgressDialog.visible = true;
   flashProgressDialog.indeterminate = false;
   flashProgressDialog.value = 0;
+  const meter = transferMeter();
+  flashProgressDialog.transfer = undefined;
   flashProgressDialog.label = baseLabel;
   flashCancelRequested.value = false;
 
@@ -8160,6 +8265,7 @@ async function eraseFlashRegion(offset: number, length: number, options: { label
       const written = Math.min(length, (seq + 1) * writeSize);
       const pct = Math.min(100, Math.floor((written / length) * 100));
       flashProgressDialog.value = pct;
+      flashProgressDialog.transfer = meter(written, length);
       flashProgressDialog.label = `${baseLabel} - ${pct}%`;
     }
     if (loaderInstance.IS_STUB) {
@@ -8185,6 +8291,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
     return;
   }
 
+  const writeSize = loaderInstance.getFlashWriteSize?.() ?? 0x4000;
   const mode = payload.mode ?? 'full';
 
   if (mode === 'partition') {
@@ -8203,7 +8310,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
         label: option.baseLabel,
         offset: option.offsetHex,
         size: option.sizeText,
-      }),
+      }) + '\n\n' + legacyImpact(option.offset, option.size, writeSize),
       confirmText: t('flashFirmware.backup.eraseConfirmButton'),
       cancelText: t('dialogs.cancel'),
       destructive: true,
@@ -8281,7 +8388,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
         label,
         offset: offsetHex,
         length: length.toLocaleString(),
-      }),
+      }) + '\n\n' + legacyImpact(offset, length, writeSize),
       confirmText: t('flashFirmware.backup.eraseConfirmButton'),
       cancelText: t('dialogs.cancel'),
       destructive: true,
@@ -8330,7 +8437,7 @@ async function handleEraseFlash(payload: EraseFlashPayload = { mode: 'full' }) {
 
   const confirmErase = await showConfirmation({
     title: t('flashFirmware.backup.eraseConfirmTitle'),
-    message: t('flashFirmware.backup.eraseConfirmMessage'),
+    message: t('flashFirmware.backup.eraseConfirmMessage') + '\n\n' + describeImpact(0, flashSizeBytes.value),
     confirmText: t('flashFirmware.backup.eraseConfirmButton'),
     cancelText: t('dialogs.cancel'),
     destructive: true,
@@ -8596,6 +8703,9 @@ onBeforeUnmount(() => {
 
 .confirmation-message {
   white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-height: 55vh;
+  overflow-y: auto;
 }
 
 .app-drawer {

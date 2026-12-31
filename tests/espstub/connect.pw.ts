@@ -2668,6 +2668,58 @@ async function checkBinary(file: Download, name: string, bytes: Buffer) {
   expect(readFileSync(await file.path()).equals(bytes), name).toBe(true);
 }
 
+test('Flash Tools compares a local partition image without downloads or writes', async ({ page }) => {
+  const { backup, files } = await openFlashTools(page, 'flash-erase');
+  await selectFlashPartition(page, backup);
+  const bytes = flashImage().subarray(0xd000, 0xe000);
+  for (const same of [true, false]) {
+    await backup.getByTestId('compare-partition').click();
+    const dialog = page.getByRole('dialog');
+    const input = dialog.getByTestId('compare-file').locator('input[type=file]');
+    const button = dialog.getByRole('button', { name: 'Compare image' });
+    await input.setInputFiles({ name: 'short.bin', mimeType: 'application/octet-stream', buffer: bytes.subarray(1) });
+    await expect(button).toBeDisabled();
+    const buffer = Buffer.from(bytes);
+    if (!same) buffer[0] ^= 1;
+    await input.setInputFiles({ name: 'copy.bin', mimeType: 'application/octet-stream', buffer });
+    await button.click();
+    await expect(backup).toContainText(same ? 'Image matches' : 'Image differs');
+  }
+  expect(files).toHaveLength(0);
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});
+
+test('Flash Tools exports one ZIP and previews a multi-partition change without writing', async ({ page }) => {
+  const { backup, files, forbidden } = await openFlashTools(page, 'flash-erase');
+  await expect(backup.getByRole('button', { name: 'Erase Entire Flash' })).toBeHidden();
+  await backup.getByTestId('tool-backup-archive').click();
+  await expect.poll(() => files.length).toBe(1);
+  expect(files[0].suggestedFilename()).toBe('partitions.zip');
+  const archive = readFileSync(await files[0].path());
+  expect(archive.readUInt32LE()).toBe(0x04034b50);
+  expect(archive.includes('partitions.csv')).toBe(true);
+  await page.getByTestId('download-history').click();
+  await expect(page.getByText('partitions.zip', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(archive.includes('0xD000_settings.bin')).toBe(true);
+  expect(archive.includes(flashImage().subarray(0xd000, 0xe000))).toBe(true);
+  const program = await selectBinary(page, Buffer.alloc(0x5000), '0xD000');
+  await program.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('0xD000 – 0x11FFF');
+  await expect(dialog).toContainText('settings (0xD000)');
+  await expect(dialog).toContainText('calibration (0x11000)');
+  await expect(dialog).not.toContainText('Bootloader');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByTestId('flash-erase-first').locator('input').check();
+  await program.click();
+  await expect(dialog).toContainText('0x0 – 0x1FFFF');
+  await expect(dialog).toContainText('Bootloader (0x0)');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
+
 test('Flash Tools downloads selected, all and used ranges and hashes a partition in one UART session per action', async ({ page }) => {
   const { backup, integrity, compute, files, forbidden } = await openFlashTools(page, 'flash-uart');
   const image = flashImage();
@@ -2682,6 +2734,7 @@ test('Flash Tools downloads selected, all and used ranges and hashes a partition
   await selectFlashPartition(page, backup);
   await expect(backup.getByPlaceholder('0x0', { exact: true })).toHaveValue('0xD000');
   await expect(backup.getByPlaceholder('0x100000')).toHaveValue('0x1000');
+  await backup.getByTestId('tool-erase-toggle').click();
   for (const name of ['Erase Selected Partition', 'Erase Flash Region', 'Erase Entire Flash']) {
     await expect(backup.getByRole('button', { name, exact: true })).toBeEnabled();
   }
@@ -2711,7 +2764,7 @@ test('Flash Tools downloads selected, all and used ranges and hashes a partition
     expect(all.has(name), name).toBe(true);
     await checkBinary(all.get(name)!, name, bytes);
   }
-  await backup.getByRole('button', { name: 'Download Flash Backup' }).click();
+  await backup.getByRole('button', { name: 'Download used range' }).click();
   await expect.poll(() => files.length).toBe(6);
   await checkBinary(files[5], 'used_flash_0x0.bin', image.subarray(0, 0x12000));
   await checkGuardedReads([[0, 0x12000]]);
@@ -2741,6 +2794,7 @@ test('ESP8266 Flash Tools read raw bytes, back up and hash without partition dis
   await expect(page.getByText(/Flash Tools on ESP8266/)).toBeVisible();
   await expect(page.getByTestId('tool-register-card')).toHaveCount(0);
   await expect(page.getByTestId('flash-program')).toBeDisabled();
+  await backup.getByTestId('tool-erase-toggle').click();
   await expect(backup.getByRole('button', { name: 'Erase Entire Flash' })).toBeDisabled();
   for (const card of [backup, integrity]) {
     await expect(card.locator('.v-select')).toHaveCount(0);
@@ -2989,7 +3043,11 @@ async function selectBinary(page: Page, buffer: Buffer, offset: string) {
 }
 
 async function confirmMutation(page: Page, button: Locator, name: string) {
+  if (name === 'Erase Flash' && !(await button.isVisible())) await page.getByTestId('tool-erase-toggle').click();
   await button.click();
+  if (['Flash Firmware', 'Erase Flash', 'Restore Entire Flash'].includes(name)) {
+    await expect(page.getByRole('dialog')).toContainText('Affected flash');
+  }
   await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
 }
 
@@ -3108,6 +3166,7 @@ test('Flash programming validates ranges and verifies both a region and a partit
   const { backup } = await openFlashTools(page, 'flash-erase');
   const offset = backup.getByPlaceholder('0x0', { exact: true });
   const length = backup.getByPlaceholder('0x100000');
+  await backup.getByTestId('tool-erase-toggle').click();
   const erase = backup.getByRole('button', { name: 'Erase Flash Region' });
   for (const [start, size] of [['0x10001', '4096'], ['0', '4095'], ['0', '4096x'], ['0x20000', '4096']]) {
     await offset.fill(start);
@@ -4001,6 +4060,7 @@ for (const [jedec, capacity, target] of [
     if (upper) await checkDiscovery(page, []);
     await page.getByText('Flash Tools', { exact: true }).click();
     const backup = page.getByTestId('tool-backup-card');
+    await backup.getByTestId('tool-erase-toggle').click();
     await expect(backup.getByRole('button', { name: 'Erase Entire Flash' })).toBeDisabled();
     await expect(page.getByTestId('firmware-input').locator('input[type=file]')).toBeDisabled();
     if (upper) {
@@ -4037,6 +4097,7 @@ test('reads 32 MiB LittleFS on ESP32-S3 with 0x1940EF but refuses every programm
   const backup = page.getByTestId('tool-backup-card');
   await selectFlashPartition(page, backup, 'spiffs');
   await expect(backup.getByPlaceholder('0x0', { exact: true })).toHaveValue('0x1910000');
+  await backup.getByTestId('tool-erase-toggle').click();
   for (const name of ['Erase Selected Partition', 'Erase Flash Region', 'Erase Entire Flash']) {
     await expect(backup.getByRole('button', { name, exact: true })).toBeDisabled();
   }
@@ -4091,6 +4152,7 @@ for (const [target, jedec] of [
     await expect(filesystemMenu(page, 'LittleFS')).toHaveClass(/v-list-item--disabled/);
     await page.getByText('Flash Tools', { exact: true }).click();
     const backup = page.getByTestId('tool-backup-card');
+    await backup.getByTestId('tool-erase-toggle').click();
     await expect(backup.getByRole('button', { name: 'Erase Entire Flash' })).toBeDisabled();
     await expect(page.getByTestId('firmware-input').locator('input[type=file]')).toBeDisabled();
     await backup.getByTestId('tool-backup-full').click();
