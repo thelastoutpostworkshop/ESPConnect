@@ -192,6 +192,18 @@ test('Partitions table shows rows', async ({ page }) => {
   await expect.poll(async () => page.locator('.partition-table-row').count()).toBeGreaterThan(2);
 });
 
+test('partition shortcuts respect the NVS subtype and select the matching application', async ({ page }) => {
+  await connectHappyPath(page);
+  await page.getByText('Partitions', { exact: true }).click();
+  const nvs = page.getByRole('row').filter({ hasText: 'fat_settings' });
+  await expect(nvs.getByRole('button', { name: 'Open files' })).toHaveCount(0);
+  await nvs.getByRole('button', { name: 'Inspect NVS' }).click();
+  await expect(page.locator('.nvs-inspector__summary')).toContainText('6 pages');
+  await page.getByText('Partitions', { exact: true }).click();
+  await page.getByRole('button', { name: 'App details' }).click();
+  await expect(page.locator('.apps-tab__target')).toContainText('Weather station');
+});
+
 test('legacy Apps keeps factory status and the extended descriptor scan', async ({ page }) => {
   await connectHappyPath(page);
   await page.getByText('Apps', { exact: true }).click();

@@ -6,6 +6,19 @@
         {{ t('sessionLog.title') }}
       </div>
       <div class="session-log-actions">
+        <v-btn variant="text" color="primary" size="small" prepend-icon="mdi-file-download-outline"
+          data-testid="session-report" @click="showReport = true">
+          {{ t('reportUx.title') }}
+        </v-btn>
+        <v-dialog v-model="showReport" max-width="470">
+          <v-card :title="t('reportUx.title')">
+            <v-card-text>{{ t('reportUx.description') }}</v-card-text>
+            <v-card-actions>
+              <v-btn @click="showReport = false">{{ t('dialogs.cancel') }}</v-btn>
+              <v-btn color="primary" @click="emit('export-report'); showReport = false">{{ t('reportUx.export') }}</v-btn>
+            </v-card-actions>
+          </v-card>
+        </v-dialog>
         <v-btn
           variant="tonal"
           color="primary"
@@ -57,6 +70,7 @@ const emit = defineEmits<SessionLogTabEmits>();
 const { t } = useI18n();
 
 const logSurface = ref<HTMLElement | null>(null);
+const showReport = ref(false);
 const copying = ref(false);
 const copyFeedback = ref<SessionLogCopyFeedback>({
   visible: false,
@@ -133,6 +147,7 @@ defineExpose({
 
 .session-log-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   font-weight: 600;
@@ -147,6 +162,7 @@ defineExpose({
 
 .session-log-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -164,6 +180,7 @@ defineExpose({
   font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: 0.9rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   color: rgba(226, 232, 240, 0.9);
 }

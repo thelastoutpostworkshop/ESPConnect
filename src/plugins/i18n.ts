@@ -13,6 +13,9 @@ import { boardUx } from '../locales/boardUx';
 import { flashUx } from '../locales/flashUx';
 import { backupUx } from '../locales/backupUx';
 import { filesUx } from '../locales/filesUx';
+import { monitorUx } from '../locales/monitorUx';
+import { healthUx } from '../locales/healthUx';
+import { reportUx } from '../locales/reportUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -69,6 +72,9 @@ export const i18n = createI18n({
       flashUx: flashUx.en,
       backupUx: backupUx.en,
       filesUx: filesUx.en,
+      monitorUx: monitorUx.en,
+      healthUx: healthUx.en,
+      reportUx: reportUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
@@ -77,6 +83,9 @@ export const i18n = createI18n({
       flashUx: flashUx.fr,
       backupUx: backupUx.fr,
       filesUx: filesUx.fr,
+      monitorUx: monitorUx.fr,
+      healthUx: healthUx.fr,
+      reportUx: reportUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
@@ -85,6 +94,9 @@ export const i18n = createI18n({
       flashUx: flashUx.zh,
       backupUx: backupUx.zh,
       filesUx: filesUx.zh,
+      monitorUx: monitorUx.zh,
+      healthUx: healthUx.zh,
+      reportUx: reportUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
@@ -93,6 +105,9 @@ export const i18n = createI18n({
       flashUx: flashUx.tr,
       backupUx: backupUx.tr,
       filesUx: filesUx.tr,
+      monitorUx: monitorUx.tr,
+      healthUx: healthUx.tr,
+      reportUx: reportUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
@@ -101,6 +116,9 @@ export const i18n = createI18n({
       flashUx: flashUx.de,
       backupUx: backupUx.de,
       filesUx: filesUx.de,
+      monitorUx: monitorUx.de,
+      healthUx: healthUx.de,
+      reportUx: reportUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
@@ -109,6 +127,9 @@ export const i18n = createI18n({
       flashUx: flashUx.cs,
       backupUx: backupUx.cs,
       filesUx: filesUx.cs,
+      monitorUx: monitorUx.cs,
+      healthUx: healthUx.cs,
+      reportUx: reportUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
@@ -117,6 +138,9 @@ export const i18n = createI18n({
       flashUx: flashUx.es,
       backupUx: backupUx.es,
       filesUx: filesUx.es,
+      monitorUx: monitorUx.es,
+      healthUx: healthUx.es,
+      reportUx: reportUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
@@ -125,6 +149,9 @@ export const i18n = createI18n({
       flashUx: flashUx.vi,
       backupUx: backupUx.vi,
       filesUx: filesUx.vi,
+      monitorUx: monitorUx.vi,
+      healthUx: healthUx.vi,
+      reportUx: reportUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },

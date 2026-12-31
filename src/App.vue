@@ -118,6 +118,11 @@
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
               <DeviceInfoTab :chip-details="chipDetails">
+                <template #after-summary>
+                  <StartupCheck v-if="espstubTrial && connected && !noIdfLayout"
+                    :available="!!startupBoard" :blocked="partitionActionBlocked" :dirty="filesystemDirty"
+                    :checking="startupChecking" :findings="startupResults" @check="checkStartup" />
+                </template>
                 <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
                   :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
               </DeviceInfoTab>
@@ -297,6 +302,9 @@
             <v-window-item value="console">
               <SerialMonitorTab :key="espstubTrial && connected ? 'connected' : 'console'"
                 :trial-baud="espstubTrial ? (trialNativeUsb ? null : monitorBaud) : undefined"
+                :recording="monitorRecording.state.value" :connected="connected"
+                @start-recording="monitorRecording.start" @stop-recording="monitorRecording.stop"
+                @save-recording="monitorRecording.save" @discard-recording="discardMonitorRecording"
                 :monitor-text="monitorText" :monitor-active="monitorActive"
                 :monitor-error="monitorError" :monitor-starting="monitorStarting" :can-start="canStartMonitor"
                 :can-command="canIssueMonitorCommands" @start-monitor="startMonitor" @stop-monitor="stopMonitor()"
@@ -305,7 +313,7 @@
             </v-window-item>
 
             <v-window-item value="log">
-              <SessionLogTab ref="sessionLogRef" :log-text="logText" @clear-log="clearLog" />
+              <SessionLogTab ref="sessionLogRef" :log-text="logText" @clear-log="clearLog" @export-report="exportSessionReport" />
             </v-window-item>
 
             <v-window-item value="about">
@@ -778,6 +786,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch 
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
+import StartupCheck from './components/StartupCheck.vue';
+import { headerSize, startupFindings, startupTarget, type StartupFinding } from './utils/startupCheck';
 import FlashFirmwareTab from './components/FlashFirmwareTab.vue';
 import AppsTab from './components/AppsTab.vue';
 import FilesystemManagerTab from './components/FilesystemManagerTab.vue';
@@ -851,6 +861,7 @@ import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsEntryType, Li
 import type { FormattedPartitionRow, PartitionSegment, PartitionTableEntry, UnusedFlashSummary } from './types/partitions';
 import type { SerialMonitorError } from './types/serial-monitor';
 import { reportsBusyPort, type MonitorCommands } from './services/serialMonitor';
+import { useMonitorRecording } from './composables/useMonitorRecording';
 import type { SessionLogTabRef } from './types/session-log';
 import type {
   AlertType,
@@ -1325,9 +1336,9 @@ function handleSelectLittlefsPartition(partitionId: string | number | null) {
     selectInspectedLittlefs(id);
     return;
   }
+  if (id === littlefsState.selectedId) return;
+  resetLittlefsState();
   littlefsState.selectedId = id;
-  littlefsState.client = null;
-  littlefsState.files = [];
   littlefsState.currentPath = '/';
   littlefsState.status = 'Loading LittleFS...';
   const partition =
@@ -2148,9 +2159,9 @@ function handleSelectFatfsPartition(partitionId: string | number | null) {
     selectInspectedFatfs(id);
     return;
   }
+  if (id === fatfsState.selectedId) return;
+  resetFatfsState();
   fatfsState.selectedId = id;
-  fatfsState.client = null;
-  fatfsState.files = [];
   fatfsState.currentPath = '/';
   fatfsState.status = 'Loading FATFS...';
   const partition =
@@ -3335,7 +3346,7 @@ function computeFatfsDiff() {
 function handleSelectNvsPartition(partitionId: string | number | null) {
   if (nvsState.loading) return;
   const id = normalizePartitionId(partitionId);
-  if (espstubTrial && id === nvsState.selectedId) return;
+  if (id === nvsState.selectedId) return;
   nvsState.selectedId = id;
   nvsState.issue = null;
   nvsState.result = null;
@@ -3418,9 +3429,9 @@ function handleSelectSpiffsPartition(partitionId: string | number | null) {
     return;
   }
   const id = normalizePartitionId(partitionId);
+  if (id === spiffsState.selectedId) return;
+  resetSpiffsState();
   spiffsState.selectedId = id;
-  spiffsState.client = null;
-  spiffsState.files = [];
   spiffsState.status = 'Loading SPIFFS...';
   const partition =
     (id != null ? spiffsPartitions.value.find(entry => entry.id === id) : null) ?? spiffsPartitions.value[0];
@@ -4537,7 +4548,8 @@ const fatfsPartitions = computed(() =>
       if (entry.detectedFilesystem) {
         return entry.detectedFilesystem === 'fatfs';
       }
-      return entry.subtype === 0x81 || label.includes('fat');
+      // A filesystem hint in a label must not expose a known NVS, SPIFFS or LittleFS region here.
+      return entry.subtype === 0x81 || (![0x02, 0x82, 0x83, 0x87].includes(entry.subtype) && label.includes('fat'));
     })
     .map(entry => ({
       id: entry.offset,
@@ -4559,6 +4571,7 @@ const hasFatfsPartitionSelected = computed(() => Boolean(fatfsSelectedPartition.
 const logBuffer = ref('');
 const monitorText = ref<string>('');
 const monitorActive = ref<boolean>(false);
+const monitorRecording = useMonitorRecording(monitorActive, saveBinaryFile);
 const monitorError = ref<SerialMonitorError>(null);
 const monitorStarting = ref<boolean>(false);
 const monitorAbortController = ref<AbortController | null>(null);
@@ -4732,7 +4745,8 @@ const navigationItems = computed(() => [
     icon: 'mdi-chip',
     disabled: !connected.value || maintenanceNavigationLocked.value || inspectionBusy.value,
   },
-  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line', disabled: espstubTrial && !connected.value },
+  { title: t('navigation.console'), value: 'console', icon: 'mdi-console-line',
+    disabled: espstubTrial && !connected.value && !monitorRecording.state.value.size },
   { title: t('navigation.log'), value: 'log', icon: 'mdi-clipboard-text-outline', disabled: false },
   {
     title: t('navigation.about'),
@@ -4765,12 +4779,16 @@ const partitionTargets = computed(() => {
   for (const entry of nvsPartitions.value) targets.set(entry.offset, 'nvs');
   for (const entry of spiffsPartitions.value) targets.set(entry.offset, 'spiffs');
   for (const entry of littleFsPartitions.value) targets.set(entry.offset, 'littlefs');
-  for (const entry of fatfsPartitions.value) targets.set(entry.offset, 'fatfs');
+  // The legacy FATFS menu also accepts name hints. Never let a label override a declared type on the map.
+  const fatOffsets = new Set(fatfsPartitions.value.map(p => p.offset));
+  for (const { offset, detectedFilesystem, subtype } of partitionTable.value) {
+    if (fatOffsets.has(offset) && (detectedFilesystem === 'fatfs' || subtype === 0x81)) targets.set(offset, 'fatfs');
+  }
   return targets;
 });
 const rowActionBlocked = computed(() => !connected.value || busy.value || inspectionBusy.value ||
   maintenanceNavigationLocked.value || maintenanceBusy.value || baudChangeBusy.value ||
-  flashInProgress.value || filesystemLoading.value || filesystemSaving.value || nvsState.loading ||
+  flashInProgress.value || appMetadataLoading.value || filesystemLoading.value || filesystemSaving.value || nvsState.loading ||
   spiffsState.busy || littlefsState.busy || fatfsState.busy);
 
 async function openPartitionTool(offset: number) {
@@ -4798,6 +4816,7 @@ async function openPartitionTool(offset: number) {
     if (state.selectedId !== offset || !connected.value) return;
   }
   activeTab.value = tab;
+  if (tab === 'nvs' && !espstubTrial && !nvsState.result && !nvsState.loading) void handleReadNvs();
 }
 
 function downloadFromMap(offset: number) {
@@ -5119,8 +5138,10 @@ watch(
       resetNvsState();
     }
     if (spiffsPartitions.value.length) {
-      if (!spiffsPartitions.value.some(partition => partition.id === spiffsState.selectedId)) {
-        spiffsState.selectedId = spiffsPartitions.value[0].id;
+      const selection = spiffsPartitions.value.find(partition => partition.id === spiffsState.selectedId);
+      if (!selection || (spiffsState.lastReadSize && spiffsState.lastReadSize !== selection.size)) {
+        resetSpiffsState();
+        spiffsState.selectedId = selection?.id ?? spiffsPartitions.value[0].id;
       }
       if (activeTab.value === 'spiffs') {
         void ensureSpiffsReady();
@@ -5129,8 +5150,10 @@ watch(
       resetSpiffsState();
     }
     if (littleFsPartitions.value.length) {
-      if (!littleFsPartitions.value.some(partition => partition.id === littlefsState.selectedId)) {
-        littlefsState.selectedId = littleFsPartitions.value[0].id;
+      const selection = littleFsPartitions.value.find(partition => partition.id === littlefsState.selectedId);
+      if (!selection || (littlefsState.lastReadSize && littlefsState.lastReadSize !== selection.size)) {
+        resetLittlefsState();
+        littlefsState.selectedId = selection?.id ?? littleFsPartitions.value[0].id;
       }
       if (activeTab.value === 'littlefs') {
         void ensureLittlefsReady();
@@ -5139,8 +5162,10 @@ watch(
       resetLittlefsState();
     }
     if (fatfsPartitions.value.length) {
-      if (!fatfsPartitions.value.some(partition => partition.id === fatfsState.selectedId)) {
-        fatfsState.selectedId = fatfsPartitions.value[0].id;
+      const selection = fatfsPartitions.value.find(partition => partition.id === fatfsState.selectedId);
+      if (!selection || (fatfsState.lastReadSize && fatfsState.lastReadSize !== selection.size)) {
+        resetFatfsState();
+        fatfsState.selectedId = selection?.id ?? fatfsPartitions.value[0].id;
       }
       if (activeTab.value === 'fatfs') {
         void ensureFatfsReady();
@@ -5475,6 +5500,43 @@ async function loadInspectedApps(reader: InspectionReader) {
     showToast(t('apps.inspection.readFailed'), { color: 'error' });
   } finally {
     if (reader === inspectionReader.value) appMetadataLoading.value = false;
+  }
+}
+
+const startupBoard = computed(() => startupTarget(chipDetails.value, flashSizeBytes.value));
+const startupResults = shallowRef<StartupFinding[]>([]);
+const startupChecking = ref(false);
+watch(inspectionReader, () => {
+  startupResults.value = [];
+  startupChecking.value = false;
+});
+
+async function checkStartup() {
+  const reader = inspectionReader.value;
+  const target = startupBoard.value;
+  if (!reader || !target || partitionActionBlocked.value || startupChecking.value || filesystemDirty.value) return;
+  startupResults.value = [];
+  startupChecking.value = maintenanceBusy.value = true;
+  try {
+    // No table is required to check the header of a board with blank flash.
+    const [header] = await reader.readFlash({
+      mode: 'regions', fromTable: false, ranges: [{ offset: target.offset, length: headerSize }],
+      signal: new AbortController().signal, onProgress() {},
+    });
+    if (reader !== inspectionReader.value) return;
+    const entries = partitionTable.value;
+    if (entries.some(entry => entry.type === 0)) await loadInspectedApps(reader);
+    if (reader !== inspectionReader.value) return;
+    startupResults.value = startupFindings(target, header, {
+      entries, offset: partitionTableOffset.value, invalid: !!partitionTableReadError.value,
+    }, appPartitions.value, recordedOta.value);
+  } catch {
+    if (reader !== inspectionReader.value) return;
+    appendLog('Startup inspection failed. Discarding the device snapshot.', '[ESPConnect-Warn]');
+    await disconnect();
+    showToast(t('flashFirmware.inspection.failed'), { color: 'error' });
+  } finally {
+    if (reader === inspectionReader.value) startupChecking.value = maintenanceBusy.value = false;
   }
 }
 
@@ -6174,7 +6236,9 @@ const activeLink = computed(() => {
 });
 const portActivity = computed(() => {
   if (monitorActive.value) return t('serialMonitor.status.live');
-  if (inspectionBusy.value || busy.value || maintenanceBusy.value || flashInProgress.value) return t('boardUx.working');
+  if (inspectionBusy.value || busy.value || maintenanceBusy.value || flashInProgress.value ||
+      monitorStarting.value || baudChangeBusy.value) return t('boardUx.working');
+  if (inspectionReader.value?.portRetained) return t('boardUx.held');
   return t(espstubTrial ? 'boardUx.released' : 'status.connected');
 });
 
@@ -6242,6 +6306,36 @@ const terminal = {
 };
 
 // Clear the session log buffer.
+// Only explicitly selected fields leave the session. Device strings, log lines, serial output,
+// MAC addresses, file names and partition labels can contain identifying or private data.
+function exportSessionReport() {
+  const report = {
+    version: APP_VERSION,
+    created: new Date().toISOString(),
+    backend: deviceBackend.kind,
+    connected: connected.value,
+    connectionIssue: connectionIssue.value,
+    board: connected.value && chipDetails.value ? {
+      chip: chipDetails.value.name,
+      interface: activeLink.value,
+      flashBytes: flashSizeBytes.value,
+      tableStatus: partitionTableReadError.value ? 'unreadable' : partitionTable.value.length ? 'present' : 'unavailable',
+      partitions: partitionTable.value.map(({ type, subtype, offset, size, detectedFilesystem, diskVersion, fatBits }) =>
+        ({ type, subtype, offset, size, detectedFilesystem, diskVersion, fatBits })),
+      applications: appMetadataLoaded.value ? appPartitions.value.map(({ offset, size, valid, erasedPrefix, descriptorFound }) =>
+        ({ offset, size, valid, erasedPrefix, descriptorFound })) : null,
+      ota: recordedOta.value?.status ?? null,
+      startup: startupResults.value.map(({ key, status }) => ({ check: key, status })),
+    } : null,
+    diagnostics: {
+      warningCount: (logText.value.match(/^v\S+ \S+ \[(?:ESPConnect-Warn|warn)\]/gim) ?? []).length,
+      errorCount: (logText.value.match(/^v\S+ \S+ \[(?:ESPConnect-Error|error)\]/gim) ?? []).length,
+      recentDownloadRequests: recentDownloads.value.length,
+    },
+  };
+  saveBinaryFile('ESPConnect-report.json', new TextEncoder().encode(JSON.stringify(report, null, 2)));
+}
+
 function clearLog() {
   terminal.clean();
 }
@@ -6325,6 +6419,7 @@ function serialPortsMatch(portA: SerialPort | null | undefined, portB: SerialPor
 // Decode monitor data chunks and buffer them for display while handling noise.
 function appendMonitorChunk(bytes: Uint8Array) {
   if (!bytes || !bytes.length) return;
+  monitorRecording.append(bytes);
   if (!monitorDecoder) {
     monitorDecoder = new TextDecoder();
   }
@@ -6437,7 +6532,7 @@ function prepareMonitorOutput() {
   monitorNoiseWarned = false;
 }
 
-function beginTrialMonitor() {
+function beginTrialMonitor(record: boolean) {
   const reader = inspectionReader.value;
   if (!reader) return;
   const controller = new AbortController();
@@ -6453,6 +6548,7 @@ function beginTrialMonitor() {
       if (inspectionReader.value !== reader || controller.signal.aborted) return;
       monitorCommands.value = commands;
       monitorActive.value = true;
+      if (record) monitorRecording.start();
       monitorStarting.value = false;
       appendLog(`Serial monitor started at ${link}.`, '[ESPConnect-Debug]');
     },
@@ -6518,25 +6614,35 @@ async function sendMonitorText(text: string) {
   }
 }
 
+async function discardMonitorRecording() {
+  if (await showConfirmation({
+    title: t('monitorUx.discard'),
+    message: t('monitorUx.confirmDiscard'),
+    confirmText: t('monitorUx.discard'),
+    cancelText: t('dialogs.cancel'),
+    destructive: true,
+  })) monitorRecording.discard();
+}
+
 // Kick off the serial monitor and adjust baud if needed.
-async function startMonitor() {
+async function startMonitor(record: boolean) {
   if (!canStartMonitor.value || monitorActive.value || monitorStarting.value) {
     return;
   }
-  if (espstubTrial) return beginTrialMonitor();
+  if (espstubTrial) return beginTrialMonitor(record);
   if (!transport.value) {
     appendLog('Monitor unavailable: transport not ready.', '[ESPConnect-Warn]');
     return;
   }
   monitorStarting.value = true;
   try {
-    await startMonitorFlow();
+    await startMonitorFlow(record);
   } finally {
     monitorStarting.value = false;
   }
 }
 
-async function startMonitorFlow() {
+async function startMonitorFlow(record: boolean) {
   previousMonitorBaud.value = currentBaud.value || lastFlashBaud.value || DEFAULT_FLASH_BAUD;
   if (currentBaud.value !== MONITOR_BAUD) {
     try {
@@ -6557,6 +6663,7 @@ async function startMonitorFlow() {
   const controller = new AbortController();
   monitorAbortController.value = controller;
   monitorActive.value = true;
+  if (record) monitorRecording.start();
   appendLog('Serial monitor started.', '[ESPConnect-Debug]');
   monitorTask = (async () => {
     try {
@@ -6901,7 +7008,6 @@ async function connect() {
 
   partitionTable.value = [];
   partitionTableReadError.value = null;
-  // Preserve the previous diagnostics when the port picker is cancelled.
   let switchingFromH2Uart = false;
 
   try {
@@ -6910,6 +7016,7 @@ async function connect() {
     showBootDialog.value = false;
     showGeneralErrorDialog.value = false;
     currentPort.value = await deviceBackend.requestPort();
+    // Start a new log only after port selection. Keep error context on manual retry.
     if (!connectionIssue.value) logBuffer.value = '';
     connectionIssue.value = null;
     appendLog('Serial port access granted.');
@@ -7357,6 +7464,7 @@ async function refreshPartitionTable(loaderInstance = loader.value) {
 }
 
 function applyFlashSnapshot({ reader, flashBytes, table }: FlashSnapshot) {
+  startupResults.value = [];
   inspectionReader.value = reader;
   flashSizeBytes.value = flashBytes ?? null;
   partitionTableOffset.value = table.status === 'ok' ? table.tableOffset : 0x8000;

@@ -1,6 +1,12 @@
 # Changelog
 
 ## 1.2.0 (Unreleased)
+### Interface and diagnostics
+- Navigate from the partition map to the selected volume, NVS data or application. Smaller windows now use a collapsible sidebar. Connection status distinguishes native USB, UART and retained inspector sessions.
+- Flash Tools can compare partition images, download partition archives with a CSV and CRC32 checksums, and show affected areas before confirming a write or erase.
+- ESPStub file managers show pending edits, per-file undo and the last read time. Device Info offers a read-only startup check for supported ESP32 boards.
+- Serial Monitor adds selectable line endings, optional local recording and a jump to the latest output. Session Log can export a diagnostic summary without raw logs or serial data.
+
 ### Development tooling
 - On `espstub-s3`, `npm run dev` now starts the [ESPStub trial](CONTRIBUTING.md#espstub-trial) on port 5183. `npm run dev:espstub` remains an alias. Use `npm run dev:legacy` for the previous backend. Production builds are unchanged.
 - The trial detects classic ESP32 over UART and ESP32-S3, H2 and C6 over UART or native USB Serial/JTAG. It supports Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools, SPIFFS Tools, Flash Tools and Serial Monitor.

@@ -473,6 +473,9 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetB
       return bytes;
     }
     if (offset === tableAddress && length === 3072) return partitionTable();
+    if (offset === (chipId === 0 ? 0x1000 : 0) && length === 24) {
+      return scenario === 'blank' ? new Uint8Array(length).fill(0xff) : words(0x03e9, 0x40381234, 0, chipId, 0, 0);
+    }
     const base = offset & ~0xfff;
     if (scenario.startsWith('nvs-') && (base === 0x312000 || base === 0x313000)) {
       if (scenario === 'nvs-unplug') window.trial.unplug();
@@ -1553,6 +1556,7 @@ test('retains the guided classic ESP32 inspector across NVS, Apps and OTA with a
 
 test('loads and previews LittleFS on the retained guided classic ESP32 inspector', async ({ page }) => {
   const { connected, forbidden } = await retainedClassic(page, 'lfs-assisted-uart');
+  await expect(page.getByTestId('connection-status')).toContainText('Inspector connected');
   await filesystemMenu(page, 'LittleFS').click();
   const table = page.locator('.v-window-item--active .filesystem-table');
   await expect(table).toContainText('hello.txt');
@@ -2308,6 +2312,70 @@ for (const [transport, target] of [['usb', 'ESP32-S3'], ['uart', 'ESP32-S3'], ['
     expect(forbidden).toEqual([]);
   });
 }
+
+test('a stopped recording remains available after USB disconnect without showing a UART session', async ({ page }) => {
+  const { start, output, nav, action } = await openMonitor(page, 'monitor-usb');
+  await page.getByRole('checkbox', { name: 'Record from start' }).check();
+  await start.click();
+  await expect(output).toContainText('Boot 1');
+  await page.getByTestId('disconnect-btn').click();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await nav('Serial Monitor').click();
+  await expect(action('Save recording')).toBeEnabled();
+  await expect(page.locator('.monitor-card__subtitle')).toHaveCount(0);
+  await expect(start).toBeDisabled();
+});
+
+test('Serial Monitor records incoming bytes independently of filters, pause and scroll position', async ({ page }) => {
+  const { action, forbidden, input, nav, output, start, stop } = await openMonitor(page, 'monitor-usb');
+  await page.getByRole('checkbox', { name: 'Record from start' }).check();
+  await start.click();
+  await expect(output.locator('.ansi-fg-32')).toHaveText('Boot 1 ☃');
+  const filter = page.getByPlaceholder('Filter output');
+  await filter.fill('absent line');
+  await expect(page.locator('.monitor-terminal__empty')).toHaveText('No lines match this filter.');
+  await action('Pause').click();
+  await page.evaluate(() => window.trial.emitText('private rx\r\n'));
+  await filter.clear();
+  await expect(output).not.toContainText('private rx');
+  await action('Resume').click();
+  await expect(output).toContainText('private rx');
+
+  for (const ending of ['CR', 'CRLF', 'None']) {
+    await page.getByTestId('monitor-line-ending').click();
+    await page.getByRole('option', { name: ending, exact: true }).click();
+    await input.fill('tx-' + ending);
+    await input.press('Enter');
+  }
+  await expect.poll(() => page.evaluate(() => window.trial.monitorTx)).toEqual([...Buffer.from('tx-CR\rtx-CRLF\r\ntx-None')]);
+
+  const burst = 'serial data\n'.repeat(2000);
+  await page.evaluate(text => window.trial.emitText(text), burst);
+  await expect(output).toContainText('serial data');
+  await expect(output).not.toContainText('private rx');
+  await page.locator('.monitor-terminal').evaluate(el => el.scrollTo(0, 0));
+  await expect(action('Jump to latest')).toBeVisible();
+  await page.evaluate(() => window.trial.emitText('latest\n'));
+  await expect(output).not.toContainText('latest');
+  await action('Jump to latest').click();
+  await expect(output).toContainText('latest');
+  await action('Clear').click();
+  await stop.click();
+  const saving = page.waitForEvent('download');
+  await action('Save recording').click();
+  const file = await saving;
+  expect(file.suggestedFilename()).toMatch(/^serial-.*\.log$/);
+  expect(readFileSync(await file.path(), 'utf8')).toBe(
+    '\x1b[32mBoot 1 ☃\x1b[0m <b>raw</b>\r\nprivate rx\r\n' + burst + 'latest\n',
+  );
+  await action('Discard recording').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard recording' }).click();
+  await expect(action('Save recording')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Record from start' })).not.toBeChecked();
+  await nav('Session Log').click();
+  await expect(page.locator('.log-output')).not.toContainText(/private rx|tx-CR|serial data/);
+  expect(forbidden).toEqual([]);
+});
 
 test('ESP8266 Serial Monitor releases the port before a new raw flash read', async ({ page }) => {
   const { forbidden, output, start, stop, nav } = await openMonitor(page, 'monitor-uart', undefined, 'ESP8266');
@@ -3579,6 +3647,10 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
     await expect(table).toContainText('review.txt');
     await confirmMutation(page, fsButton(table, 'Delete hello.txt'), 'Confirm');
     await expect(filesystemMenu(page, fs).locator('.v-chip')).toHaveText('2');
+    await page.getByText('Device Info', { exact: true }).click();
+    await expect(page.getByTestId('startup-check')).toContainText('Save or undo');
+    await expect(page.getByRole('button', { name: 'Check startup' })).toBeDisabled();
+    await filesystemMenu(page, fs).click();
     await fsButton(panel, 'Review changes (2)').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Removed');
@@ -4544,6 +4616,22 @@ async function downloadBytes(page: Page, table: Locator, name: string) {
   return readFileSync(await file.path());
 }
 
+test('Session report excludes identifying strings and needs no new board read', async ({ page }) => {
+  await connect(page, 'spi-usb');
+  await expect(page.getByTestId('device-summary')).toContainText(/aa:bb:cc:dd:ee:ff/i);
+  await page.getByText('Session Log', { exact: true }).click();
+  await page.getByTestId('session-report').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save JSON' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('ESPConnect-report.json');
+  const data = readFileSync(await file.path(), 'utf8');
+  expect(data).not.toMatch(/aa:bb|trial_factory|hello.txt|ESPConnect-Debug|projectName|macAddress/i);
+  expect(JSON.parse(data).board.chip).toBe('ESP32-S3');
+  expect(JSON.parse(data).board.partitions.length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+});
+
 test('routes by detected format and offset and explains unknown data without writing', async ({ page }) => {
   await connect(page, 'spi-usb');
   await expect(page.getByTestId('connection-link')).toContainText('USB Serial/JTAG');
@@ -4754,6 +4842,36 @@ for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'apps
     expect(forbidden).toEqual([]);
   });
 }
+
+test('Startup check reads C3 boot and application headers only on request', async ({ page }) => {
+  const forbidden = await connect(page, 'usb', undefined, 'ESP32-C3');
+  const card = page.getByTestId('startup-check');
+  await expect(card).toBeVisible();
+  expect(await page.evaluate(() => window.trial.reads)).toEqual([[0xc000, 3072]]);
+  await card.getByRole('button', { name: 'Check startup' }).click();
+  await expect(card).toContainText('header at 0x0 matches this chip');
+  await expect(card).toContainText('2 recognized · 1 erased');
+  await expect(card).toContainText('ota_1');
+  const snapshot = await page.evaluate(() => window.trial);
+  expect(snapshot.reads[1]).toEqual([0, 24]);
+  expect(snapshot.mutations).toEqual([]);
+  await page.getByText('Apps', { exact: true }).click();
+  await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(snapshot.opens);
+  expect(forbidden).toEqual([]);
+});
+
+test('Startup check can distinguish a blank header without a partition table', async ({ page }) => {
+  const forbidden = await connect(page, 'blank');
+  const card = page.getByTestId('startup-check');
+  await card.getByRole('button', { name: 'Check startup' }).click();
+  await expect(card).toContainText('header at 0x0 is erased');
+  await expect(card).toContainText('No ESP-IDF partition table');
+  const snapshot = await page.evaluate(() => window.trial);
+  expect(snapshot.reads).toEqual([[0, 24]]);
+  expect(snapshot.mutations).toEqual([]);
+  expect(forbidden).toEqual([]);
+});
 
 for (const scenario of ['blank', 'invalid'] as const) {
   test('keeps the summary for a responsive board with ' + scenario + ' flash', async ({ page }) => {

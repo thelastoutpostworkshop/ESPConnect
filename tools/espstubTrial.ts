@@ -307,6 +307,7 @@ function createReader(
         return exit;
       });
     },
+    get portRetained() { return !!connection?.active; },
     flashReadLimit: readLimit,
     programmer,
     // These sessions use the ROM directly. No flash layout or RAM upload is needed.

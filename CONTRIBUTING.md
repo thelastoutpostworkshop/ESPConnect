@@ -62,15 +62,21 @@ Inspection resets the board, uploads the matching RAM inspector, and collects De
 
 UART sessions start at 115200 baud for ROM identification, except CH343 (`1a86:55d3`) which synchronizes at the selected speed. The trial limits transfers to **460800** on CH340 and **921600** on CP2102 (`10c4:ea60`). These are connection settings. The CP2102 family shares a USB identifier and the tested board rejected an upload at 1500000. For faster transfers on ESP32 targets, the trial asks the ROM to switch, reopens the same port without another reset and verifies the chip, security and MAC before uploading the assembly stub. On ESP8266 the RAM inspector changes speed after upload. The trial then verifies the MAC, flash ID and chip identity again. The rate change needs no extra button press. At **115200** the original port stays open through the transfer. Register Access uses the ROM entry speed. Disconnect restores any higher preference.
 
-The default UART preference is 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
+The default UART preference is 921600 baud. Use **Baud rate** before connecting or while idle to select 115200, 460800, 921600 or 1500000. The next inspection or Flash Tools operation uses the selected rate. Cached files remain available. If the bridge has trouble connecting or reading, choose a lower rate and retry. On native USB, **Next UART baud rate** lets you set your next UART rate while connected. Changing it leaves the USB session untouched. The selector is locked during active operations and live monitoring. Device Info and read progress show **USB Serial/JTAG**. Web Serial still opens with a nominal 115200 port setting. The next UART connection on this page uses your selected rate.
 
 #### Connection diagnostics
+
+Use **Device Info → Check startup** to read the bootloader header and inspect the application headers and OTA selection on a supported ESP32 with known capacity and disabled flash encryption. Save or undo pending file changes first. The check can reset the board. A matching header alone cannot confirm that an application runs.
+
+**Session Log → Session report** downloads a local JSON summary with connection status, partition offsets, available startup findings and diagnostic counts. It omits MAC addresses, partition names, file contents, raw logs and serial traffic. Review it before sharing.
 
 For a connection failure, collect the browser and OS versions, board model, selected port type and the **Session Log** from port selection through the failure. Look for USB vendor and product IDs, sync and transfer rates, reset method, ROM SYNC attempts, chip detection and the last command. The failure summary includes elapsed time and transmitted and received byte counts. Redact private details before sharing. Keep device identifiers, raw serial output, NVS data and flash contents out of reports and test fixtures.
 
 A UART `FramingError` or `BreakError` during ROM SYNC can invalidate the Web Serial reader. If the browser provides a new stream, ESPStub replaces the reader and retries SYNC on the same port. A subsequent successful SYNC means recovery worked. A framing error after SYNC stops the operation. To reproduce both cases without hardware, run `npm run test:espstub -- --grep "ESP8266 CP2102"`.
 
 #### ESP32 partitions and filesystems
+
+In **Partitions**, select a colored segment to highlight the matching row. Use **Open files**, **Inspect NVS** or **App details** to go to the tool for that offset. The download icon requests a raw partition image.
 
 In **Partitions**, compare **Subtype** with **Detected filesystem**. The subtype comes from the partition table. Connect and subsequent refreshes sample signatures to recognize LittleFS versions, SPIFFS and FAT widths. When all samples are `0xFF`, the row offers **Check if erased**. The inspector checks the entire physical range only when requested. You can cancel and retry. A completed check is remembered for this connection and layout.
 
@@ -108,6 +114,8 @@ Opening folders, previewing files, downloading and returning to a loaded tab use
 
 **Editing a filesystem**
 
+The sidebar badge counts pending changes for each loaded volume. Choose **Review changes** to check the draft, undo individual files or discard the entire draft. Undo stays local. **Technical details** shows the filesystem geometry.
+
 Upload files, drop a folder, rename an entry or delete a file in the existing Files card. LittleFS and FATFS also support creating, renaming and deleting empty directories. SPIFFS stores flat file names and uses path prefixes for navigation. A dropped SPIFFS folder contributes files only. Changes stay in the browser and previews reflect the draft.
 
 **Backup** downloads the original partition, including unused bytes, even after edits. Keep this image private. **Restore Image** stages a compatible backup of the same size, format and geometry. **Format** stages an empty filesystem. FAT uses a quick format, so old contents can remain in unallocated clusters. Formatting preserves the LittleFS disk version and filename limit and uses the standard file and attribute limits.
@@ -129,7 +137,9 @@ Native USB tests on the 32 MiB S3 verified all six partition entries, Apps and O
 In **Flash Tools**, downloads and checksums use the read-only inspector. The progress dialog and result show the UART rate in use or **USB Serial/JTAG**. Changing the rate later leaves earlier results intact. Keep downloaded binaries private. They may contain credentials.
 
 - **Download Selected Partition** reads one entry. **Download All Partitions** requests a separate file for each listed entry, including the bootloader and partition table, after all reads succeed. Allow multiple downloads in the browser if prompted.
-- **Download Flash Backup** covers the span from the first reserved or partition byte through the end of the last partition, including gaps.
+- **Partitions as ZIP** combines individual partition images with a CSV containing offsets, sizes and CRC32 checksums. Use **Download Entire Flash** for a single restore image.
+- **Compare image** reads the selected partition and compares it byte for byte with an equally sized local file. **Recent downloads** lists requests in this window. It keeps only metadata and cannot confirm that the browser saved the file.
+- **Download used range** covers the span from the first reserved or partition byte through the end of the last partition, including gaps.
 - **Download Flash Region** and **Compute MD5** accept decimal or hexadecimal offsets and positive lengths. The inspector computes MD5 on the board. The range must fit within both the detected flash capacity and the inspector's read limit.
 - **Download Entire Flash** includes unused space. It compares two full reads in one session before offering a single binary. Progress counts bytes across both passes. Full backups require the entire flash to fit within the inspector's read limit.
 
@@ -142,8 +152,8 @@ Without a valid partition table, the trial still supports raw regions, full back
 **Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2, ESP32-C3 and ESP32-C6 devices with a supported flash ID and a raw capacity code from `0x10` to `0x18` (up to 16 MiB), plus the three writable S3 IDs above. The writer must successfully read the last byte on a 32 MiB device before the first erase. Every action needs confirmation.
 
 - **Flash Firmware** writes a nonempty `.bin` file at a decimal or hexadecimal byte offset. A partition preset limits the file to the selected partition. On a blank device enter the offset manually. Ordinary writes preserve bytes outside the image, including partial sectors. **Erase entire flash before writing** erases the data outside the image too.
-- Choose **Erase Selected Partition**, **Erase Flash Region** or **Erase Entire Flash** as needed. A custom offset and length must both be multiples of 4,096 bytes. Erasing the entire chip removes the installed application.
-- To restore, choose a trusted full-chip `.bin` from this board in the same file picker. An exact capacity match locks the offset at zero and changes the button to **Restore Entire Flash**. The writer verifies the bootloader header sector last. The classic ESP32 bootloader preset starts at `0x1000`. The other three writable targets use `0x0`. This works even when the partition table is missing. The trial checks full backup sizes against ESPConnect’s original filenames when available. A raw file cannot prove which board it came from.
+- Expand **Erase flash** and choose **Erase Selected Partition**, **Erase Flash Region** or **Erase Entire Flash** as needed. A custom offset and length must both be multiples of 4,096 bytes. Erasing the entire chip removes the installed application.
+- To restore, choose a trusted full-chip `.bin` from this board in the same file picker. An exact capacity match locks the offset at zero and changes the button to **Restore Entire Flash**. The writer verifies the bootloader header sector last. The classic ESP32 bootloader preset starts at `0x1000`. The other four writable targets use `0x0`. This works even when the partition table is missing. The trial checks full backup sizes against ESPConnect’s original filenames when available. A raw file cannot prove which board it came from.
 
 For a full restore, a write at offset zero or a write at the start of an application partition, the trial checks the chip ID in a recognizable ESP firmware header. It rejects a conflicting ID before loading the writer. Raw data and files without a recognizable header carry no such check. Always verify the file and destination.
 
@@ -171,7 +181,9 @@ node --import tsx ../ESPConnect-espstub-s3/tests/espstub/esp8266.hardware.ts POR
 
 After **Connect**, open **Serial Monitor**. For UART, set **Monitor baud rate** to match the installed firmware before starting. It defaults to 115200 and is independent of the Flash Tools rate. Native USB uses USB Serial/JTAG and ignores the UART setting.
 
-**Start** opens the same port and resets the board into its application. **Reset** repeats the pulse without closing the port. **Pause** freezes the display while input continues. **Send** and Enter transmit a line of UTF-8 text. Ctrl+C in the input sends byte `0x03`. These commands go directly to the running firmware.
+**Start** opens the same port and resets the board into its application. **Reset** repeats the pulse without closing the port. **Pause** freezes the display while input continues. **Send** and Enter send UTF-8 text followed by the chosen line ending (LF by default, CR, CRLF or none). Scroll up to hold the current view and choose **Jump to latest** to resume following output. Ctrl+C in the input sends byte `0x03`. These commands go directly to the running firmware.
+
+Choose **Record from start** or begin recording during a live session. The optional recording includes incoming bytes, even filtered lines and ANSI sequences, up to 16 MiB. It stops on disconnect. Save the recording before closing or reloading the window. The log can contain private data.
 
 **Stop** releases both streams, retains the terminal history and leaves the application running. The next inspection checks device identity again. If the port is busy, release it and try again. If the board disappears, the selection changes or the port cannot be released, reconnect and inspect again. **Disconnect** clears the monitor.
 

@@ -12,6 +12,7 @@ export type SessionLogTabProps = {
 
 export type SessionLogTabEmits = {
   (e: 'clear-log'): void;
+  (e: 'export-report'): void;
 };
 
 export type SessionLogTabRef = {

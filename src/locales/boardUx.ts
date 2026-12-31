@@ -1,5 +1,6 @@
 export const boardUx = {
   en: {
+    held: 'Inspector connected',
     actions: 'Actions',
     open: 'Open files',
     nvs: 'Inspect NVS',
@@ -19,6 +20,7 @@ export const boardUx = {
     repeated: 'Repeated USB disconnects. Check power and the cable. On ESP32 boards with BOOT and RESET, hold BOOT, tap RESET, then release BOOT and reconnect to inspect startup.',
   },
   fr: {
+    held: 'Inspecteur connecté',
     actions: 'Actions',
     open: 'Fichiers',
     nvs: 'Inspecter NVS',
@@ -38,6 +40,7 @@ export const boardUx = {
     repeated: 'Déconnexions USB répétées. Vérifiez câble et alimentation. Sur ESP32, maintenez BOOT, appuyez sur RESET puis relâchez BOOT. Reconnectez la carte pour vérifier le démarrage.',
   },
   zh: {
+    held: '检查器已连接',
     actions: '操作',
     open: '打开文件',
     nvs: '查看 NVS',
@@ -57,6 +60,7 @@ export const boardUx = {
     repeated: 'USB 反复断开。请检查供电和线缆。若 ESP32 有 BOOT 和 RESET，按住 BOOT，按一下 RESET，再松开 BOOT 并重新连接检查启动情况。',
   },
   tr: {
+    held: 'İnceleyici bağlı',
     actions: 'İşlemler',
     open: 'Dosyaları aç',
     nvs: 'NVS incele',
@@ -76,6 +80,7 @@ export const boardUx = {
     repeated: 'USB sürekli kesiliyor. Gücü ve kabloyu kontrol edin. ESP32’de BOOT tuşunu basılı tutup RESET’e basın, BOOT’u bırakın ve yeniden bağlanın.',
   },
   de: {
+    held: 'Inspektor verbunden',
     actions: 'Aktionen',
     open: 'Dateien öffnen',
     nvs: 'NVS prüfen',
@@ -95,6 +100,7 @@ export const boardUx = {
     repeated: 'USB mehrfach getrennt. Stromversorgung und Kabel prüfen. Am ESP32 BOOT halten, RESET antippen, BOOT loslassen und zum Prüfen des Starts neu verbinden.',
   },
   cs: {
+    held: 'Inspektor připojen',
     actions: 'Akce',
     open: 'Otevřít soubory',
     nvs: 'Prohlédnout NVS',
@@ -114,6 +120,7 @@ export const boardUx = {
     repeated: 'USB se opakovaně odpojuje. Zkontrolujte napájení a kabel. Na ESP32 podržte BOOT, stiskněte RESET, uvolněte BOOT a znovu se připojte.',
   },
   es: {
+    held: 'Inspector conectado',
     actions: 'Acciones',
     open: 'Abrir archivos',
     nvs: 'Examinar NVS',
@@ -133,6 +140,7 @@ export const boardUx = {
     repeated: 'USB se desconecta repetidamente. Comprueba el cable y la alimentación. En ESP32 mantén BOOT, pulsa RESET, suelta BOOT y vuelve a conectar para revisar el arranque.',
   },
   vi: {
+    held: 'Đang kết nối bộ kiểm tra',
     actions: 'Thao tác',
     open: 'Mở tệp',
     nvs: 'Xem NVS',

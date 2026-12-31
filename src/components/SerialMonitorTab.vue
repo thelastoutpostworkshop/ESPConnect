@@ -27,7 +27,7 @@
             prepend-icon="mdi-play-circle"
             :disabled="monitorActive || !canStart || monitorStarting"
             :loading="monitorStarting"
-            @click="emit('start-monitor')"
+            @click="emit('start-monitor', recordOnStart)"
           >
             {{ t('serialMonitor.actions.start') }}
           </v-btn>
@@ -67,7 +67,7 @@
             variant="text"
             size="small"
             prepend-icon="mdi-eraser"
-            :disabled="!hasMonitorOutput"
+            :disabled="!monitorText"
             @click="emit('clear-monitor')"
           >
             {{ t('serialMonitor.actions.clear') }}
@@ -95,12 +95,12 @@
           />
         </div>
       </v-card-title>
-      <v-card-subtitle class="monitor-card__subtitle text-medium-emphasis" :class="{ 'text-wrap': trialBaud !== undefined }">
+      <v-card-subtitle v-if="connected" class="monitor-card__subtitle text-medium-emphasis" :class="{ 'text-wrap': trialBaud !== undefined }">
         {{ trialBaud === undefined ? t('serialMonitor.subtitle')
           : trialBaud === null ? t('serialMonitor.trial.usb')
           : t('serialMonitor.trial.uart', { baud: trialBaud.toLocaleString(locale) }) }}
       </v-card-subtitle>
-      <v-alert
+      <v-alert v-if="connected"
         type="info"
         variant="tonal"
         class="monitor-card__info"
@@ -108,29 +108,68 @@
       >
         {{ t(trialBaud === undefined ? 'serialMonitor.info' : 'serialMonitor.trial.info') }}
       </v-alert>
+      <div class="monitor-recording">
+        <template v-if="recording.active">
+          <v-btn color="error" size="small" variant="tonal" prepend-icon="mdi-stop-circle"
+            @click="emit('stop-recording')">
+            {{ t('monitorUx.stop') }}
+          </v-btn>
+          <span role="status">{{ t('monitorUx.recording', { limit: recordingLimit }) }}</span>
+        </template>
+        <template v-else-if="recording.size">
+          <v-btn color="primary" size="small" variant="tonal" prepend-icon="mdi-download"
+            @click="emit('save-recording')">
+            {{ t('monitorUx.save') }}
+          </v-btn>
+          <v-btn size="small" variant="text" prepend-icon="mdi-trash-can-outline"
+            @click="emit('discard-recording')">
+            {{ t('monitorUx.discard') }}
+          </v-btn>
+          <span role="status" :class="{ 'text-warning': recording.size === MONITOR_RECORDING_LIMIT }">
+            {{ recording.size === MONITOR_RECORDING_LIMIT
+              ? t('monitorUx.full', { limit: recordingLimit })
+              : t('monitorUx.ready', { size: formatBytes(recording.size) }) }}
+          </span>
+        </template>
+        <template v-else>
+          <v-btn v-if="monitorActive" size="small" color="primary" variant="tonal" prepend-icon="mdi-record-circle-outline"
+            @click="emit('start-recording')">
+            {{ t('monitorUx.record') }}
+          </v-btn>
+          <v-checkbox v-else v-model="recordOnStart" class="flex-grow-0" density="compact" hide-details
+            :disabled="monitorStarting || !canStart" :label="t('monitorUx.fromStart')" />
+          <span class="text-medium-emphasis">{{ t('monitorUx.hint', { limit: recordingLimit }) }}</span>
+        </template>
+      </div>
       <v-divider />
-      <v-card-text ref="terminalEl" class="monitor-terminal">
-        <pre class="monitor-terminal__output" v-html="displayHtml"></pre>
-        <div
-          v-if="!hasMonitorOutput"
-          class="monitor-terminal__empty"
-        >
-          {{ t('serialMonitor.emptyState') }}
-        </div>
-      </v-card-text>
+      <div class="monitor-viewport">
+        <v-card-text ref="terminalEl" class="monitor-terminal" @scroll.passive="onTerminalScroll">
+          <pre class="monitor-terminal__output" v-html="displayHtml"></pre>
+          <div v-if="!hasMonitorOutput" class="monitor-terminal__empty">
+            {{ sourceText && filterText?.trim() ? t('monitorUx.noMatch') : t('serialMonitor.emptyState') }}
+          </div>
+        </v-card-text>
+        <v-btn v-if="hold === 'scroll'" class="monitor-latest" size="small" color="primary"
+          prepend-icon="mdi-arrow-down" @click="jumpToLatest">
+          {{ t('monitorUx.latest') }}
+        </v-btn>
+      </div>
       <v-divider />
-      <div class="monitor-input">
+      <div class="monitor-controls">
         <v-text-field
           v-model="inputText"
           density="compact"
           variant="outlined"
-          class="monitor-input__field"
+          class="monitor-input"
           hide-details
           :placeholder="t('serialMonitor.inputPlaceholder')"
           :disabled="!canSend"
           prepend-inner-icon="mdi-console-line"
           @keydown="handleInputKeydown"
         />
+        <v-select v-model="lineEnding" class="monitor-line-ending" data-testid="monitor-line-ending"
+          :items="lineEndings" :label="t('monitorUx.ending')" density="compact" variant="outlined"
+          hide-details @keydown.stop />
         <v-btn
           color="primary"
           variant="tonal"
@@ -167,6 +206,8 @@
 <script setup lang="ts">
   import { computed, nextTick, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { MONITOR_RECORDING_LIMIT } from '../composables/useMonitorRecording';
+  import { formatBytes } from '../utils/formatBytes';
   import type { SerialMonitorTabEmits, SerialMonitorTabProps } from '../types/serial-monitor';
 
 const props = withDefaults(defineProps<SerialMonitorTabProps>(), {
@@ -184,7 +225,17 @@ const props = withDefaults(defineProps<SerialMonitorTabProps>(), {
 const terminalEl = ref<unknown>(null);
 const filterText = ref('');
 const inputText = ref('');
-const paused = ref(false);
+const lineEnding = ref('\n');
+const lineEndings = computed(() => [
+  { title: t('monitorUx.lf'), value: '\n' },
+  { title: t('monitorUx.cr'), value: '\r' },
+  { title: t('monitorUx.crlf'), value: '\r\n' },
+  { title: t('monitorUx.none'), value: '' },
+]);
+const recordOnStart = ref(false);
+const recordingLimit = formatBytes(MONITOR_RECORDING_LIMIT);
+const hold = ref<'manual' | 'scroll' | null>(null);
+const paused = computed(() => hold.value === 'manual');
 const pausedSnapshot = ref('');
 const copying = ref(false);
 const copyFeedback = ref({
@@ -267,14 +318,32 @@ function scrollToBottom(): void {
   el.scrollTop = el.scrollHeight;
 }
 
+async function jumpToLatest() {
+  hold.value = null;
+  pausedSnapshot.value = '';
+  await nextTick();
+  scrollToBottom();
+}
+
 function togglePause(): void {
-  if (!paused.value) {
-    pausedSnapshot.value = props.monitorText ?? '';
-    paused.value = true;
+  if (paused.value) {
+    void jumpToLatest();
     return;
   }
-  pausedSnapshot.value = '';
-  paused.value = false;
+  pausedSnapshot.value = sourceText.value;
+  hold.value = 'manual';
+}
+
+function onTerminalScroll(event: Event) {
+  const el = event.currentTarget;
+  if (paused.value || !(el instanceof HTMLElement) || !el.clientHeight) return;
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 6) {
+    if (hold.value) void jumpToLatest();
+  } else if (!hold.value) {
+    // Freeze the current view even if newer data rolls out of the display buffer.
+    pausedSnapshot.value = props.monitorText;
+    hold.value = 'scroll';
+  }
 }
 
 function escapeHtml(value: string): string {
@@ -403,13 +472,11 @@ function parseAnsiLines(text: string): ParsedLine[] {
   let index = 0;
   while (index < text.length) {
     const char = text[index];
+    if (char === '\x1b' && index + 1 === text.length) break;
     if (char === '\x1b' && text[index + 1] === '[') {
       flushBuffer();
       const end = findCsiSequenceEnd(text, index + 2);
-      if (end === -1) {
-        index += 2;
-        continue;
-      }
+      if (end === -1) break; // Finish a split ANSI sequence with the next chunk.
       if (text[end] === 'm') {
         const params = text.slice(index + 2, end);
         const codes = parseAnsiCodes(params);
@@ -458,7 +525,7 @@ function buildAnsiHtml(lines: ParsedLine[]): string {
   return output.join('');
 }
 
-const sourceText = computed(() => (paused.value ? pausedSnapshot.value : props.monitorText ?? ''));
+const sourceText = computed(() => (hold.value ? pausedSnapshot.value : props.monitorText));
 const parsedLines = computed(() => parseAnsiLines(sourceText.value));
 const filteredLines = computed(() => {
   const filterValue = (filterText.value ?? '').trim().toLowerCase();
@@ -518,8 +585,7 @@ function sendInput(): void {
   if (!text) {
     return;
   }
-  const lineEnding = text.endsWith('\n') || text.endsWith('\r\n') ? '' : '\n';
-  emit('send-monitor-text', `${text}${lineEnding}`);
+  emit('send-monitor-text', text + lineEnding.value);
   inputText.value = '';
 }
 
@@ -550,30 +616,29 @@ function handleInputKeydown(event: KeyboardEvent): void {
 watch(
   () => props.monitorText,
   async () => {
-    if (paused.value) {
+    if (hold.value) {
       if (!props.monitorText) {
         pausedSnapshot.value = '';
+        if (!paused.value) hold.value = null;
       }
       return;
     }
     await nextTick();
-    scrollToBottom();
+    if (!hold.value) scrollToBottom();
   },
 );
 
 watch(
   () => props.monitorActive,
-  async active => {
-    if (!active) {
-      paused.value = false;
-      pausedSnapshot.value = '';
-      return;
-    }
-    if (paused.value) return;
-    await nextTick();
-    scrollToBottom();
+  active => {
+    recordOnStart.value = false;
+    if (active || paused.value) void jumpToLatest();
   },
 );
+
+watch(filterText, () => {
+  if (!paused.value) void jumpToLatest();
+});
 
 onMounted(() => {
   scrollToBottom();
@@ -596,6 +661,8 @@ onMounted(() => {
 
 .monitor-card__title {
   display: flex;
+  flex-wrap: wrap;
+  white-space: normal;
   align-items: center;
   gap: 16px;
   justify-content: space-between;
@@ -603,6 +670,7 @@ onMounted(() => {
 
 .monitor-card__heading {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
@@ -642,7 +710,7 @@ onMounted(() => {
 }
 
 .monitor-filter {
-  min-width: 220px;
+  min-width: min(220px, 100%);
   max-width: 300px;
 }
 
@@ -657,7 +725,32 @@ onMounted(() => {
   line-height: 1.4;
 }
 
+.monitor-recording {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 24px 12px;
+  font-size: 0.8rem;
+}
+
+.monitor-recording > span {
+  flex: 1 1 270px;
+}
+
+.monitor-viewport,
 .monitor-terminal {
+  position: relative;
+}
+
+.monitor-latest {
+  position: absolute;
+  bottom: 14px;
+  right: 18px;
+}
+
+.monitor-terminal {
+  overflow-anchor: none;
   background: rgba(15, 23, 42, 0.85);
   --ansi-fg-30: #0f172a;
   --ansi-fg-31: #f87171;
@@ -873,15 +966,21 @@ onMounted(() => {
   padding: 20px;
 }
 
-.monitor-input {
+.monitor-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 12px 24px 16px;
 }
 
-.monitor-input__field {
-  flex: 1;
+.monitor-input {
+  flex: 1 1 210px;
+  min-width: 0;
+}
+
+.monitor-line-ending {
+  flex: 0 1 160px;
 }
 
 @media (max-width: 959px) {
@@ -895,9 +994,17 @@ onMounted(() => {
     justify-content: flex-start;
   }
 
-  .monitor-input {
-    flex-direction: column;
-    align-items: stretch;
+  .monitor-controls {
+    padding-inline: 12px;
   }
+
+  .monitor-recording {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .monitor-input { flex-basis: 100%; }
+  .monitor-line-ending { flex: 1 1 120px; }
 }
 </style>

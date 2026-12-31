@@ -103,6 +103,8 @@ export interface RegisterDiagnostics {
 // A reader keeps the chosen port and verified identity between short sessions.
 // Closing it cancels the current operation and waits for the port to be released.
 export interface InspectionReader {
+  /** An assisted classic ESP32 session may still own the port between operations. */
+  readonly portRetained?: boolean;
   monitor(request: MonitorRequest): Promise<MonitorExit>;
   /** Exclusive read address limit in bytes. Readers without an override use 24-bit addresses. */
   readonly flashReadLimit?: number;

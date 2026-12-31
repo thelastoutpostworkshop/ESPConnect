@@ -77,6 +77,8 @@
             </v-card-text>
           </v-card>
 
+          <slot name="after-summary" />
+
           <div v-if="details.factGroups?.length" class="detail-groups">
             <v-row density="comfortable" class="detail-group-row">
               <v-col v-for="group in details.factGroups" :key="group.title" cols="12" md="6" class="">

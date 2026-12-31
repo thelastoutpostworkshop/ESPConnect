@@ -145,8 +145,9 @@ function createPartitionTable(entries: Uint8Array[]): Uint8Array {
   return table;
 }
 
+// Exercise an ambiguous name while preserving the explicit NVS subtype.
 const mockPartitionTable = createPartitionTable([
-  makePartitionEntry({ type: 0x01, subtype: 0x02, offset: 0x9000, size: 0x6000, label: 'nvs' }),
+  makePartitionEntry({ type: 0x01, subtype: 0x02, offset: 0x9000, size: 0x6000, label: 'fat_settings' }),
   makePartitionEntry({ type: 0x00, subtype: 0x00, offset: 0x10000, size: 0x100000, label: 'app0' }),
   makePartitionTerminator(),
 ]);
