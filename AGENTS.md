@@ -6,6 +6,7 @@ ESPConnect is a browser application with an Electron desktop build for connectin
 ## ESPStub trial on `espstub-s3`
 - Keep integration changes on this branch in the `ESPConnect-espstub-s3` worktree. Check `git status -sb` before editing. Preserve the production navigation, styling and familiar workflows.
 - Start with `../ESPStub/HANDOFF.md` and `../ESPStub/AGENTS.md`. Keep the plan and compatibility record in `../ESPStub/docs/espconnect-integration.md` and `../ESPStub/docs/espconnect-compatibility.md`.
+- When adding a stub, follow the five requirements in `../ESPStub/ASSEMBLY_DEVELOPMENT.md` under **Five requirements for every new stub**. Verify each supported transport through the trial, including corrupt downloads, cancellation and reset behavior.
 - Assembly, ROM transport and generated firmware belong in ESPStub. The trial adapter lives in `tools/espstubTrial.ts`. Keep NVS and filesystem decoding on the host.
 - Follow [trial setup](CONTRIBUTING.md#espstub-trial). On this branch, `npm run dev` starts ESPStub on port 5183. `npm run dev:espstub` remains an alias. Version 1.2.0 is unreleased. `npm run dev:legacy` and `npm run build` use `tasmota-webserial-esptool`.
 - ROM detection selects ESP8266 or classic ESP32 over UART, plus ESP32-S3, H2, C3 and C6 over UART or native USB Serial/JTAG. ESP8266 flash access is read-only here. Keep chip capabilities, transport behavior and individual board quirks separate. A USB bridge ID cannot identify the MCU.

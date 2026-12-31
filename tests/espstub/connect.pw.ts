@@ -50,11 +50,11 @@ type Scenario =
   | 'flash-esp8266-uart' | 'cp2102-esp8285-uart' | 'cp2102-esp8266-mac-uart'
   | 'cp2102-uart' | 'cp2102-assisted-uart'
   | 'nvs-assisted-uart' | 'lfs-assisted-uart' | 'flash-assisted-uart' | 'classic-stale-assisted-uart'
-  | 'flash-swap-assisted-uart' | 'monitor-assisted-uart'
+  | 'flash-swap-assisted-uart' | 'flash-bad-crc-assisted-uart' | 'monitor-assisted-uart'
   | 'classic-baud-rejected-uart' | 'classic-baud-mismatch-uart'
   | 'classic-ch343-assisted-uart' | 'classic-later-timeout-uart'
   | 'classic-assisted-uart' | 'classic-silent-uart' | 'connect-timeout-usb' | 'security-timeout-uart'
-  | 'classic-manual-uart' | 'classic-ch343-uart' | 'classic-magic-uart' | 'classic-zero-uart' | 'classic-encrypted-uart' | 'classic-unstable-uart'
+  | 'classic-manual-uart' | 'classic-download-uart' | 'classic-ch343-uart' | 'classic-magic-uart' | 'classic-zero-uart' | 'classic-encrypted-uart' | 'classic-unstable-uart'
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
   | 'skipped-prefix' | 'pause-apps' | 'native-open-error-uart' | 'native-unplug-uart' | 'native-h2-download'
@@ -62,7 +62,7 @@ type Scenario =
   | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
   | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch' | 'flash-bad-crc'
-  | 'flash-transient-crc' | 'flash-transient-crc-uart' | 'flash-second-pass-crc-uart'
+  | 'flash-transient-crc' | 'flash-transient-crc-uart' | 'flash-transient-crc-swap-uart' | 'flash-second-pass-crc-uart'
   | 'flash-program-uart' | 'flash-chip-swap' | 'flash-erase' | 'flash-erase-uart' | 'flash-protected'
   | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
@@ -651,7 +651,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         if (address === mac) return reply(undefined, 0xccddeeff);
         const changed = (scenario === 'classic-baud-mismatch-uart' && window.trial.baudRates.at(-1) === 460800) ||
           (scenario === 'changed-board' && window.trial.opens > 1) ||
-          (scenario === 'flash-swap' && window.trial.opens > 2) ||
+          ((scenario === 'flash-swap' || scenario === 'flash-transient-crc-swap-uart') && window.trial.opens > 2) ||
           (scenario === 'flash-swap-assisted-uart' && window.trial.opens > 1) ||
           (scenario === 'monitor-swap' && window.trial.opens === 3);
         if (address === mac + 4) return reply(undefined, changed ? 0xaabc : 0xaabb);
@@ -767,12 +767,12 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         return reply(Uint8Array.from(flash.digest));
       case 0xed:
       case 0xe3: {
-        if (op === 0xed && (!started || ![5, 9, 13, 16].includes(chipId))) throw Error('Unexpected READ_CHECKED');
+        if (op === 0xed && (!started || ![0, 5, 9, 13, 16].includes(chipId))) throw Error('Unexpected READ_CHECKED');
         const data = readFlash(frame);
         const address = window.trial.reads.at(-1)?.[0];
         // CRC covers both little-endian request words followed by the original bytes.
         const checksum = op === 0xed ? crc(Uint8Array.of(...commandBody(frame), ...data), -1) : 0;
-        if (op === 0xed && scenario === 'flash-bad-crc' && address === 0) data[0] ^= 1;
+        if (op === 0xed && scenario.startsWith('flash-bad-crc') && address === 0) data[0] ^= 1;
         // Corrupt only the tail of the first settings download, after calculating the reply CRC.
         if (op === 0xed && scenario.startsWith('flash-transient-crc') && window.trial.opens === 2 && address === 0xdc00) data[0] ^= 1;
         // Damage a reply after the first complete pass and the first valid packet of the second.
@@ -832,6 +832,10 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
     setSignals({ dataTerminalReady, requestToSend }: { dataTerminalReady?: boolean; requestToSend?: boolean }) {
       window.trial.signals.push([Boolean(dataTerminalReady), Boolean(requestToSend)]);
       if (changePending || recheck?.length) throw Error('Unexpected reset during UART rate change');
+      if (scenario === 'classic-download-uart' && started && !dataTerminalReady && !requestToSend) {
+        rx.enqueue(encoder.encode('ets Jul 29 2019 12:21:46\r\n\r\nrst:0x1 (POWERON_RESET),boot:0x3 '));
+        rx.enqueue(encoder.encode('(DOWNLOAD_BOOT(UART0/UART1/SDIO_REI_REO_V2))\r\nwaiting for download\r\n'));
+      }
       if (scenario === 'native-h2-download' && started && !dataTerminalReady && !requestToSend) {
         rx.enqueue(encoder.encode('ESP-ROM:esp32h2-20221101\r\nBuild:Nov  1 2022\r\n'));
         rx.enqueue(encoder.encode('rst:0x15 (USB_UART_HPSYS),boot:0x4 (DOWNLOAD(USB/UART0))\r\n'));
@@ -884,7 +888,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         start(controller) { rx = controller; },
         cancel: () => {
           // Web Serial can expose a fresh readable stream after the inspector releases its reader.
-          if (scenario === 'native-h2-download') {
+          if (scenario === 'native-h2-download' || scenario === 'classic-download-uart') {
             this.readable = new ReadableStream({ start(controller) { rx = controller; } });
           }
         },
@@ -1572,7 +1576,7 @@ test('downloads and hashes a partition on the retained guided classic ESP32 insp
   const download = page.waitForEvent('download');
   await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
   await checkBinary(await download, 'settings_0xD000.bin', bytes);
-  const saved = await checkRetainedRead(page, connected, [0xe3, 0xe3]);
+  const saved = await checkRetainedRead(page, connected, [0xed, 0xed]);
   expect(saved.reads.slice(-2)).toEqual([[0xd000, 3072], [0xdc00, 1024]]);
   await selectFlashPartition(page, integrity);
   await integrity.getByTestId('tool-integrity-run').click();
@@ -1580,6 +1584,25 @@ test('downloads and hashes a partition on the retained guided classic ESP32 insp
   const hashed = await checkRetainedRead(page, saved, [0xe8]);
   expect(hashed.hashes).toEqual([[0xd000, 4096]]);
   await releaseClassic(page, hashed);
+  expect(forbidden).toEqual([]);
+});
+
+test('drops the guided classic ESP32 inspector on a bad backup CRC without prompting or retrying', async ({ page }) => {
+  const { connected, forbidden } = await retainedClassic(page, 'flash-bad-crc-assisted-uart');
+  const files: Download[] = [];
+  page.on('download', file => files.push(file));
+  await page.getByText('Flash Tools', { exact: true }).click();
+  await page.getByTestId('tool-backup-full').click();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(resetPrompt(page)).toBeHidden();
+  const failed = await page.evaluate(() => window.trial);
+  expect([failed.requests, failed.opens, failed.closes]).toEqual([1, 1, 1]);
+  expect(failed.closedRates).toEqual(ch340Rates);
+  expect(failed.signals).toEqual([...connected.signals, ...ch340Reset]);
+  expect(failed.commands.slice(connected.commands.length)).toEqual([0xe2, 0xed, 0xed]);
+  expect(failed.reads.slice(connected.reads.length)).toEqual([[0, 3072], [3072, 3072]]);
+  expect(files).toHaveLength(0);
+  expect(failed.mutations).toEqual([]);
   expect(forbidden).toEqual([]);
 });
 
@@ -1623,7 +1646,7 @@ for (const changed of [false, true]) {
     const file = page.waitForEvent('download');
     await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
     await checkBinary(await file, 'settings_0xD000.bin', bytes);
-    await releaseClassic(page, await checkRetainedRead(page, refreshed, [0xe3, 0xe3]));
+    await releaseClassic(page, await checkRetainedRead(page, refreshed, [0xed, 0xed]));
   });
 }
 
@@ -1719,6 +1742,24 @@ test('skips the CH340 baud change for classic ESP32 Apps when the user selects 1
   expect(baudRates).toEqual([...ch340Rates, 115200]);
   expect(closedRates).toEqual(baudRates);
   expect(commands.filter(op => op === 0x0f)).toHaveLength(1);
+  expect(forbidden).toEqual([]);
+});
+
+test('reports classic ESP32 download mode at 115200 without exposing the banner or repeating SYNC', async ({ page }) => {
+  const forbidden = await connect(page, 'classic-download-uart', 115200, 'ESP32');
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-D0WDQ6-V3');
+  await page.getByText('Session Log', { exact: true }).click();
+  const log = page.locator('.log-output');
+  await expect(log).toContainText('ESP32 is still in UART download mode. Release BOOT or remove the GPIO0 jumper');
+  await expect(log).not.toContainText(/POWERON_RESET|DOWNLOAD_BOOT|waiting for download|aa:bb:cc/i);
+  const { commands, baudRates, closedRates, signals, mutations } = await page.evaluate(() => window.trial);
+  expect(baudRates).toEqual([115200]);
+  expect(closedRates).toEqual(baudRates);
+  expect(signals).toEqual([...ch340Entry, ...ch340Reset]);
+  expect(commands.filter(op => op !== 5 && op !== 7)).toEqual([
+    8, 0x14, ...classicDiscovery.map(() => 10), 13, 6, 0xe2, 0xe9, 0xe3,
+  ]);
+  expect(mutations).toEqual([]);
   expect(forbidden).toEqual([]);
 });
 
@@ -2557,8 +2598,10 @@ function ranges(parts: [number, number][]) {
   return result;
 }
 
-async function openFlashTools(page: Page, scenario: Scenario, target: TrialChip = 'ESP32-S3') {
-  const forbidden = await connect(page, scenario, undefined, target);
+const cp2102Bridge: BridgeFixture = { info: { usbVendorId: 0x10c4, usbProductId: 0xea60 }, transferRate: 921600 };
+
+async function openFlashTools(page: Page, scenario: Scenario, target: TrialChip = 'ESP32-S3', bridge?: BridgeFixture) {
+  const forbidden = await connect(page, scenario, undefined, target, { bridge });
   await expect(page.getByTestId('device-summary')).toContainText(target);
   await page.getByText('Flash Tools', { exact: true }).click();
   const backup = page.getByTestId('tool-backup-card');
@@ -2737,8 +2780,10 @@ test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up 
   expect(forbidden).toEqual([]);
 });
 
-for (const { name, target, usb, uart } of riscvChips) {
-  for (const transport of ['USB', 'CH343 UART'] as const) {
+for (const model of additionalChips) {
+  const { name, target } = model;
+  const classic = target === 'ESP32';
+  for (const transport of classic ? ['CH340 UART'] : ['USB', 'CH343 UART']) {
     test('Flash Tools on ' + name + ' over ' + transport + ' restarts the whole partition after a bad CRC', async ({ page }) => {
       const native = transport === 'USB';
       const scenario = native ? 'flash-transient-crc' : 'flash-transient-crc-uart';
@@ -2749,9 +2794,14 @@ for (const { name, target, usb, uart } of riscvChips) {
       await checkBinary(files[0], 'settings_0xD000.bin', flashImage().subarray(0xd000, 0xe000));
       const { requests, opens, closes, baudRates, uploads, commands, reads, mutations } = await page.evaluate(() => window.trial);
       expect([requests, opens, closes]).toEqual([1, 3, 3]);
-      expect(baudRates).toEqual(Array(3).fill(native ? 115200 : 921600));
-      expect(uploads).toEqual(Array(3).fill([...(native ? usb : uart).segments[0].data]));
-      expect(commands.filter(op => op === 0x14)).toHaveLength(3);
+      expect(baudRates).toEqual(Array(3).fill(classic ? ch340Rates : [native ? 115200 : 921600]).flat());
+      const firmware = native && 'usb' in model ? model.usb : model.uart;
+      expect(uploads).toEqual(Array(3).fill(firmware.segments.map(segment => [...segment.data])).flat());
+      expect(commands.filter(op => op === 0x14)).toHaveLength(classic ? 1 : 3);
+      if (classic) {
+        const handshake = ch340Handshake(false);
+        expect(commands.slice(commands.lastIndexOf(8)).slice(0, handshake.length)).toEqual(handshake);
+      }
       expect(commands.filter(op => op === 0xe2)).toHaveLength(3);
       // Connect discovers the table. Every download validates it before reading either chunk.
       const attempt = [[0xc000, 3072], [0xd000, 3072], [0xdc00, 1024]];
@@ -2763,32 +2813,56 @@ for (const { name, target, usb, uart } of riscvChips) {
   }
 }
 
-test('Flash Tools restarts both H2 UART backup passes after corruption in the second pass', async ({ page }) => {
-  const { backup, files, forbidden } = await openFlashTools(page, 'flash-second-pass-crc-uart', 'ESP32-H2');
-  const image = flashImage();
-  await backup.getByTestId('tool-backup-full').click();
-  await expect.poll(() => files.length).toBe(1);
-  await checkBinary(files[0], 'flash_0x0_0x20000.bin', image);
-  const { requests, opens, closes, reads, commands, mutations } = await page.evaluate(() => window.trial);
+test('Flash Tools rejects a replacement classic ESP32 on a CRC retry before uploading again', async ({ page }) => {
+  const { backup, files, forbidden } = await openFlashTools(page, 'flash-transient-crc-swap-uart', 'ESP32', cp2102Bridge);
+  await selectFlashPartition(page, backup);
+  await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  const { requests, opens, closes, baudRates, closedRates, reads, commands, mutations } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([1, 3, 3]);
-  expect(commands.filter(op => op === 0x14)).toHaveLength(3);
-  expect(commands.filter(op => op === 0xe3)).toHaveLength(1); // Initial partition discovery only.
-  expect(commands.filter(op => op === 0xed)).toHaveLength(reads.length - 1);
-  const starts = reads.flatMap(([at], i) => at === 0 ? [i] : []);
-  expect(starts).toHaveLength(4);
-  const pass = reads.slice(starts[0], starts[1]);
-  expect(ranges([...pass])).toEqual([[0, image.length]]);
-  // The successor to the damaged packet is already queued. Discard it along with the first pass.
-  expect(reads.slice(starts[1], starts[2])).toEqual(pass.slice(0, 3));
-  expect(reads.slice(starts[2])).toEqual([...pass, ...pass]);
+  expect(baudRates).toEqual([...cp2102Rates, ...cp2102Rates, 115200]);
+  expect(closedRates).toEqual(baudRates);
+  expect(commands.slice(commands.lastIndexOf(8))).toEqual([8, ...classicIdentity.map(() => 10)]);
+  expect(reads).toEqual([[0xc000, 3072], [0xc000, 3072], [0xd000, 3072], [0xdc00, 1024]]);
+  expect(files).toHaveLength(0);
   expect(mutations).toEqual([]);
   expect(forbidden).toEqual([]);
-  await page.getByText('Session Log', { exact: true }).click();
-  await expect(page.locator('.log-output')).toContainText('Read verification failed. Reconnecting once');
 });
 
-async function checkCancelledFlashBatch(page: Page, target: 'ESP32-S3' | (typeof riscvChips)[number]['target']) {
-  const { backup, integrity, compute, files } = await openFlashTools(page, 'flash-pause-uart', target);
+for (const [name, target] of [['H2', 'ESP32-H2'], ['classic ESP32', 'ESP32']] as const) {
+  test('Flash Tools restarts both ' + name + ' UART backup passes after corruption in the second pass', async ({ page }) => {
+    const classic = target === 'ESP32';
+    const { backup, files, forbidden } = await openFlashTools(page, 'flash-second-pass-crc-uart', target,
+      classic ? cp2102Bridge : undefined);
+    const image = flashImage();
+    await backup.getByTestId('tool-backup-full').click();
+    await expect.poll(() => files.length).toBe(1);
+    await checkBinary(files[0], 'flash_0x0_0x20000.bin', image);
+    const { requests, opens, closes, baudRates, closedRates, reads, commands, mutations } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 3, 3]);
+    expect(baudRates).toEqual(Array(3).fill(classic ? cp2102Rates : [921600]).flat());
+    expect(closedRates).toEqual(baudRates);
+    expect(commands.filter(op => op === 0x14)).toHaveLength(classic ? 1 : 3);
+    expect(commands.filter(op => op === 6)).toHaveLength(3);
+    expect(commands.filter(op => op === 0xe3)).toHaveLength(1); // Initial partition discovery only.
+    expect(commands.filter(op => op === 0xed)).toHaveLength(reads.length - 1);
+    const starts = reads.flatMap(([at], i) => at === 0 ? [i] : []);
+    expect(starts).toHaveLength(4);
+    const pass = reads.slice(starts[0], starts[1]);
+    expect(ranges([...pass])).toEqual([[0, image.length]]);
+    // The successor to the damaged packet is already queued. Discard it along with the first pass.
+    expect(reads.slice(starts[1], starts[2])).toEqual(pass.slice(0, 3));
+    expect(reads.slice(starts[2])).toEqual([...pass, ...pass]);
+    expect(mutations).toEqual([]);
+    expect(forbidden).toEqual([]);
+    await page.getByText('Session Log', { exact: true }).click();
+    await expect(page.locator('.log-output')).toContainText('Read verification failed. Reconnecting once');
+  });
+}
+
+async function checkCancelledFlashBatch(page: Page, target: Exclude<TrialChip, 'ESP8266'>) {
+  const { backup, integrity, compute, files } = await openFlashTools(page, 'flash-pause-uart', target,
+    target === 'ESP32' ? cp2102Bridge : undefined);
   await backup.getByRole('button', { name: 'Download All Partitions' }).click();
   await page.waitForFunction(() => Boolean(window.trial.resume));
   const dialog = page.getByRole('dialog');
@@ -2824,8 +2898,7 @@ async function checkCancelledFlashBatch(page: Page, target: 'ESP32-S3' | (typeof
   expect(files).toHaveLength(0);
 }
 
-for (const chip of ['S3', ...riscvChips.map(model => model.name)] as const) {
-  const target = `ESP32-${chip}` as const;
+for (const { name: chip, target } of [{ name: 'S3', target: 'ESP32-S3' }, ...additionalChips] as const) {
   test('Flash Tools stops a batch without partial files, cancels MD5 and reuses the same port on ' + chip,
     async ({ page }) => checkCancelledFlashBatch(page, target));
 

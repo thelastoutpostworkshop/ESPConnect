@@ -44,6 +44,8 @@ Register Access, a baud change and programming can switch through the ROM downlo
 
 **Disconnect** releases the port and requests an application reset. Starting **Serial Monitor** releases the inspector and lets the monitor reset the board. If the application does not start, tap RESET with BOOT released. After monitoring, a cancelled operation or a connection failure, the next inspection may require a new BOOT sequence.
 
+On a classic ESP32 with automatic EN reset, a temporary GPIO0-to-GND jumper keeps the board in download mode across repeated connections. Remove the jumper and press **EN/RESET** to run the installed firmware. After a successful inspection at 115200 baud, the Session Log can report a confirmed download-mode banner without sending extra commands. A silent log does not verify application startup.
+
 Use [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1) to go directly to the prompt. Cancel or a two-minute timeout releases the port. Serial Monitor and native USB connections skip this prompt.
 
 A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
@@ -131,7 +133,7 @@ In **Flash Tools**, downloads and checksums use the read-only inspector. The pro
 - **Download Flash Region** and **Compute MD5** accept decimal or hexadecimal offsets and positive lengths. The inspector computes MD5 on the board. The range must fit within both the detected flash capacity and the inspector's read limit.
 - **Download Entire Flash** includes unused space. It compares two full reads in one session before offering a single binary. Progress counts bytes across both passes. Full backups require the entire flash to fit within the inspector's read limit.
 
-On ESP32-S3, C3, C6 and H2, Flash Tools checks each download packet with a CRC32 covering the requested address, length and contents. The inspector can process the next request while the browser verifies the current reply. After a checksum failure or a missing reply, an automatic session can reconnect once, verify the device and restart the entire download. A full backup restarts both passes. Check **Session Log** for the retry. If verification fails again, no file is saved.
+On classic ESP32, ESP32-S3, C3, C6 and H2, Flash Tools checks each download packet with a CRC32 covering the requested address, length and contents. The inspector can process the next request while the browser verifies the current reply. After a checksum failure or a missing reply, an automatic session can reconnect once, verify the device and restart the entire download. A full backup restarts both passes. Check **Session Log** for the retry. If verification fails again, no file is saved. A guided or manual classic ESP32 session closes on the first failed packet without retrying or prompting for another reset.
 
 Without a valid partition table, the trial still supports raw regions, full backups and MD5 by offset. **Stop** cancels a pending read or checksum. No partial files are offered. A change in device identity, a changed table for a partition-based request or a failed transfer discards the session.
 
