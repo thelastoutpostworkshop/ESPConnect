@@ -8,13 +8,13 @@
       "name": "Launch Vite in Chrome",
       "type": "pwa-chrome",
       "request": "launch",
-      "url": "http://localhost:5173",
+      "url": "http://127.0.0.1:5183",
       "webRoot": "${workspaceFolder}",
       "sourceMaps": true,
       "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "serverReadyAction": {
-        "pattern": "Local:\\s+http://localhost:(\\d+)",
-        "uriFormat": "http://localhost:%s",
+        "pattern": "Local:\\s+http://127\\.0\\.0\\.1:(\\d+)",
+        "uriFormat": "http://127.0.0.1:%s",
         "action": "debugWithChrome"
       }
     }

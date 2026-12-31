@@ -8,7 +8,7 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   webServer: {
-    command: 'npm run dev -- --config vite.e2e.config.js --port 4173 --strictPort --host localhost',
+    command: 'vite --config vite.e2e.config.js --port 4173 --strictPort --host localhost',
     url: 'http://localhost:4173',
     reuseExistingServer: !process.env.CI,
     env: {

@@ -2,7 +2,8 @@
 
 ## 1.2.0 (Unreleased)
 ### Development tooling
-- The [opt-in ESPStub trial](CONTRIBUTING.md#espstub-trial) now detects classic ESP32 over UART and ESP32-S3, H2 and C6 over UART or native USB Serial/JTAG. Run `npm run dev:espstub` to test Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools, SPIFFS Tools, Flash Tools and Serial Monitor. The default connection path is unchanged.
+- On `espstub-s3`, `npm run dev` now starts the [ESPStub trial](CONTRIBUTING.md#espstub-trial) on port 5183. `npm run dev:espstub` remains an alias. Use `npm run dev:legacy` for the previous backend. Production builds are unchanged.
+- The trial detects classic ESP32 over UART and ESP32-S3, H2 and C6 over UART or native USB Serial/JTAG. It supports Device Info, Partitions, Apps, OTA, NVS Inspector, LittleFS Tools, FATFS Tools, SPIFFS Tools, Flash Tools and Serial Monitor.
 - Added ESP8266 and ESP8285 detection over UART for Device Info, raw reads, verified backups, MD5 and Serial Monitor. This family has read-only flash access in the trial and skips ESP-IDF partition discovery.
 - **Session Log** reports connection settings, ROM synchronization attempts and the last command on failure. A framing or break error during UART synchronization can now recover with a fresh Web Serial reader. Assisted classic ESP32 connections reuse the inspector between reads at the same speed.
 - **Serial Monitor** uses the selected port directly in the trial. Start resets the board and Stop leaves the application running. UART monitoring defaults to 115200 baud and keeps a separate rate from Flash Tools. Busy ports and interrupted sessions now offer a retry or reconnect.

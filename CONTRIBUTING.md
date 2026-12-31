@@ -18,7 +18,7 @@ npm run dev
 
 ### ESPStub trial
 
-Use the `espstub-s3` branch of ESPConnect alongside an [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `../ESPStub`. The tested ESPStub revision is `ebe228f` on `codex/espstub-lab`. It includes the ESP8266 UART inspector, Web Serial recovery and connection diagnostics. The trial imports client sources and generated firmware directly from that checkout.
+On the `espstub-s3` branch, `npm run dev` starts the [ESPStub trial](http://127.0.0.1:5183/). It imports client sources and generated firmware from a sibling [ESPStub](https://github.com/thelastoutpostworkshop/ESPStub) checkout named `../ESPStub` on `codex/espstub-lab`. The previous `npm run dev:espstub` command remains an alias.
 
 Run `npm ci` once in each checkout. In the ESPConnect trial worktree, install Chromium for Playwright if needed and run the following checks. The browser tests simulate Web Serial on port 4183. The last command starts the interactive trial on port 5183.
 
@@ -27,7 +27,7 @@ npx playwright install chromium
 npm run typecheck:espstub
 npm run test:espstub:unit
 npm run test:espstub
-npm run dev:espstub
+npm run dev
 ```
 
 #### Connecting a board
@@ -181,7 +181,7 @@ For a board whose firmware prints `main_task:` during startup, the alternative c
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts PORT --boot-marker "main_task:"
 ```
 
-Normal `npm run dev` and production builds keep the existing backend and work without ESPStub.
+`npm run dev:legacy` and production builds use `tasmota-webserial-esptool` and work without the ESPStub checkout.
 
 ## Typecheck
 - Run typecheck: `npm run typecheck`
@@ -195,7 +195,7 @@ Normal `npm run dev` and production builds keep the existing backend and work wi
 - Install Playwright browsers (first time only): `npx playwright install`
 - Run E2E tests: `npm run test:e2e`
 - The E2E runner starts Vite with `VITE_E2E=1` and aliases the WebSerial service layer to a mock (`src/services/esptoolClient.mock.ts`).
-- You can also open the app with `?e2e=1` to force the E2E path locally when running `npm run dev`.
+- To use the mock locally, run `npx vite --config vite.e2e.config.js` and open the displayed URL with `?e2e=1`.
 - Unit tests use Vitest and live under `src/`, `src/tests`, and `tests/`; keep E2E tests under `tests/e2e`.
 
 ## Translations (i18n)
