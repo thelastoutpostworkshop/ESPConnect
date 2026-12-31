@@ -50,7 +50,7 @@ type Scenario =
   | 'monitor-usb' | 'monitor-uart' | 'monitor-busy' | 'monitor-swap' | 'monitor-timeout-uart' | 'monitor-connect-busy'
   | 'monitor-connect-timeout-uart' | 'monitor-close-failed'
   | 'register-enabled' | 'register-restore'
-  | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch' | 'flash-bad-crc'
+  | 'flash-uart' | 'flash-blank' | 'flash-pause-uart' | 'flash-mismatch' | 'flash-bad-crc' | 'flash-transient-crc'
   | 'flash-program-uart' | 'flash-chip-swap' | 'flash-erase' | 'flash-erase-uart' | 'flash-protected'
   | 'flash-corrupt' | 'flash-stop' | 'flash-swap' | 'flash-unplug'
   | 'nvs-usb' | 'nvs-uart' | 'nvs-protected' | 'nvs-changed' | 'nvs-unplug'
@@ -744,12 +744,14 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec }: Seri
         return reply(Uint8Array.from(flash.digest));
       case 0xed:
       case 0xe3: {
-        if (op === 0xed && (!started || chipId !== 9)) throw Error('Unexpected READ_CHECKED');
+        if (op === 0xed && (!started || (chipId !== 9 && chipId !== 13))) throw Error('Unexpected READ_CHECKED');
         const data = readFlash(frame);
         const address = window.trial.reads.at(-1)?.[0];
         // CRC covers both little-endian request words followed by the original bytes.
         const checksum = op === 0xed ? crc(Uint8Array.of(...commandBody(frame), ...data), -1) : 0;
         if (op === 0xed && scenario === 'flash-bad-crc' && address === 0) data[0] ^= 1;
+        // Corrupt only the tail of the first settings download, after calculating the reply CRC.
+        if (op === 0xed && scenario === 'flash-transient-crc' && window.trial.opens === 2 && address === 0xdc00) data[0] ^= 1;
         const respond = () => reply(data, checksum);
         if (heldReads) {
           if (op !== 0xed || heldReads.length !== 1) throw Error('Exceeded checked read window');
@@ -2005,7 +2007,11 @@ for (const model of additionalChips) {
       await expect(confirm).toBeVisible();
       expect(forbidden).toEqual([]);
       await confirm.click();
-      await expect(page.getByTestId('program-status')).toContainText(uart ? /Verified.*460,800 bps/ : /Verified.*USB Serial\/JTAG/);
+      // This UI result follows three separate sessions for programming, readback and table refresh.
+      await expect(page.getByTestId('program-status')).toContainText(
+        uart ? /Verified.*460,800 bps/ : /Verified.*USB Serial\/JTAG/,
+        { timeout: 15_000 },
+      );
       await expect(integrity.locator('code')).toHaveCount(0);
       await checkChip(page, expected);
       const { uploads, commands, mutations, hashes, baudRates, opens, closes } = await page.evaluate(() => window.trial);
@@ -2651,8 +2657,33 @@ test('Flash Tools checks bounds, reads an unaligned region, hashes and backs up 
   expect(forbidden).toEqual([]);
 });
 
-test('Flash Tools stops a batch without partial files, cancels MD5 and reuses the same port', async ({ page }) => {
-  const { backup, integrity, compute, files } = await openFlashTools(page, 'flash-pause-uart');
+for (const { name, target } of riscvChips) {
+  const checked = name === 'C6';
+  const action = checked ? 'restarts the whole partition after a bad CRC' : 'keeps the original E3 reads';
+  test('Flash Tools on ' + name + ' over USB ' + action, async ({ page }) => {
+    const { backup, files, forbidden } = await openFlashTools(page, 'flash-transient-crc', target);
+    await selectFlashPartition(page, backup);
+    await backup.getByRole('button', { name: 'Download Selected Partition' }).click();
+    await expect.poll(() => files.length).toBe(1);
+    await checkBinary(files[0], 'settings_0xD000.bin', flashImage().subarray(0xd000, 0xe000));
+    const { requests, opens, closes, baudRates, commands, reads, mutations } = await page.evaluate(() => window.trial);
+    const sessions = checked ? 3 : 2;
+    expect([requests, opens, closes]).toEqual([1, sessions, sessions]);
+    expect(baudRates).toEqual(Array(sessions).fill(115200));
+    expect(commands.filter(op => op === 0x14)).toHaveLength(sessions);
+    expect(commands.filter(op => op === 0xe2)).toHaveLength(sessions);
+    // Connect discovers the table. Every download validates it before reading either chunk.
+    const attempt = [[0xc000, 3072], [0xd000, 3072], [0xdc00, 1024]];
+    expect(reads).toEqual([[0xc000, 3072], ...attempt, ...(checked ? attempt : [])]);
+    expect(commands.filter(op => op === 0xe3 || op === 0xed)).toEqual(checked
+      ? [0xe3, 0xe3, 0xed, 0xed, 0xe3, 0xed, 0xed] : [0xe3, 0xe3, 0xe3, 0xe3]);
+    expect(mutations).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+async function checkCancelledFlashBatch(page: Page, target: 'ESP32-S3' | 'ESP32-C6') {
+  const { backup, integrity, compute, files } = await openFlashTools(page, 'flash-pause-uart', target);
   await backup.getByRole('button', { name: 'Download All Partitions' }).click();
   await page.waitForFunction(() => Boolean(window.trial.resume));
   const dialog = page.getByRole('dialog');
@@ -2686,21 +2717,27 @@ test('Flash Tools stops a batch without partial files, cancels MD5 and reuses th
   expect([requests, opens, closes]).toEqual([1, 4, 4]);
   expect(hashes).toEqual([[0xd000, 4096], [0xd000, 4096]]);
   expect(files).toHaveLength(0);
-});
+}
 
-test('Flash Tools retries a bad S3 read CRC once in a fresh session and saves no corrupt backup', async ({ page }) => {
-  const { backup, files, forbidden } = await openFlashTools(page, 'flash-bad-crc');
-  await backup.getByTestId('tool-backup-full').click();
-  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
-  const { requests, opens, closes, reads, commands, mutations } = await page.evaluate(() => window.trial);
-  expect([requests, opens, closes]).toEqual([1, 3, 3]);
-  expect(commands.filter(op => op === 6)).toHaveLength(3);
-  expect(commands.filter(op => op === 0xed)).toHaveLength(4);
-  expect(reads.filter(([at]) => at === 0)).toHaveLength(2);
-  expect(files).toHaveLength(0);
-  expect(mutations).toEqual([]);
-  expect(forbidden).toEqual([]);
-});
+for (const chip of ['S3', 'C6'] as const) {
+  const target = `ESP32-${chip}` as const;
+  test('Flash Tools stops a batch without partial files, cancels MD5 and reuses the same port on ' + chip,
+    async ({ page }) => checkCancelledFlashBatch(page, target));
+
+  test('Flash Tools retries a bad ' + chip + ' read CRC once in a fresh session and saves no corrupt backup', async ({ page }) => {
+    const { backup, files, forbidden } = await openFlashTools(page, 'flash-bad-crc', target);
+    await backup.getByTestId('tool-backup-full').click();
+    await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    const { requests, opens, closes, reads, commands, mutations } = await page.evaluate(() => window.trial);
+    expect([requests, opens, closes]).toEqual([1, 3, 3]);
+    expect(commands.filter(op => op === 6)).toHaveLength(3);
+    expect(commands.filter(op => op === 0xed)).toHaveLength(4);
+    expect(reads.filter(([at]) => at === 0)).toHaveLength(2);
+    expect(files).toHaveLength(0);
+    expect(mutations).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
 
 for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'flash-mismatch'] as const) {
   test('Flash Tools discards the session and saves nothing on ' + scenario, async ({ page }) => {
