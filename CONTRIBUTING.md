@@ -32,9 +32,13 @@ npm run dev
 
 #### Working offline
 
-Choose **Open image** on the welcome screen to inspect a full flash backup of up to 64 MiB. The trial looks for a complete ESP-IDF partition table at the same offsets as the board inspector. It checks bounds, overlaps and any table checksum before showing the map. Standalone firmware and single-partition images belong in **Flash Tools** or **Restore Image** instead.
+Choose **Open image** on the welcome screen to inspect a local file up to 64 MiB without connecting a board. ESPConnect identifies the contents independently of the filename and of the chips supported by the live stub.
 
-**Image details** shows the bootloader header when present. Use the partition actions to inspect apps, NVS and detected SPIFFS, LittleFS or FATFS volumes, or to download the original bytes. Offline inspection cannot establish which application ran. **Compare backups** pairs partitions by offset, compares the complete files and lists changed paths when both volumes can be read. Metadata or bytes outside partitions can change even if all files match. Both backups stay in this browser.
+- **Full flash backups** open in **Partitions**. The trial looks for an ESP-IDF table at the board inspector’s usual offsets and checks bounds, overlaps and any table checksum. **Image details** shows the bootloader header when present. Inspect apps, NVS or filesystems from the map, or download the original partition bytes. Offline inspection cannot establish which application ran.
+- **ESP32 application and bootloader binaries** open in **Image details**. The inspector shows the target, declared flash settings, entry address and segments. It uses the first segment’s descriptor to identify the role. Missing fields show a dash. An ambiguous file opens as **ESP image**. The checksum, padding and optional appended SHA-256 cover the ESP image only. Trailing bytes are reported separately. These checks do not verify a signature or establish who produced the firmware.
+- **Standalone filesystems** open directly in the file browser. The trial supports SPIFFS, LittleFS 2.0/2.1 and FAT12/16, including supported wear-levelled FAT images. Volumes must be multiples of 4 KiB and at most 16 MiB. Stage changes locally and export a separate image to keep them. The original file stays untouched.
+
+**Compare backups** requires two full backups. It pairs partitions by offset, compares the complete files and lists changed paths when both volumes can be read. Metadata or bytes outside partitions can change even if all files match. Both backups stay in this browser.
 
 #### Board settings and diagnostics
 

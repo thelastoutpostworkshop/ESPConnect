@@ -1,3 +1,4 @@
+import type { EspBinary } from '../utils/espBinary';
 import type { MonitorExit, MonitorRequest } from './serialMonitor';
 import type { NvsViewResult } from '../lib/nvs/nvsParser';
 import type { FatfsDetails, SpiffsDetails } from '../types/filesystem';
@@ -95,12 +96,27 @@ export interface FlashProgrammer {
 }
 
 export interface OfflineImage {
+  kind: 'backup';
   name: string;
   flashBytes: number;
   reader: InspectionReader;
   table: Extract<InspectionResult['table'], { status: 'ok' }> & { checksum: 'valid' | 'absent' };
   boot?: { offset: number; target: string; entry: number; segments: number };
 }
+
+export type LocalImage = OfflineImage | {
+  kind: 'executable';
+  name: string;
+  flashBytes: number;
+  binary: EspBinary;
+} | {
+  kind: 'filesystem';
+  name: string;
+  flashBytes: number;
+  reader: InspectionReader;
+  entry: PartitionTableEntry;
+  format: FilesystemRequest['expectedFormat'];
+};
 
 export type FlashSnapshot = Pick<InspectionResult, 'reader' | 'flashBytes' | 'table'>;
 
@@ -165,7 +181,7 @@ export type InspectBoard = (
 // must never retry on a different backend.
 export type DeviceBackend =
   | { kind: 'esptool'; requestPort: typeof requestSerialPort; createClient: typeof createEsptoolClient }
-  | { kind: 'espstub'; openImage(file: File): Promise<OfflineImage>; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
+  | { kind: 'espstub'; openImage(file: File): Promise<LocalImage>; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
 
 export const deviceBackend: DeviceBackend = {
   kind: 'esptool',

@@ -128,17 +128,26 @@
           <v-dialog v-model="imageDialog" max-width="500" :persistent="busy">
             <v-card :title="t('imageUx.open')">
               <v-card-text>
-                <p class="mb-4">{{ t('imageUx.hint') }}</p>
-                <v-file-input accept=".bin,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
+                <p class="mb-4">{{ t('binaryUx.hint') }}</p>
+                <v-file-input accept=".bin,.img,.app,.littlefs,.spiffs,.fat,.fatfs,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
                   :disabled="busy" :loading="busy" data-testid="image-file" @update:model-value="loadImage" />
-                <v-alert v-if="imageError" type="error" variant="tonal">{{ t('imageUx.invalid') }}</v-alert>
+                <v-alert v-if="imageError" type="error" variant="tonal">{{ t(imageError) }}</v-alert>
               </v-card-text>
               <v-card-actions><v-btn :disabled="busy" @click="imageDialog = false">{{ t('dialogs.cancel') }}</v-btn></v-card-actions>
             </v-card>
           </v-dialog>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
-              <v-card v-if="offline" variant="outlined" :title="t('imageUx.info')" data-testid="image-summary">
+              <BinaryDetails v-if="offline?.kind === 'executable'" :binary="offline.binary" :size="offline.flashBytes" />
+              <v-card v-else-if="offline?.kind === 'filesystem'" variant="outlined" :title="t('imageUx.info')">
+                <v-card-text>
+                  {{ t('binaryUx.volume') }} · {{ offline.entry.label }} · {{ formatBytes(offline.flashBytes) }}
+                </v-card-text>
+                <v-card-actions>
+                  <v-btn color="primary" @click="visitSection(offline.format)">{{ t('boardUx.open') }}</v-btn>
+                </v-card-actions>
+              </v-card>
+              <v-card v-else-if="offline" variant="outlined" :title="t('imageUx.info')" data-testid="image-summary">
                 <v-card-text>
                   <div>{{ t('navigation.partitions') }} · 0x{{ offline.table.tableOffset.toString(16) }} ·
                     {{ t(offline.table.checksum === 'valid' ? 'imageUx.checked' : 'imageUx.unchecked') }}</div>
@@ -171,7 +180,7 @@
                 <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
                   :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
                 <v-btn v-if="espstubTrial" class="mt-4 ms-2" variant="outlined" color="primary" prepend-icon="mdi-folder-open-outline"
-                  :disabled="busy" @click="imageError = false; imageDialog = true" data-testid="open-image">{{ t('imageUx.open') }}</v-btn>
+                  :disabled="busy" @click="imageError = ''; imageDialog = true" data-testid="open-image">{{ t('imageUx.open') }}</v-btn>
               </DeviceInfoTab>
             </v-window-item>
 
@@ -841,6 +850,7 @@ import { useDisplay, useTheme } from 'vuetify';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
 import StartupCheck from './components/StartupCheck.vue';
 import { headerSize, startupFindings, startupTarget, type StartupFinding } from './utils/startupCheck';
+import BinaryDetails from './components/BinaryDetails.vue';
 import BoardTools from './components/BoardTools.vue';
 import CompareBackups from './components/CompareBackups.vue';
 import RecoveryGuide from './components/RecoveryGuide.vue';
@@ -876,7 +886,7 @@ import { createAppPartition, applyAppHeader } from './utils/applications';
 import { formatBytes } from './utils/formatBytes';
 import { connectionLabel } from './utils/connectionLabel';
 import type { ESPLoader } from 'tasmota-webserial-esptool';
-import { deviceBackend, type OfflineImage, type FilesystemImage, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
+import { deviceBackend, type LocalImage, type FilesystemImage, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
 import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
@@ -4287,31 +4297,45 @@ const isE2E =
   import.meta.env.VITE_E2E === 'true' ||
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
 const serialSupported = isE2E || 'serial' in navigator;
-const offline = shallowRef<OfflineImage | null>(null);
+const offline = shallowRef<LocalImage | null>(null);
 const imageDialog = ref(false);
-const imageError = ref(false);
+const imageError = ref('');
 
 async function openBackup(file: File) {
   if (deviceBackend.kind !== 'espstub') throw Error('Offline reader unavailable');
-  return deviceBackend.openImage(file);
+  const image = await deviceBackend.openImage(file);
+  if (image.kind !== 'backup') throw Error('Expected a full flash backup');
+  return image;
 }
 
 async function loadImage(input: File | File[] | null) {
   const file = Array.isArray(input) ? input[0] : input;
   if (!file || connected.value || busy.value || deviceBackend.kind !== 'espstub') return;
   busy.value = true;
-  imageError.value = false;
+  imageError.value = '';
   try {
-    const image = await openBackup(file);
+    const image = await deviceBackend.openImage(file);
     offline.value = image;
     imageDialog.value = false;
     connectionIssue.value = null;
     resetAppMetadata();
-    applyFlashSnapshot(image);
+    if (image.kind === 'backup') {
+      applyFlashSnapshot(image);
+    } else {
+      applyFlashSnapshot({
+        reader: image.kind === 'filesystem' ? image.reader : null, flashBytes: image.flashBytes,
+        table: { status: 'unavailable', reason: 'unsupported' },
+      });
+      // The file itself is the only volume. Its offset is zero and there is
+      // no partition table or bootloader to draw on the map.
+      if (image.kind === 'filesystem') partitionTable.value = [image.entry];
+    }
     connected.value = true;
-    visitSection('partitions');
-  } catch {
-    imageError.value = true;
+    visitSection(image.kind === 'backup' ? 'partitions' : image.kind === 'filesystem' ? image.format : 'info');
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    imageError.value = file.size > 64 * 1024 * 1024 ? 'binaryUx.large' :
+      reason === 'incomplete' ? 'binaryUx.incomplete' : reason === 'unknown' ? 'binaryUx.unrecognized' : 'imageUx.invalid';
   } finally {
     busy.value = false;
   }
@@ -4803,7 +4827,8 @@ const toolbarBaud = computed<number>({
 });
 const sessionLogRef = ref<SessionLogTabRef | null>(null);
 // ESP8266 has no ESP-IDF table. A blank ESP32 still has a Partitions view.
-const noIdfLayout = computed(() => espstubTrial && chipDetails.value?.name === 'ESP8266');
+const noIdfLayout = computed(() => offline.value ? offline.value.kind !== 'backup' :
+  espstubTrial && chipDetails.value?.name === 'ESP8266');
 const pendingCounts = computed<Record<string, number>>(() => ({
   spiffs: spiffsPending.value.length,
   littlefs: littlefsPending.value.length,
@@ -4930,6 +4955,7 @@ async function openPartitionTool(offset: number) {
 function downloadFromMap(offset: number) {
   if (rowActionBlocked.value || !partitionOptionLookup.value.has(offset)) return;
   if (offline.value) {
+    if (offline.value.kind !== 'backup') return;
     const source = offline.value;
     const row = formattedPartitions.value.find(p => p.offset === offset);
     if (!row) return;
@@ -5879,7 +5905,8 @@ const RESERVED_SEGMENTS = computed(() => {
   const ptOffset = Number.isSafeInteger(partitionTableOffset.value) && partitionTableOffset.value > 0
     ? partitionTableOffset.value
     : 0x8000;
-  const bootOffset = offline.value?.boot?.offset ?? (espstubTrial && chipDetails.value?.name === 'ESP32' ? 0x1000 : 0);
+  const bootOffset = offline.value?.kind === 'backup' ? offline.value.boot?.offset ?? 0 :
+    espstubTrial && chipDetails.value?.name === 'ESP32' ? 0x1000 : 0;
   return [
     {
       key: 'bootloader',

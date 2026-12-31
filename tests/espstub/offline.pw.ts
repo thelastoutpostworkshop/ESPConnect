@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const volume = readFileSync('../ESPStub/client/tests/fixtures/littlefs/demo.bin');
@@ -25,6 +26,105 @@ function backup() {
   image.write('offline-demo', 0x10050);
   volume.copy(image, 0x20000);
   return image;
+}
+
+function program(boot = false) {
+  const body = Buffer.alloc(304);
+  body.set([0xe9, 1, 2, 0x2f]);
+  body.writeUInt32LE(0x408017aa, 4);
+  body.writeUInt16LE(23, 12);
+  body[23] = 1;
+  body.writeUInt32LE(0x42180020, 24);
+  body.writeUInt32LE(256, 28);
+  if (boot) {
+    body[32] = 0x50;
+    body.writeUInt32LE(3, 36);
+    body.write('v5.5.1', 40);
+    body.write('Jan 10 2026 12:05:03', 72);
+  } else {
+    body.writeUInt32LE(0xabcd5432, 32);
+    body.write('5.5.5', 144);
+  }
+  body[303] = body.subarray(32, 288).reduce((v, b) => v ^ b, 0xef);
+  return Buffer.concat([body, createHash('sha256').update(body).digest()]);
+}
+
+test('Offline image identifies C5 applications and bootloaders by content without a board', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { value: undefined }));
+  await page.goto('/');
+  const details = page.getByTestId('binary-details');
+  const open = async (buffer: Buffer) => {
+    await page.getByTestId('open-image').click();
+    await page.getByTestId('image-file').locator('input[type=file]').setInputFiles({
+      name: 'same.bin', mimeType: 'application/octet-stream', buffer,
+    });
+    await expect(details).toBeVisible();
+  };
+  await open(program());
+  await expect(details).toContainText('Application firmware');
+  await expect(details).toContainText('ESP32-C5');
+  await expect(details).toContainText('5.5.5');
+  await expect(details).toContainText('0x42180020');
+  await expect(details).toContainText('80 MHz');
+  await expect(details).toContainText('4 MiB');
+  await expect(page.getByTestId('binary-integrity')).toHaveText('Integrity checks passed');
+  for (const title of ['Flash Tools', 'Serial Monitor', 'Partitions', 'Apps']) {
+    await expect(page.locator('.app-drawer__list-item').filter({ hasText: title })).toHaveClass(/v-list-item--disabled/);
+  }
+  await page.getByTestId('disconnect-btn').click();
+  await open(program(true));
+  await expect(details).toContainText('Bootloader');
+  await expect(details).toContainText('v5.5.1');
+  await expect(details).toContainText('Jan 10 2026');
+  await page.getByTestId('disconnect-btn').click();
+  const bad = program();
+  bad[303] ^= 1;
+  await open(bad);
+  await expect(page.getByTestId('binary-integrity')).toContainText('failed');
+  await expect(details).toContainText('Mismatch');
+});
+
+for (const [fs, path] of [
+  ['LittleFS', '../ESPStub/client/tests/fixtures/littlefs/demo.bin'],
+  ['FATFS', '../ESPStub/client/tests/fixtures/fatfs/wl.bin'],
+  ['SPIFFS', 'src/tests/fixtures/fs-images/spiffs/spiffs.bin'],
+] as const) {
+  test('Offline image opens standalone ' + fs + ' directly in the file browser', async ({ page }) => {
+    await page.goto('/');
+    const panel = page.locator('.v-window-item--active .filesystem-manager');
+    const button = (name: string) => panel.getByRole('button', { name, exact: true });
+    const open = async (buffer: Buffer) => {
+      await page.getByTestId('open-image').click();
+      await page.getByTestId('image-file').locator('input[type=file]').setInputFiles({
+        name: 'volume.bin', mimeType: 'application/octet-stream', buffer,
+      });
+      await expect(panel).toContainText(fs);
+      await expect(panel.locator('tbody tr').first()).toBeVisible();
+      await expect(button('Save to Flash')).toHaveCount(0);
+    };
+    const original = readFileSync(path);
+    await open(original);
+    const content = Buffer.from('offline ' + fs);
+    await panel.locator('.upload-picker input[type=file]').setInputFiles({
+      name: 'local.txt', mimeType: 'text/plain', buffer: content,
+    });
+    await button('Upload').click();
+    await expect(button('Download local.txt')).toBeVisible();
+    const pending = page.waitForEvent('download');
+    await button('Export modified .bin').click();
+    const exported = readFileSync(await (await pending).path());
+    expect(exported.length).toBe(original.length);
+    await button('Review changes (1)').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Undo /local.txt' }).click();
+    await expect(button('Download local.txt')).toHaveCount(0);
+    await page.getByTestId('disconnect-btn').click();
+    await open(exported);
+    const download = page.waitForEvent('download');
+    await button('Download local.txt').click();
+    expect(readFileSync(await (await download).path()).equals(content)).toBe(true);
+    await page.getByTestId('disconnect-btn').click();
+    await expect(page.getByTestId('open-image')).toBeVisible();
+  });
 }
 
 test('Offline image inspects and extracts a backup without Web Serial', async ({ page }) => {

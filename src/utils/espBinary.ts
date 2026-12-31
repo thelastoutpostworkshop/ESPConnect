@@ -1,0 +1,135 @@
+import { APP_DESCRIPTOR_LENGTH, APP_DESCRIPTOR_MAGIC, APP_IMAGE_HEADER_MAGIC } from '../constants/app';
+import { imageTargetName } from './espImageTargets';
+
+const headerBytes = 24;
+const segmentHeaderBytes = 8;
+const modes = ['QIO', 'QOUT', 'DIO', 'DOUT', 'FAST_READ', 'SLOW_READ'];
+
+// The same four frequency codes have different meanings across ESP families.
+// Report the header setting, never an inferred board capability.
+function flashFrequency(id: number, code: number) {
+  const index = [0, 1, 2, 15].indexOf(code);
+  if (index < 0) return;
+  if (id === 12) return [30, 20, 15, 60][index];
+  if (id === 16) return [24, 16, 12, 48][index];
+  if (id === 25 || id === 28) return [24, undefined, undefined, 48][index];
+  if (id === 13 && code === 0) return '40 / 80';
+  if ([13, 20, 23, 32].includes(id)) return [40, undefined, 20, 80][index];
+  if ([0, 2, 5, 9, 18].includes(id)) return [40, 26, 20, 80][index];
+}
+
+export function espHeader(bytes: Uint8Array) {
+  if (bytes.length < headerBytes || bytes[0] !== APP_IMAGE_HEADER_MAGIC ||
+      bytes[1] < 1 || bytes[1] > 16 || bytes[23] > 1) return;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, headerBytes);
+  const id = view.getUint16(12, true);
+  const size = bytes[3] >> 4;
+  return {
+    id, target: imageTargetName(id), entry: view.getUint32(4, true), count: bytes[1],
+    mode: modes[bytes[2]], frequency: flashFrequency(id, bytes[3] & 15),
+    sizeMiB: size <= 7 ? 2 ** size : undefined,
+    hasHash: bytes[23] === 1,
+  };
+}
+
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+
+// Keep the same NUL, UTF-8 and control character checks as the live reader.
+// Empty fields are legitimate in reproducible builds.
+function field(data: Uint8Array) {
+  const end = data.indexOf(0);
+  if (end === -1) return;
+  try {
+    const value = utf8.decode(data.subarray(0, end));
+    if (!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return value.trim();
+  } catch {
+    return;
+  }
+}
+
+export function appDescriptor(first: Uint8Array) {
+  if (first.length < APP_DESCRIPTOR_LENGTH ||
+      new DataView(first.buffer, first.byteOffset, 4).getUint32(0, true) !== APP_DESCRIPTOR_MAGIC) return;
+  const version = field(first.subarray(16, 48));
+  const projectName = field(first.subarray(48, 80));
+  const time = field(first.subarray(80, 96));
+  const date = field(first.subarray(96, 112));
+  const idfVersion = field(first.subarray(112, 144));
+  if (version === undefined || projectName === undefined || time === undefined ||
+      date === undefined || idfVersion === undefined) return;
+  return { version, projectName, time, date, idfVersion };
+}
+
+// ESP-IDF puts either descriptor at the beginning of segment zero. The
+// bootloader descriptor has an 80-byte layout, with a single-byte magic.
+function describe(first: Uint8Array) {
+  const app = appDescriptor(first);
+  if (app) return {
+    role: 'application' as const, project: app.projectName, version: app.version,
+    built: [app.date, app.time].filter(Boolean).join(' '), idf: app.idfVersion,
+  };
+  if (first.length >= 80 && first[0] === 0x50 && first[1] === 0 && first[2] === 0 &&
+      first.subarray(64, 80).every(b => b === 0)) {
+    const idf = field(first.subarray(8, 40));
+    const built = field(first.subarray(40, 64));
+    if (idf !== undefined && built !== undefined) {
+      const version = new DataView(first.buffer, first.byteOffset, 80).getUint32(4, true);
+      return { role: 'bootloader' as const, project: '', version: String(version), built, idf };
+    }
+  }
+  return { role: 'generic' as const, project: '', version: '', built: '', idf: '' };
+}
+
+type Validation = 'valid' | 'invalid' | 'absent' | 'unchecked';
+
+// Works without a ROM connection, including chip IDs unknown to this build.
+// Load addresses are display values and are never used to index file data.
+export async function inspectEspBinary(bytes: Uint8Array) {
+  const header = espHeader(bytes);
+  if (!header) return;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const segments: { address: number; offset: number; length: number }[] = [];
+  let at = headerBytes;
+  for (let i = 0; i < header.count; i++) {
+    if (at + segmentHeaderBytes > bytes.length) return;
+    const address = view.getUint32(at, true);
+    const length = view.getUint32(at + 4, true);
+    at += segmentHeaderBytes;
+    if (length % 4 || length >= 0x1000000 || length > bytes.length - at) return;
+    segments.push({ offset: at, length, address });
+    at += length;
+  }
+  if (!segments.some(segment => segment.length)) return;
+  const bodyEnd = at + 16 - at % 16;
+  const imageBytes = bodyEnd + (header.hasHash ? 32 : 0);
+  if (imageBytes > bytes.length) return;
+  const paddingOk = bytes.subarray(at, bodyEnd - 1).every(byte => byte === 0);
+  let xor = 0xef;
+  for (const { offset, length } of segments) {
+    for (let i = offset; i < offset + length; ++i) xor ^= bytes[i];
+  }
+  const checksum = bytes[bodyEnd - 1];
+  const checksumOk = xor === checksum;
+  const hash = bytes.subarray(bodyEnd, imageBytes);
+  let sha256: Validation = header.hasHash ? 'unchecked' : 'absent';
+  if (header.hasHash && globalThis.crypto?.subtle) {
+    const body = bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bodyEnd) : bytes.slice(0, bodyEnd);
+    try {
+      const expected = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
+      sha256 = expected.every((b, i) => b === hash[i]) ? 'valid' : 'invalid';
+    } catch {
+      // Keep structural inspection available if the browser denies Web Crypto.
+      sha256 = 'unchecked';
+    }
+  }
+  const descriptor = describe(bytes.subarray(32, 32 + segments[0].length));
+  const integrity: Validation = !checksumOk || !paddingOk || sha256 === 'invalid' ? 'invalid' :
+    sha256 === 'unchecked' ? 'unchecked' : 'valid';
+  return {
+    ...header, ...descriptor, segments, imageBytes, paddingOk, checksum, checksumOk, sha256, integrity,
+    appendedDigest: Array.from(hash, b => b.toString(16).padStart(2, '0')).join(''),
+  };
+}
+
+export type EspBinary = NonNullable<Awaited<ReturnType<typeof inspectEspBinary>>>;

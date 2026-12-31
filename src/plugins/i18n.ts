@@ -22,6 +22,7 @@ import { editorUx } from '../locales/editorUx';
 import { labUx } from '../locales/labUx';
 import { recoveryUx } from '../locales/recoveryUx';
 import { serialUx } from '../locales/serialUx';
+import { binaryUx } from '../locales/binaryUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -87,6 +88,7 @@ export const i18n = createI18n({
       labUx: labUx.en,
       recoveryUx: recoveryUx.en,
       serialUx: serialUx.en,
+      binaryUx: binaryUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
@@ -104,6 +106,7 @@ export const i18n = createI18n({
       labUx: labUx.fr,
       recoveryUx: recoveryUx.fr,
       serialUx: serialUx.fr,
+      binaryUx: binaryUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
@@ -121,6 +124,7 @@ export const i18n = createI18n({
       labUx: labUx.zh,
       recoveryUx: recoveryUx.zh,
       serialUx: serialUx.zh,
+      binaryUx: binaryUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
@@ -138,6 +142,7 @@ export const i18n = createI18n({
       labUx: labUx.tr,
       recoveryUx: recoveryUx.tr,
       serialUx: serialUx.tr,
+      binaryUx: binaryUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
@@ -155,6 +160,7 @@ export const i18n = createI18n({
       labUx: labUx.de,
       recoveryUx: recoveryUx.de,
       serialUx: serialUx.de,
+      binaryUx: binaryUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
@@ -172,6 +178,7 @@ export const i18n = createI18n({
       labUx: labUx.cs,
       recoveryUx: recoveryUx.cs,
       serialUx: serialUx.cs,
+      binaryUx: binaryUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
@@ -189,6 +196,7 @@ export const i18n = createI18n({
       labUx: labUx.es,
       recoveryUx: recoveryUx.es,
       serialUx: serialUx.es,
+      binaryUx: binaryUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
@@ -206,6 +214,7 @@ export const i18n = createI18n({
       labUx: labUx.vi,
       recoveryUx: recoveryUx.vi,
       serialUx: serialUx.vi,
+      binaryUx: binaryUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },
