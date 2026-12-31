@@ -76,7 +76,9 @@
         <VTooltip v-for="segment in partitionSegments" :key="segment.key" location="top" :open-delay="120"
           transition="fade-transition">
           <template #activator="{ props }">
-            <div v-bind="props" :class="[
+            <button v-bind="props" type="button" :disabled="segment.isUnused"
+              :aria-label="segment.label + ' ' + segment.offsetHex" :aria-pressed="selectedOffset === segment.offset"
+              @click="selectSegment(segment.offset)" :class="[
               'partition-segment',
               {
                 'partition-segment--unused': segment.isUnused,
@@ -94,7 +96,7 @@
               <span v-if="segment.showMeta" class="partition-meta">
                 {{ segment.sizeText }} - {{ segment.offsetHex }}
               </span>
-            </div>
+            </button>
           </template>
           <template #default>
             <div class="partition-tooltip">
@@ -115,10 +117,12 @@
           <th v-if="showDetectedFilesystem">{{ t('partitions.table.detectedFilesystem') }}</th>
           <th>{{ t('partitions.table.offset') }}</th>
           <th>{{ t('partitions.table.size') }}</th>
+          <th class="text-end">{{ t('boardUx.actions') }}</th>
           </tr>
         </thead>
         <tbody>
-            <tr v-for="entry in formattedPartitions" :key="entry.offset" class="partition-table-row">
+            <tr v-for="entry in formattedPartitions" :key="entry.offset" class="partition-table-row"
+              :id="'partition-' + entry.offset" :class="{ 'partition-selected': selectedOffset === entry.offset }">
               <td>
                 <div class="partition-table-label">
                   <span class="partition-color-pip" :style="{
@@ -127,6 +131,8 @@
                   }"></span>
                 <span>{{ entry.label || t('partitions.unnamed') }}</span>
                 </div>
+                <div class="partition-mobile-meta text-caption">{{ entry.offsetHex }} · {{ entry.sizeText }}</div>
+                <div class="partition-mobile-meta text-caption">{{ entry.subtypeLabel }}</div>
               </td>
               <td>{{ entry.typeLabel }}</td>
               <td>{{ entry.subtypeLabel }}</td>
@@ -156,10 +162,35 @@
               </td>
               <td>{{ entry.offsetHex }}</td>
               <td>{{ entry.sizeText }}</td>
+              <td class="text-end">
+                <div class="d-flex flex-wrap justify-end align-center">
+                  <v-btn v-if="targets?.has(entry.offset)" color="primary" variant="text" size="small"
+                    class="partition-open" :disabled="actionsDisabled" @click="emit('open', entry.offset)">
+                    {{ actionLabel(entry.offset) }}
+                  </v-btn>
+                  <v-btn v-else-if="entry.detectedFilesystem === 'unknown'" variant="text" size="small"
+                    color="primary" @click="unknown = entry">{{ t('boardUx.why') }}</v-btn>
+                  <v-btn icon="mdi-download-outline" variant="text" size="small" :disabled="actionsDisabled"
+                    :aria-label="t('boardUx.download', { name: entry.label || entry.offsetHex })"
+                    :title="t('boardUx.download', { name: entry.label || entry.offsetHex })"
+                    @click="emit('download', entry.offset)" />
+                </div>
+              </td>
           </tr>
         </tbody>
       </v-table>
     </v-card>
+    <v-dialog :model-value="!!unknown" max-width="440" @update:model-value="unknown = null">
+      <v-card v-if="unknown" :title="unknown.label + ' · ' + unknown.offsetHex">
+        <v-card-text>{{ t('boardUx.unknown') }}</v-card-text>
+        <v-card-actions class="flex-wrap">
+          <v-btn @click="unknown = null">{{ t('dialogs.cancel') }}</v-btn>
+          <v-btn color="primary" :disabled="actionsDisabled" @click="emit('download', unknown.offset); unknown = null">
+            {{ t('boardUx.download', { name: unknown.label }) }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
   </div>
 
@@ -167,7 +198,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, toRefs } from 'vue';
+import { computed, onMounted, ref, toRefs, watch } from 'vue';
+import { useGoTo } from 'vuetify';
 import { useI18n } from 'vue-i18n';
 import type { FormattedPartitionRow, PartitionSegment, UnusedFlashSummary } from '../types/partitions';
 import {
@@ -178,6 +210,8 @@ import {
 } from '../utils/partitionCsv';
 
 const emit = defineEmits<{
+  open: [offset: number];
+  download: [offset: number];
   'check-erased': [offset: number];
   'cancel-check': [];
   'create-filesystem': [offset: number];
@@ -189,6 +223,8 @@ const props = withDefaults(
     formattedPartitions?: FormattedPartitionRow[];
     showDetectedFilesystem?: boolean;
     checkDisabled?: boolean;
+    actionsDisabled?: boolean;
+    targets?: ReadonlyMap<number, string>;
     checkingOffset?: number;
     unusedSummary?: UnusedFlashSummary | null;
     flashSizeLabel?: string | null;
@@ -208,6 +244,21 @@ const props = withDefaults(
 
 const { partitionSegments, formattedPartitions, unusedSummary, flashSizeLabel, connected, readError } = toRefs(props);
 const { t } = useI18n();
+
+const selectedOffset = ref<number | null>(null);
+const unknown = ref<FormattedPartitionRow | null>(null);
+const goTo = useGoTo();
+watch(connected, () => { selectedOffset.value = null; unknown.value = null; });
+function selectSegment(offset: number) {
+  selectedOffset.value = offset;
+  void goTo('#partition-' + offset, { offset: -130, duration: 180 });
+}
+
+function actionLabel(offset: number) {
+  const target = props.targets?.get(offset);
+  if (target === 'nvs') return t('boardUx.nvs');
+  return t(target === 'apps' ? 'boardUx.details' : 'boardUx.open');
+}
 
 function filesystemLabel(entry: FormattedPartitionRow) {
   switch (entry.detectedFilesystem) {
@@ -383,8 +434,8 @@ function logPartitionCsv(rows: FormattedPartitionRow[]) {
 
 .partition-segment {
   position: relative;
-  padding: 10px 12px;
-  min-width: 10px;
+  padding: 10px 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -397,6 +448,38 @@ function logPartitionCsv(rows: FormattedPartitionRow[]) {
   box-sizing: border-box;
   border-left: 1px solid rgba(255, 255, 255, 0.4);
   flex: 0 0 auto;
+}
+
+.partition-segment[aria-pressed="true"], .partition-segment:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -3px;
+}
+.partition-segment:not(:disabled):hover { filter: brightness(1.1); }
+.partition-selected { background: rgba(var(--v-theme-primary), .16); }
+.partition-selected td:first-child { box-shadow: inset 3px 0 rgb(var(--v-theme-primary)); }
+.partition-mobile-meta { display: none; }
+
+@container (max-width: 1040px) {
+  .partition-view .v-table :is(td, th) { padding-inline: 6px; }
+}
+@container (max-width: 800px) {
+  .partition-view .v-table :is(td, th):is(:nth-child(2), :nth-child(3), :nth-last-child(2), :nth-last-child(3)) { display: none; }
+  .partition-mobile-meta { display: block; opacity: .8; }
+  .partition-used, .partition-meta { display: none; }
+  .partition-view .partition-map { min-height: 78px; }
+  .partition-view .v-table .v-btn { padding-inline: 4px; min-width: 0; }
+  .partition-view .v-table :deep(.v-btn__content) { white-space: normal; }
+  .partition-view .v-table .v-btn:not(.v-btn--icon) { height: auto; min-height: 36px; }
+  .partition-table-label { overflow-wrap: anywhere; gap: 4px; }
+  .partition-color-pip { flex: 0 0 8px; height: 8px; }
+  .partition-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container (max-width: 460px) {
+  .partition-view .v-table { table-layout: fixed; font-size: .76rem; }
+  .partition-view .v-table :deep(table) { table-layout: fixed; }
+  .partition-view .v-table :is(td, th) { overflow-wrap: anywhere; padding-block: 6px; }
+  .partition-view .v-table :deep(.v-btn__content) { font-size: .72rem; }
+  .partition-mobile-meta { overflow-wrap: anywhere; }
 }
 
 .partition-segment:first-child {
@@ -438,7 +521,7 @@ function logPartitionCsv(rows: FormattedPartitionRow[]) {
   opacity: 0.85;
 }
 
-.partition-view--detected {
+.partition-view {
   container-type: inline-size;
 }
 

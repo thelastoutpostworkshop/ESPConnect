@@ -982,7 +982,7 @@ async function selectBaud(page: Page, rate: number, options = [115200, 460800, 9
   const selector = page.getByTestId('baud-select');
   await expect(selector.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
   await selector.click();
-  const rates = page.getByRole('listbox', { name: /^(UART )?Baud rate$/i });
+  const rates = page.getByRole('listbox', { name: /^(Next UART )?Baud rate$/i });
   await expect(rates.getByRole('option')).toHaveText(options.map(String));
   await rates.getByRole('option', { name: String(rate), exact: true }).click();
   await expect(selector).toContainText(String(rate));
@@ -4442,6 +4442,38 @@ async function downloadBytes(page: Page, table: Locator, name: string) {
   expect(file.suggestedFilename()).toBe(name);
   return readFileSync(await file.path());
 }
+
+test('routes by detected format and offset and explains unknown data without writing', async ({ page }) => {
+  await connect(page, 'spi-usb');
+  await expect(page.getByTestId('connection-link')).toContainText('USB Serial/JTAG');
+  await page.getByText('Partitions', { exact: true }).click();
+  await page.locator('.partition-segment[aria-label^="scratch "]').click();
+  const target = page.locator('.partition-selected');
+  await expect(target).toContainText('scratch');
+  await page.getByRole('button', { name: 'Why?' }).click();
+  const prompt = page.getByRole('dialog');
+  await expect(prompt).toContainText('Data may be present');
+  await expect(prompt.getByRole('button', { name: 'Create filesystem' })).toHaveCount(0);
+  await prompt.getByRole('button', { name: 'Cancel' }).click();
+  await target.getByRole('button', { name: 'Open files' }).click();
+  await expect(page.locator('.littlefs-details')).toContainText('scratch');
+  await page.getByText('Partitions', { exact: true }).click();
+  await page.locator('#partition-3276800').getByRole('button', { name: 'Open files' }).click();
+  await expect(page.locator('.littlefs-details')).toContainText('littlefs');
+  await expect(page.locator('.littlefs-details')).toContainText('SPIFFS');
+});
+
+test('keeps the partition table usable in a narrow window', async ({ page }) => {
+  await connect(page, 'spi-usb');
+  await expect(page.getByTestId('device-summary')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Sections' }).click();
+  await page.getByText('Partitions', { exact: true }).click();
+  const table = page.locator('.partition-view .v-table__wrapper');
+  await expect(table).toBeVisible();
+  await expect.poll(() => table.evaluate(el => el.clientWidth)).toBeGreaterThan(300);
+  await expect.poll(() => table.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+});
 
 test('reads a SPIFFS volume once for inferred folders, previews and exact downloads', async ({ page }) => {
   const forbidden = await connect(page, 'spi-usb');

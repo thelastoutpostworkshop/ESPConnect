@@ -39,7 +39,7 @@
       </v-alert>
 
       <div v-else class="apps-tab__list">
-        <v-card v-for="app in apps" :key="app.key" class="apps-tab__card" variant="tonal">
+        <v-card v-for="app in apps" :key="app.key" :class="{ 'apps-tab__target': app.offset === focusOffset }" class="apps-tab__card" variant="tonal">
           <v-card-title class="apps-tab__title">
             <div class="apps-tab__heading">
               <span class="text-subtitle-1">{{ app.label }}</span>
@@ -117,6 +117,7 @@ import type { AppPartitionMetadata, RecordedOta } from '../types/app-partitions'
 const props = withDefaults(
   defineProps<{
     apps?: AppPartitionMetadata[];
+    focusOffset?: number | null;
     activeSlotId?: string | null;
     activeSummary?: string;
     ota?: RecordedOta | null;
@@ -150,6 +151,12 @@ const summary = computed(() => {
 </script>
 
 <style scoped>
+.apps-tab__target {
+  order: -1;
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: -2px;
+}
+
 .apps-tab__loading {
   display: flex;
   align-items: center;

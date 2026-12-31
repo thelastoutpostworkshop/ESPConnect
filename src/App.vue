@@ -1,6 +1,7 @@
 <template>
   <v-app>
-    <v-navigation-drawer permanent app elevation="1">
+    <v-navigation-drawer :model-value="!compactNav || drawerOpen" :permanent="!compactNav" :temporary="compactNav"
+      @update:model-value="drawerOpen = compactNav && $event" app elevation="1">
       <v-list>
         <v-list-item prepend-icon="mdi-usb" :title="t('app.title')" :subtitle="'v' + APP_VERSION">
         </v-list-item>
@@ -11,7 +12,7 @@
         </v-list-subheader>
         <v-list-item v-for="item in navigationItems" :key="item.value" :value="item.value" :prepend-icon="item.icon"
           :active="activeTab === item.value" :disabled="item.disabled" class="app-drawer__list-item" rounded="lg"
-          @click="!item.disabled && (activeTab = item.value)">
+          @click="!item.disabled && visitSection(item.value)">
           <v-list-item-title>{{ item.title }}</v-list-item-title>
         </v-list-item>
       </v-list>
@@ -26,26 +27,27 @@
         </v-list-item>
       </v-list>
     </v-navigation-drawer>
-    <v-app-bar app :elevation="8" :height="espstubTrial && viewportWidth < 1100 ? 108 : 64">
+    <v-app-bar app :elevation="8" :height="compactNav ? 106 : 64" class="app-toolbar">
+      <v-app-bar-nav-icon v-if="compactNav" :aria-label="t('app.sectionsLabel')" @click="drawerOpen = !drawerOpen" />
       <div class="status-actions">
-        <v-btn color="primary" variant="outlined" density="comfortable"
+        <v-btn v-show="!connected" color="primary" variant="outlined" density="comfortable"
           :disabled="!serialSupported || connected || busy" @click="connect" data-testid="connect-btn">
           <v-icon start>mdi-usb-flash-drive</v-icon>
           {{ t('actions.connect') }}
         </v-btn>
-        <v-btn color="error" variant="outlined" density="comfortable" :disabled="!connected || busy || filesystemSaving" @click="requestDisconnect"
+        <v-btn v-show="connected" color="error" variant="outlined" density="comfortable" :disabled="!connected || busy || filesystemSaving" @click="requestDisconnect"
           data-testid="disconnect-btn">
           <v-icon start>mdi-close-circle</v-icon>
           {{ t('actions.disconnect') }}
         </v-btn>
         <v-select v-model="toolbarBaud" :items="selectingMonitorBaud ? monitorBaudOptions : baudrateOptions"
-          :label="selectingMonitorBaud ? t('serialMonitor.trial.baudRate') : trialNativeUsb ? t('forms.uartBaudRate') : t('forms.baudRate')" density="compact"
-          variant="outlined" hide-details class="status-select" data-testid="baud-select"
+          :label="selectingMonitorBaud ? t('serialMonitor.trial.baudRate') : trialNativeUsb ? t('boardUx.nextBaud') : t('forms.baudRate')" density="compact"
+          variant="outlined" hide-details class="status-select" :title="trialNativeUsb ? t('serialMonitor.trial.usb') : undefined" data-testid="baud-select"
           :disabled="inspectionBusy || busy || flashInProgress || maintenanceBusy || baudChangeBusy || monitorActive" />
         <v-menu offset-y>
           <template #activator="{ props }">
             <v-btn variant="text" class="language-toggle-btn" v-bind="props" :title="languageMenuTitle">
-              {{ currentLanguageLabel }}
+              {{ viewportWidth < 1200 ? currentLanguage.toUpperCase() : currentLanguageLabel }}
               <v-icon>mdi-menu-down</v-icon>
             </v-btn>
           </template>
@@ -57,7 +59,7 @@
             </v-list-item>
           </v-list>
         </v-menu>
-        <span v-if="higherBaudrateAvailable">
+        <span v-if="higherBaudrateAvailable && !trialNativeUsb && !compactNav">
 
           <v-tooltip :text="t('tooltips.higherBaud')" location="bottom">
             <template v-slot:activator="{ props }">
@@ -71,11 +73,11 @@
         </span>
       </div>
       <v-spacer />
-      <v-btn :title="`Switch to ${isDarkTheme ? 'light' : 'dark'} theme`" variant="text" icon size="small"
+      <v-btn :title="t('boardUx.theme')" variant="text" icon size="small"
         @click="toggleTheme">
         <v-icon>{{ themeIcon }}</v-icon>
       </v-btn>
-      <v-chip :color="connected ? 'success' : 'grey-darken-1'" class="text-capitalize" variant="elevated"
+      <v-chip :color="connected ? 'success' : 'grey-darken-1'" class="board-status" variant="elevated"
         density="comfortable" data-testid="connection-status">
         <template #prepend>
           <v-icon v-if="connected" start class="status-chip-icon status-chip-icon--connected">
@@ -86,11 +88,13 @@
           </v-icon>
         </template>
         {{ connectionChipLabel }}
+        <span v-if="connected" class="ms-1" data-testid="connection-link">· {{ activeLink }}</span>
+        <span v-if="connected && (viewportWidth > 1230 || compactNav)" class="ms-1">· {{ portActivity }}</span>
       </v-chip>
     </v-app-bar>
     <v-main>
-      <v-container fluid>
-        <v-card elevation="8" class="pa-6">
+      <v-container fluid class="pa-1 pa-sm-4">
+        <v-card elevation="8" class="pa-2 pa-sm-4 pa-md-6">
           <v-alert v-if="!serialSupported" type="error" class="mb-4" variant="tonal" icon="mdi-alert-circle-outline">
             {{ t('alerts.browserUnsupported') }}
           </v-alert>
@@ -98,9 +102,20 @@
             icon="mdi-console-line">
             {{ t('alerts.serialMonitorClosed') }}
           </v-alert>
+          <v-alert v-if="connectionIssue && !connected && !busy" type="warning" variant="tonal" class="mb-3"
+            closable @click:close="connectionIssue = null" data-testid="connection-recovery">
+            {{ t('boardUx.' + connectionIssue) }}
+            <div class="d-flex flex-wrap mt-1">
+              <v-btn size="small" variant="text" prepend-icon="mdi-refresh" @click="connect">{{ t('boardUx.retry') }}</v-btn>
+              <v-btn size="small" variant="text" @click="visitSection('log')">{{ t('boardUx.openLog') }}</v-btn>
+            </div>
+          </v-alert>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
-              <DeviceInfoTab :chip-details="chipDetails" />
+              <DeviceInfoTab :chip-details="chipDetails">
+                <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
+                  :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
+              </DeviceInfoTab>
             </v-window-item>
 
             <v-window-item value="partitions">
@@ -108,6 +123,8 @@
                 :unused-summary="unusedFlashSummary" :flash-size-label="partitionFlashSizeLabel"
                 :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial"
                 :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
+                :targets="partitionTargets" :actions-disabled="rowActionBlocked"
+                @open="openPartitionTool" @download="downloadFromMap"
                 @check-erased="checkErasedPartition" @cancel-check="erasedCheck?.controller.abort()"
                 @create-filesystem="openFilesystemCreator" />
             </v-window-item>
@@ -221,7 +238,7 @@
             </v-window-item>
 
             <v-window-item value="apps">
-              <AppsTab v-if="connected" :apps="appPartitions" :active-slot-id="activeAppSlotId"
+              <AppsTab v-if="connected" :apps="appPartitions" :focus-offset="focusedApp" :active-slot-id="activeAppSlotId"
                 :active-summary="espstubTrial ? '' : appActiveSummary" :ota="recordedOta"
                 :loading="appMetadataLoading" :error="appMetadataDisplayError" />
               <DisconnectedState v-else icon="mdi-application-cog-outline" :min-height="420"
@@ -332,6 +349,9 @@
               </div>
               <v-progress-linear class="mt-4" indeterminate height="6" color="primary" rounded />
             </v-card-text>
+            <v-card-actions v-if="canCancelConnect">
+              <v-btn @click="pendingInspection?.abort()">{{ t('dialogs.cancel') }}</v-btn>
+            </v-card-actions>
           </v-card>
         </v-dialog>
 
@@ -4160,10 +4180,21 @@ const espstubTrial = deviceBackend.kind === 'espstub';
 const manualReset = espstubTrial && typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).get('manualReset') === '1';
 let pendingInspection: AbortController | null = null;
+const canCancelConnect = ref(false);
 const inspectionReader = shallowRef<InspectionReader | null>(null);
 const recordedOta = shallowRef<RecordedOta | null>(null);
 const { t } = useI18n();
 const { width: viewportWidth } = useDisplay();
+const compactNav = computed(() => viewportWidth.value < 960);
+const drawerOpen = ref(false);
+watch(compactNav, () => { drawerOpen.value = false; });
+const connectionIssue = ref<'interrupted' | 'repeated' | 'failed' | null>(null);
+let lastDrop = 0;
+function noteUsbDrop() {
+  const now = Date.now();
+  connectionIssue.value = now - lastDrop < 60000 ? 'repeated' : 'interrupted';
+  lastDrop = now;
+}
 const serialPortPicker = reactive({
   visible: false,
   requestId: '',
@@ -4670,6 +4701,62 @@ watch(
     }
   }
 );
+
+const focusedApp = ref<number | null>(null);
+function visitSection(tab: string) {
+  drawerOpen.value = false;
+  focusedApp.value = null;
+  activeTab.value = tab;
+}
+
+type PartitionTool = 'apps' | 'nvs' | 'spiffs' | 'littlefs' | 'fatfs';
+const partitionTargets = computed(() => {
+  const targets = new Map<number, PartitionTool>();
+  for (const entry of partitionTable.value) if (entry.type === 0) targets.set(entry.offset, 'apps');
+  for (const entry of nvsPartitions.value) targets.set(entry.offset, 'nvs');
+  for (const entry of spiffsPartitions.value) targets.set(entry.offset, 'spiffs');
+  for (const entry of littleFsPartitions.value) targets.set(entry.offset, 'littlefs');
+  for (const entry of fatfsPartitions.value) targets.set(entry.offset, 'fatfs');
+  return targets;
+});
+const rowActionBlocked = computed(() => !connected.value || busy.value || inspectionBusy.value ||
+  maintenanceNavigationLocked.value || maintenanceBusy.value || baudChangeBusy.value ||
+  flashInProgress.value || filesystemLoading.value || filesystemSaving.value || nvsState.loading ||
+  spiffsState.busy || littlefsState.busy || fatfsState.busy);
+
+async function openPartitionTool(offset: number) {
+  const tab = partitionTargets.value.get(offset);
+  if (!tab || rowActionBlocked.value || navigationItems.value.find(item => item.value === tab)?.disabled) return;
+  if (tab === 'apps') focusedApp.value = offset;
+  else if (tab === 'nvs') handleSelectNvsPartition(offset);
+  else {
+    const [state, inspect, legacy] = ({
+      spiffs: [spiffsState, selectInspectedSpiffs, handleSelectSpiffsPartition],
+      littlefs: [littlefsState, selectInspectedLittlefs, handleSelectLittlefsPartition],
+      fatfs: [fatfsState, selectInspectedFatfs, handleSelectFatfsPartition],
+    } as const)[tab];
+    if (espstubTrial) {
+      await inspect(offset);
+    } else if (state.selectedId !== offset) {
+      if (state.dirty && !await showConfirmation({
+        title: t('filesystem.unsavedChanges'), message: t('filesystem.edit.discard'),
+        confirmText: t('dialogs.confirm'), cancelText: t('dialogs.cancel'), destructive: true,
+      })) return;
+      if (rowActionBlocked.value) return;
+      legacy(offset);
+    }
+    // A declined discard or a changed connection must leave the current selection intact.
+    if (state.selectedId !== offset || !connected.value) return;
+  }
+  activeTab.value = tab;
+}
+
+function downloadFromMap(offset: number) {
+  if (rowActionBlocked.value || !partitionOptionLookup.value.has(offset)) return;
+  handleSelectPartition(offset);
+  activeTab.value = 'flash';
+  void handleDownloadPartition();
+}
 
 const resourceLinks = computed(() => [
   {
@@ -6014,6 +6101,18 @@ const connectionChipLabel = computed(() => {
   return name || t('status.connected');
 });
 
+const activeLink = computed(() => {
+  if (trialNativeUsb.value) return 'USB Serial/JTAG';
+  if (!espstubTrial) return connectionLabel(currentBaud.value);
+  const baud = monitorActive.value ? monitorBaud.value : effectiveBaud.value;
+  return 'UART · ' + baud;
+});
+const portActivity = computed(() => {
+  if (monitorActive.value) return t('serialMonitor.status.live');
+  if (inspectionBusy.value || busy.value || maintenanceBusy.value || flashInProgress.value) return t('boardUx.working');
+  return t(espstubTrial ? 'boardUx.released' : 'status.connected');
+});
+
 const canFlash = computed(() => connected.value && !flashInProgress.value &&
   (espstubTrial ? Boolean(programming.file && programming.capacity) : Boolean(firmwareBuffer.value)));
 
@@ -6223,6 +6322,7 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
   }
   // The in-flight inspection owns both stream locks and its final reset.
   if (pendingInspection) {
+    noteUsbDrop();
     pendingInspection.abort();
     return;
   }
@@ -6232,6 +6332,7 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
   if (espstubTrial && (flashInProgress.value || filesystemSaving.value)) {
     showToast(t('flashFirmware.programming.failed'), { color: 'error', timeout: 10000 });
   }
+  noteUsbDrop();
   appendLog('Serial device disconnected from USB. Cleaning up connection.', '[ESPConnect-Warn]');
   if (busy.value) {
     await disconnectTransport();
@@ -6603,11 +6704,13 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
   if (deviceBackend.kind === 'espstub') {
     const controller = new AbortController();
     pendingInspection = controller;
+    canCancelConnect.value = true;
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog,
       () => effectiveBaud.value, waitForBoardReset, manualReset ? 'manual' : 'on-failure');
     // Register the reader with disconnectTransport before cancellation or a
     // metadata error can interrupt Connect, even before applyFlashSnapshot.
+    canCancelConnect.value = false;
     inspectionReader.value = result.reader;
     controller.signal.throwIfAborted();
     trialNativeUsb.value = result.transport === 'usb';
@@ -6731,10 +6834,9 @@ async function connect() {
     connectDialogTimer = null;
   }
 
-  logBuffer.value = '';
   partitionTable.value = [];
   partitionTableReadError.value = null;
-  appendLog('Requesting serial port access...');
+  // Preserve the previous diagnostics when the port picker is cancelled.
   let switchingFromH2Uart = false;
 
   try {
@@ -6743,6 +6845,9 @@ async function connect() {
     showBootDialog.value = false;
     showGeneralErrorDialog.value = false;
     currentPort.value = await deviceBackend.requestPort();
+    if (!connectionIssue.value) logBuffer.value = '';
+    connectionIssue.value = null;
+    appendLog('Serial port access granted.');
     connectDialogTimer = setTimeout(() => {
       connectDialog.visible = true;
     }, TIMEOUT_CONNECT);
@@ -7081,8 +7186,12 @@ async function connect() {
       showBootDialog.value = false;
       showGeneralErrorDialog.value = true;
     }
+    if (!pendingInspection?.signal.aborted && errorName !== 'AbortError' && errorName !== 'NotFoundError') {
+      connectionIssue.value = 'failed';
+    }
     await disconnectTransport();
   } finally {
+    canCancelConnect.value = false;
     pendingInspection = null;
     if (connectDialogTimer) {
       clearTimeout(connectDialogTimer);
@@ -8430,7 +8539,23 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 8px;
+}
+
+@media (max-width: 959px) {
+  .app-toolbar :deep(.v-toolbar__content) {
+    align-items: flex-start;
+    padding-top: 6px;
+  }
+  .status-actions { gap: 4px; flex-wrap: nowrap; }
+  .status-actions .v-btn { padding-inline: 6px; min-width: 40px; }
+  .status-actions .status-select { position: absolute; top: 54px; left: 8px; min-width: 145px; width: 32%; }
+  .board-status { position: absolute; top: 62px; right: 8px; max-width: calc(100% - 170px); }
+}
+@media (max-width: 680px) {
+  .board-status { font-size: .73rem; max-width: calc(100% - 166px); height: auto; min-height: 30px; top: 54px; }
+  .board-status :deep(.v-chip__content) { white-space: normal; flex-wrap: wrap; justify-content: center; }
+  .board-status :deep(.v-chip__prepend) { display: none; }
 }
 
 .status-button {

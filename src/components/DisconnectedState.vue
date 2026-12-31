@@ -10,6 +10,7 @@
       <div class="disconnected-card__subtitle">
         {{ computedSubtitle }}
       </div>
+      <slot />
     </div>
       </v-card-text>
     </v-card>

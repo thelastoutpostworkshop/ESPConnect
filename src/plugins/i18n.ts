@@ -9,6 +9,7 @@ import es from '../locales/es';
 import vi from '../locales/vi';
 import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetifyTr, de as vuetifyDe, cs as vuetifyCs, es as vuetifyEs, vi as vuetifyVi } from 'vuetify/locale';
 
+import { boardUx } from '../locales/boardUx';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -61,34 +62,42 @@ export const i18n = createI18n({
   fallbackLocale: 'en',
   messages: {
     en: {
+      boardUx: boardUx.en,
       ...en,
       $vuetify: vuetifyEn,
     },
     fr: {
+      boardUx: boardUx.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
     zh: {
+      boardUx: boardUx.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
     tr: {
+      boardUx: boardUx.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
     de: {
+      boardUx: boardUx.de,
       ...de,
       $vuetify: vuetifyDe,
     },
     cs: {
+      boardUx: boardUx.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
     es: {
+      boardUx: boardUx.es,
       ...es,
       $vuetify: vuetifyEs,
     },
     vi: {
+      boardUx: boardUx.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },

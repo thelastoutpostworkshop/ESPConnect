@@ -122,9 +122,10 @@
       </v-card>
     </div>
     <div v-else key="device-info-empty" class="device-info-empty">
-<DisconnectedState
-      :title="t('disconnected.defaultTitle')"
-      :subtitle="t('disconnected.deviceInfo')" />
+      <DisconnectedState
+        :title="t('disconnected.defaultTitle')" :subtitle="t('boardUx.welcome')">
+        <slot />
+      </DisconnectedState>
     </div>
   </Transition>
 </template>
