@@ -1,9 +1,11 @@
 <template>
   <v-dialog v-model="open" max-width="720" scrollable>
     <template #activator="{ props }">
-      <v-btn v-bind="props" variant="text" size="small" prepend-icon="mdi-file-compare" data-testid="compare-backups">
-        {{ t('labUx.compare') }}
-      </v-btn>
+      <slot name="activator" :props="props">
+        <v-btn v-bind="props" variant="text" size="small" prepend-icon="mdi-file-compare" data-testid="compare-backups">
+          {{ t('labUx.compare') }}
+        </v-btn>
+      </slot>
     </template>
     <v-card :title="t('labUx.compare')">
       <v-card-text>

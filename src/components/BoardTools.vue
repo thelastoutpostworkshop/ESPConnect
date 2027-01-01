@@ -1,6 +1,6 @@
 <template>
-  <div class="d-flex flex-wrap align-center ga-2 mt-3" :class="{ 'justify-center': !connected }">
-    <v-btn v-if="connected" variant="text" size="small" prepend-icon="mdi-speedometer"
+  <div class="d-flex flex-wrap align-center ga-2 mt-3">
+    <v-btn variant="text" size="small" prepend-icon="mdi-speedometer"
       :disabled="blocked" @click="benchmark = true" data-testid="benchmark-open">
       {{ t('labUx.speed') }}
     </v-btn>
@@ -33,7 +33,7 @@ import CompareBackups from './CompareBackups.vue';
 const { t } = useI18n();
 defineProps<{
   openImage: (file: File) => Promise<OfflineImage>;
-  connected: boolean; blocked: boolean; running: boolean; progress: number;
+  blocked: boolean; running: boolean; progress: number;
   results: { link: string; rate: string; duration: string }[]; link: string;
 }>();
 const emit = defineEmits<{ run: []; stop: [] }>();

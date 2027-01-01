@@ -183,7 +183,7 @@
               </v-card>
               <DeviceInfoTab v-else :chip-details="chipDetails">
                 <template #tools>
-                  <BoardTools v-if="espstubTrial" :open-image="openBackup" :connected="connected"
+                  <BoardTools v-if="espstubTrial && connected" :open-image="openBackup"
                     :blocked="benchmarkBlocked || connectionControlsBusy" :running="!!benchmarkController" :progress="benchmarkProgress"
                     :results="benchmarks" :link="activeLink" @run="measureRead" @stop="benchmarkController?.abort()" />
                 </template>
@@ -194,8 +194,7 @@
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
                 <DeviceWelcome v-if="serialSupported" :busy="busy" @connect="connect" />
-                <v-btn v-if="espstubTrial" class="mt-4 ms-2" variant="outlined" color="primary" prepend-icon="mdi-folder-open-outline"
-                  :disabled="busy" @click="imageError = ''; imageDialog = true" data-testid="open-image">{{ t('imageUx.open') }}</v-btn>
+                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openBackup" @open="showImagePicker" />
               </DeviceInfoTab>
             </v-window-item>
 
@@ -863,6 +862,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
+import OfflineTools from './components/OfflineTools.vue';
 import DeviceWelcome from './components/DeviceWelcome.vue';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
 import StartupCheck from './components/StartupCheck.vue';
@@ -4313,7 +4313,7 @@ const isE2E =
   import.meta.env.VITE_E2E === '1' ||
   import.meta.env.VITE_E2E === 'true' ||
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
-const serialSupported = isE2E || 'serial' in navigator;
+const serialSupported = isE2E || typeof navigator.serial?.requestPort === 'function';
 const offline = shallowRef<LocalImage | null>(null);
 const imageDialog = ref(false);
 const imageError = ref('');
@@ -4323,6 +4323,13 @@ async function openBackup(file: File) {
   const image = await deviceBackend.openImage(file);
   if (image.kind !== 'backup') throw Error('Expected a full flash backup');
   return image;
+}
+
+function showImagePicker(files?: FileList) {
+  if (busy.value || connected.value) return;
+  imageError.value = files && files.length !== 1 ? 'homeUx.oneFile' : '';
+  imageDialog.value = true;
+  if (files?.length === 1) void loadImage(files[0]);
 }
 
 async function loadImage(input: File | File[] | null) {

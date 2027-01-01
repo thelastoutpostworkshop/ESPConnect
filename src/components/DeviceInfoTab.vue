@@ -126,7 +126,6 @@
     </div>
     <div v-else key="device-info-empty" class="device-info-empty">
       <slot />
-      <slot name="tools" />
     </div>
   </Transition>
 </template>
