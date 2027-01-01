@@ -7,88 +7,61 @@
       {{ readOnlyMessage }}
     </v-alert>
 
-    <v-card variant="tonal">
-      <div class="d-flex align-center flex-wrap ga-2 px-4 py-2">
-        <v-icon>mdi-folder-wrench</v-icon>
-        <h2 class="font-weight-black">{{ partitionHeading }}</h2>
-        <v-spacer />
-        <span v-if="lastReadAt" class="text-caption text-medium-emphasis">
-          {{ t('filesUx.lastRead', { time: new Date(lastReadAt).toLocaleTimeString(locale) }) }}
-        </span>
-      </div>
-      <v-card-text class="d-flex flex-column ga-2 pt-0">
-        <div class="filesystem-manager__controls">
-          <v-select :items="partitions" item-title="label" item-value="id" density="compact" hide-details
-            class="filesystem-partition-select" :label="t('filesystem.partitionSelectLabel')"
-            :model-value="selectedPartitionId" :disabled="loading || busy || saving || !partitions.length"
-            @update:model-value="value => emit('select-partition', value)" />
-          <v-btn color="primary" variant="tonal" :disabled="!hasPartition || loading || busy || saving"
-            :title="localOnly ? undefined : t('filesUx.refresh')" @click="emit('refresh')">
-            <v-icon start>mdi-refresh</v-icon>
-            {{ t('filesystem.controls.read') }}
-          </v-btn>
-          <v-btn color="secondary" variant="outlined" :disabled="(inspectionMode && !hasClient) || !hasPartition || loading || busy || saving"
-            @click="emit('backup')">
-            <v-icon start>mdi-content-save</v-icon>
-            {{ t('filesystem.controls.backup') }}
-          </v-btn>
-          <v-btn color="secondary" variant="text" :disabled="(inspectionMode && !hasClient) || !hasPartition || loading || busy || saving"
-            @click="triggerRestore">
-            <v-icon start>mdi-upload</v-icon>
-            {{ t('filesystem.controls.restore') }}
-          </v-btn>
-          <v-btn color="error" variant="text"
-            :disabled="readOnly || !hasClient || loading || busy || saving || !backupDone" @click="emit('format')">
-            <v-icon start>mdi-delete-sweep</v-icon>
-            {{ t('filesystem.controls.format') }}
-          </v-btn>
-          <v-spacer />
-          <v-btn v-if="fileTools && dirty" color="primary" :variant="localOnly ? 'elevated' : 'tonal'"
-            :disabled="locked || !hasClient" prepend-icon="mdi-download" @click="fileTools.exportImage()">
-            {{ t('editorUx.export') }}
-          </v-btn>
-          <v-btn v-if="!localOnly" color="primary" variant="elevated"
-            :disabled="readOnly || !dirty || !backupDone || saving || loading || busy || !hasClient"
-            @click="emit('save')">
-            <v-icon start>mdi-content-save-outline</v-icon>
-            {{ t('filesystem.controls.save') }}
-          </v-btn>
-        </div>
-        <v-alert v-if="!localOnly && (!inspectionMode || hasClient) && !backupDone" type="warning" variant="tonal" density="compact" border="start">
-          {{ inspectionMode ? t('filesystem.edit.backup') : t('filesystem.backupReminder', {
-            backup: t('filesystem.controls.backup'),
-            save: t('filesystem.controls.save'),
-          }) }}
-        </v-alert>
-        <p v-if="dirty && !localOnly" class="text-caption text-medium-emphasis mb-0">
-          {{ t('filesystem.saveHint', { save: t('filesystem.controls.save') }) }}
-        </p>
-      </v-card-text>
-    </v-card>
-
-    <v-alert v-if="showLoadCancelledBanner" type="warning" variant="tonal" density="comfortable" border="start"
-      class="filesystem-load-cancelled">
-      {{ loadCancelledMessageText }}
-    </v-alert>
-
-    <v-card v-else :variant="dragActive ? 'outlined' : 'tonal'">
-      <div class="d-flex flex-wrap ga-2 align-center px-4 py-2">
-        <h2>{{ t('filesystem.filesTitle') }}</h2>
-        <v-chip v-if="dirty" color="warning" size="small" variant="tonal">
-          {{ t('filesystem.unsavedChanges') }}
-        </v-chip>
-        <v-btn v-if="pending.length" color="warning" size="small" variant="tonal" prepend-icon="mdi-clipboard-text-outline"
-          :disabled="loading || busy || saving" @click="reviewOpen = true">
-          {{ t('filesUx.review', { count: pending.length }) }}
+    <div class="volume-header">
+      <div class="filesystem-manager__controls">
+        <h2>{{ partitionHeading }}</h2>
+        <v-select :items="partitions" item-title="label" item-value="id" density="compact" hide-details
+          class="filesystem-partition-select" :label="t('filesystem.partitionSelectLabel')"
+          :model-value="selectedPartitionId" :disabled="loading || busy || saving || !partitions.length"
+          @update:model-value="value => emit('select-partition', value)" />
+        <v-btn color="primary" variant="tonal" :disabled="!hasPartition || loading || busy || saving"
+          :title="localOnly ? undefined : t('filesUx.refresh')" @click="emit('refresh')">
+          <v-icon start>mdi-refresh</v-icon>
+          {{ t('filesystem.controls.read') }}
         </v-btn>
-        <v-spacer />
-        <v-btn v-if="inspectionDetails" size="small" variant="text" :aria-expanded="detailsOpen"
-          :append-icon="detailsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="detailsOpen = !detailsOpen">
-          {{ t('filesUx.details') }}
+        <v-btn color="secondary" variant="outlined" :disabled="(inspectionMode && !hasClient) || !hasPartition || loading || busy || saving"
+          @click="emit('backup')">
+          <v-icon start>mdi-content-save</v-icon>
+          {{ t('filesystem.controls.backup') }}
+        </v-btn>
+        <v-menu location="bottom end">
+          <template #activator="{ props: menu }">
+            <v-btn v-bind="menu" variant="text" data-testid="partition-actions" :aria-label="t('filesUx.partitionActions')"
+              :disabled="locked || !hasPartition">
+              <span class="d-none d-lg-inline">{{ t('filesUx.partitionActions') }}</span>
+              <v-icon>mdi-dots-vertical</v-icon>
+            </v-btn>
+          </template>
+          <v-list density="compact">
+            <v-list-item prepend-icon="mdi-upload" :title="t('filesystem.controls.restore')"
+              data-testid="volume-restore" :disabled="locked || (inspectionMode && !hasClient)" @click="triggerRestore" />
+            <v-divider />
+            <v-list-item prepend-icon="mdi-delete-sweep" base-color="error" data-testid="volume-format"
+              :title="t('filesystem.controls.format')" :subtitle="!backupDone ? t('filesystem.edit.backup') : undefined"
+              :disabled="readOnly || !hasClient || locked || !backupDone" @click="emit('format')" />
+          </v-list>
+        </v-menu>
+        <v-btn v-if="fileTools && dirty" color="primary" :variant="localOnly ? 'elevated' : 'tonal'"
+          :disabled="locked || !hasClient" prepend-icon="mdi-download" @click="fileTools.exportImage()">
+          {{ t('editorUx.export') }}
+        </v-btn>
+        <v-btn v-if="!localOnly" color="primary" variant="elevated"
+          :disabled="readOnly || !dirty || !backupDone || saving || loading || busy || !hasClient"
+          @click="emit('save')">
+          <v-icon start>mdi-content-save-outline</v-icon>
+          {{ t('filesystem.controls.save') }}
         </v-btn>
       </div>
-      <v-card-text class="pt-0">
-        <div class="volume-summary" :class="{ 'volume-summary--expanded': detailsOpen }">
+      <v-alert v-if="!localOnly && (!inspectionMode || (hasClient && dirty)) && !backupDone" type="warning" variant="tonal" density="compact" border="start">
+        {{ inspectionMode ? t('filesystem.edit.backup') : t('filesystem.backupReminder', {
+          backup: t('filesystem.controls.backup'),
+          save: t('filesystem.controls.save'),
+        }) }}
+      </v-alert>
+      <p v-if="dirty && !localOnly" class="text-caption text-medium-emphasis mb-0">
+        {{ t('filesystem.saveHint', { save: t('filesystem.controls.save') }) }}
+      </p>
+      <div class="volume-summary" :class="{ 'volume-summary--expanded': detailsOpen }">
         <dl v-if="inspectionDetails && selectedPartition" class="littlefs-details">
           <div>
             <dt class="text-caption text-medium-emphasis">{{ t('filesystem.partitionSelectLabel') }}</dt>
@@ -146,7 +119,7 @@
           </template>
         </dl>
         <div v-if="usage?.capacityBytes" class="filesystem-usage">
-          <div class="d-flex justify-space-between align-center">
+          <div class="d-flex align-center">
             <span>
               {{ t('filesystem.usage.used', {
                 percent: usagePercent.toLocaleString(locale),
@@ -160,20 +133,45 @@
             </v-chip>
           </div>
           <v-progress-linear :model-value="usagePercent" height="8" rounded color="primary" />
-          <div class="text-caption text-medium-emphasis d-flex justify-space-between flex-wrap ga-2">
+          <div class="text-caption text-medium-emphasis d-flex flex-wrap ga-2">
             <span>{{ t('filesystem.usage.free', { free: formatSize(usage.freeBytes) }) }}</span>
-            <span v-if="inspectionDetails">
+            <span v-if="inspectionDetails && detailsOpen">
               {{ t('fatBits' in inspectionDetails ? 'filesystem.inspection.dataCapacity' : 'filesystem.inspection.capacity',
                 { size: byteCount(usage.capacityBytes) }) }}
             </span>
           </div>
         </div>
-
         <v-progress-linear v-if="inspectionDetails && 'pageSize' in inspectionDetails && inspectionDetails.totalPages"
           :aria-label="t('filesystem.inspection.pagesInUse')"
           :model-value="100 * inspectionDetails.usedPages / inspectionDetails.totalPages" height="8" rounded color="primary" />
-        </div>
+        <span v-if="lastReadAt" class="text-caption text-medium-emphasis">
+          {{ t('filesUx.lastRead', { time: new Date(lastReadAt).toLocaleTimeString(locale) }) }}
+        </span>
+        <v-btn v-if="inspectionDetails" size="small" variant="text" :aria-expanded="detailsOpen"
+          :append-icon="detailsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="detailsOpen = !detailsOpen">
+          {{ t('filesUx.details') }}
+        </v-btn>
+      </div>
+    </div>
 
+    <v-alert v-if="showLoadCancelledBanner" type="warning" variant="tonal" density="comfortable" border="start"
+      class="filesystem-load-cancelled">
+      {{ loadCancelledMessageText }}
+    </v-alert>
+
+    <v-card v-else :variant="dragActive ? 'outlined' : 'flat'" class="file-browser">
+      <div class="d-flex flex-wrap ga-2 align-center px-4 py-2">
+        <h2>{{ t('filesystem.filesTitle') }}</h2>
+        <v-chip v-if="dirty" color="warning" size="small" variant="tonal">
+          {{ t('filesystem.unsavedChanges') }}
+        </v-chip>
+        <v-btn v-if="pending.length" color="warning" size="small" variant="tonal" prepend-icon="mdi-clipboard-text-outline"
+          :disabled="loading || busy || saving" @click="reviewOpen = true">
+          {{ t('filesUx.review', { count: pending.length }) }}
+        </v-btn>
+        <v-spacer />
+      </div>
+      <v-card-text class="pt-0">
         <div class="filesystem-pathbar">
           <div class="filesystem-pathbar__breadcrumbs">
             <v-btn icon variant="text" size="small" :disabled="atRoot || loading || busy" @click="emit('navigate-up')">
@@ -1001,9 +999,17 @@ function confirmNewFolder(): void {
 .filesystem-manager {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 8px;
+  container-type: inline-size;
 }
 
+.volume-header {
+  padding: 12px 16px;
+  background: rgba(var(--v-theme-on-surface), .075);
+}
+
+.file-browser { background: rgba(var(--v-theme-on-surface), .035); }
 .filesystem-manager h2 {
   margin: 0;
   font-size: 1.25rem;
@@ -1027,14 +1033,15 @@ function confirmNewFolder(): void {
 }
 
 .filesystem-partition-select {
-  flex: 1 1 165px;
+  flex: 0 1 190px;
+  margin-inline-end: auto;
   min-width: min(165px, 100%);
 }
 
 .filesystem-manager__controls {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -1046,13 +1053,13 @@ function confirmNewFolder(): void {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  margin-bottom: 8px;
-  gap: 6px 16px;
+  margin-top: 8px;
+  gap: 6px 12px;
 }
 
 .volume-summary > .filesystem-usage,
 .volume-summary > .v-progress-linear {
-  flex: 1 1 250px;
+  flex: 1 1 auto;
   margin: 0;
 }
 
@@ -1092,9 +1099,23 @@ function confirmNewFolder(): void {
 
 .filesystem-usage {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.volume-summary > .v-progress-linear,
+.filesystem-usage > .v-progress-linear { flex: 1 1 85px; max-width: 190px; }
+.filesystem-usage > .v-progress-linear { order: -1; }
+
+@container (max-width: 650px) {
+  .volume-header { padding: 10px; }
+  .filesystem-manager h2 { font-size: 1rem; }
+  .filesystem-partition-select { flex: 1 1 130px; min-width: 115px; }
+  .filesystem-manager__controls .v-btn { min-width: 36px; padding-inline: 8px; }
+  .volume-summary { gap: 4px 8px; font-size: .8rem; }
+  .volume-summary > .v-progress-linear { max-width: none; }
+  .filesystem-usage > .v-progress-linear { flex-basis: 100%; max-width: none; }
 }
 
 .filesystem-pathbar {

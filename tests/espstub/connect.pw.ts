@@ -3775,12 +3775,28 @@ function fsButton(root: Locator, name: string) {
   return root.getByRole('button', { name, exact: true });
 }
 
+async function volumeAction(panel: Locator, action: 'format' | 'restore') {
+  await panel.getByTestId('partition-actions').click();
+  return panel.page().getByTestId('volume-' + action);
+}
+
+async function checkFormat(panel: Locator, enabled: boolean) {
+  const format = await volumeAction(panel, 'format');
+  await expect(format).toBeVisible();
+  await expect(format).toBeEnabled({ enabled });
+  await panel.page().keyboard.press('Escape');
+  await expect(format).toBeHidden();
+}
+
 async function checkEditControls(panel: Locator, fs: BrowserFs) {
   await expect(panel).not.toContainText(fs + ' is in read-only mode.');
-  for (const name of ['Backup', 'Restore Image', 'Rename hello.txt', 'Delete hello.txt']) {
+  for (const name of ['Backup', 'Rename hello.txt', 'Delete hello.txt']) {
     await expect(fsButton(panel, name)).toBeEnabled();
   }
-  for (const name of ['Format', 'Save to Flash', 'Upload']) await expect(fsButton(panel, name)).toBeDisabled();
+  await checkFormat(panel, false);
+  await expect(await volumeAction(panel, 'restore')).toBeEnabled();
+  await panel.page().keyboard.press('Escape');
+  for (const name of ['Save to Flash', 'Upload']) await expect(fsButton(panel, name)).toBeDisabled();
   await expect(panel.locator('.upload-picker input[type=file]')).toBeEnabled();
   if (fs === 'SPIFFS') {
     await expect(fsButton(panel, 'New Folder')).toHaveCount(0);
@@ -3891,7 +3907,7 @@ async function backupVolume(page: Page, panel: Locator, fs: BrowserFs, original:
   const pending = page.waitForEvent('download');
   await fsButton(panel, 'Backup').click();
   await checkBinary(await pending, fs + '-' + offset.toString(16) + '.bin', original);
-  await expect(fsButton(panel, 'Format')).toBeEnabled();
+  await checkFormat(panel, true);
 }
 
 for (const [fs, scenario, target] of [
@@ -3949,7 +3965,7 @@ for (const [fs, scenario, target] of [
     await expect(panel).not.toContainText('Unsaved changes');
     await expect(read).toBeEnabled();
     await expect(save).toBeDisabled();
-    await expect(fsButton(panel, 'Format')).toBeEnabled();
+    await checkFormat(panel, true);
 
     const after = await volumeBytes(page);
     // An optional later backup still contains the most recently verified bytes.
@@ -3988,7 +4004,7 @@ for (const [fs, scenario, target] of [
     let downloads = 0;
     page.on('download', () => downloads++);
     await backupVolume(page, panel, fs, original);
-    await confirmMutation(page, fsButton(panel, 'Format'), 'Confirm');
+    await confirmMutation(page, await volumeAction(panel, 'format'), 'Confirm');
     await expect(table).toContainText('No files');
     expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
     await confirmMutation(page, save, 'Confirm');
@@ -3999,11 +4015,11 @@ for (const [fs, scenario, target] of [
     const blank = await volumeBytes(page);
     expect(blank.equals(original)).toBe(false);
     const chooser = page.waitForEvent('filechooser');
-    await fsButton(panel, 'Restore Image').click();
+    await (await volumeAction(panel, 'restore')).click();
     await (await chooser).setFiles({ name: 'backup.bin', mimeType: 'application/octet-stream', buffer: original });
     await fsButton(page.getByRole('dialog'), 'Confirm').click();
     await expect(table).toContainText('hello.txt');
-    await expect(fsButton(panel, 'Format')).toBeEnabled();
+    await checkFormat(panel, true);
     await expect(save).toBeEnabled();
     await confirmMutation(page, save, 'Confirm');
     await expect(panel).not.toContainText('Unsaved changes');
@@ -4036,21 +4052,20 @@ for (const [fs, scenario, target] of [
 test('remembers a backup per filesystem partition until disconnect', async ({ page }) => {
   await connect(page, 'lfs-usb');
   const { panel, selector, table } = await openFilesystem(page, 'LittleFS');
-  const format = fsButton(panel, 'Format');
   await expect(table).toContainText('hello.txt');
-  await expect(format).toBeDisabled();
+  await checkFormat(panel, false);
   await backupVolume(page, panel, 'LittleFS', await volumeBytes(page));
 
   await page.getByText('Partitions', { exact: true }).click();
   await filesystemMenu(page, 'LittleFS').click();
-  await expect(format).toBeEnabled();
+  await checkFormat(panel, true);
   await selectVolume(page, selector, 'scratch');
   await expect(table).toContainText('No files');
   await expect(fsButton(panel, 'Backup')).toBeEnabled();
-  await expect(format).toBeDisabled();
+  await checkFormat(panel, false);
   await selectVolume(page, selector, 'spiffs');
   await expect(table).toContainText('hello.txt');
-  await expect(format).toBeEnabled();
+  await checkFormat(panel, true);
 
   // Reuse the same page, board and port. Only the connection has changed.
   await page.getByTestId('disconnect-btn').click();
@@ -4238,7 +4253,7 @@ for (const [target, choice, kind, fs, detected] of [
     await filesystemMenu(page, fs).click();
     await expect(page.locator('.v-window-item--active .filesystem-table')).toContainText('No files');
     // The original backup still counts for the new filesystem in this connection.
-    await expect(fsButton(page.locator('.v-window-item--active .filesystem-manager'), 'Format')).toBeEnabled();
+    await checkFormat(page.locator('.v-window-item--active .filesystem-manager'), true);
     expect(await page.evaluate(() => window.trial.requests)).toBe(1);
   });
 }
@@ -4274,7 +4289,7 @@ test('protects a read-only erased partition and a populated SPIFFS volume on a w
   const { panel, table } = await openFilesystem(page, 'SPIFFS', 'ESP32-S3', 2);
   await expect(table).toContainText('hello.txt');
   await expect(panel).toContainText('SPIFFS is in read-only mode.');
-  await expect(fsButton(panel, 'Format')).toBeDisabled();
+  await checkFormat(panel, false);
   expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
   expect(forbidden).toEqual([]);
 });
@@ -4417,7 +4432,10 @@ test('reads 32 MiB LittleFS on ESP32-S3 with 0x1940EF but refuses every programm
   const { panel, table } = await openFilesystem(page, 'LittleFS');
   await expect(table).toContainText('hello.txt');
   await expect(panel).toContainText('LittleFS is in read-only mode.');
-  for (const name of ['Restore Image', 'Format', 'Save to Flash']) await expect(fsButton(panel, name)).toBeDisabled();
+  await checkFormat(panel, false);
+  await expect(await volumeAction(panel, 'restore')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(fsButton(panel, 'Save to Flash')).toBeDisabled();
   await previewHello(page, table);
   await checkFilesystemReads(page, 16, 0x1910000);
 
