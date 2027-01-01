@@ -120,11 +120,11 @@ NVS contents may be sensitive. The host decodes them locally. The trial excludes
 
 Opening **LittleFS Tools**, **FATFS Tools** or **SPIFFS Tools** automatically loads the first matching partition. Choosing another partition starts a new read. ESPStub verifies the device, partition table and format, then finishes reading the entire selected partition in the same session. The TypeScript decoders validate the directory tree and extract all live files into browser memory. The progress dialog shows `LittleFS` or the selected FATFS or SPIFFS partition label, the baud rate and the bytes read out of the full physical partition size.
 
-**LittleFS Tools** can open a LittleFS volume even if the label says `spiffs`. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. The Files card shows the partition label separately from the detected disk format, along with block size, block count, the filename limit in bytes, capacity, and allocated and free space. A formatted empty volume still uses two blocks for its root directory. LittleFS includes metadata and file pointers in its allocation, so the free space is an upper bound for a new file.
+**LittleFS Tools** can open a LittleFS volume even if the label says `spiffs`. It supports LittleFS v2.0 and v2.1 with 4 KiB blocks. The volume header shows the partition label separately from the detected disk format, along with block size, block count, the filename limit in bytes, capacity, and allocated and free space. A formatted empty volume still uses two blocks for its root directory. LittleFS includes metadata and file pointers in its allocation, so the free space is an upper bound for a new file.
 
-**FATFS Tools** recognizes raw FAT12 and FAT16 volumes and their ESP-IDF v2 wear-levelled variants. The Files card shows the detected type, wear levelling, sector size, cluster size and count, and data capacity. Capacity excludes reserved sectors, the FAT copies, the fixed root directory and wear-levelling overhead. Used space counts allocated and unavailable clusters. A formatted empty volume can report zero used clusters. The table can identify FAT32. Browsing FAT32 and exFAT is unsupported.
+**FATFS Tools** recognizes raw FAT12 and FAT16 volumes and their ESP-IDF v2 wear-levelled variants. The volume header shows the detected type, wear levelling, sector size, cluster size and count, and data capacity. Capacity excludes reserved sectors, the FAT copies, the fixed root directory and wear-levelling overhead. Used space counts allocated and unavailable clusters. A formatted empty volume can report zero used clusters. The table can identify FAT32. Browsing FAT32 and exFAT is unsupported.
 
-**SPIFFS Tools** groups files into virtual folders using their path prefixes. The Files card reports block size and count, page size and pages in use. The page count includes live indexes and file data and excludes lookup pages. Deleted pages may need garbage collection, so this count cannot guarantee how many bytes you could write.
+**SPIFFS Tools** groups files into virtual folders using their path prefixes. The volume header reports block size and count, page size and pages in use. The page count includes live indexes and file data and excludes lookup pages. Deleted pages may need garbage collection, so this count cannot guarantee how many bytes you could write.
 
 Each filesystem tab offers only matching volumes detected at connection time. A LittleFS volume under a SPIFFS subtype still appears in LittleFS Tools. Each tab remembers its own selection. A recognized mismatch on a later read clears the old listing. Disconnect and reconnect to refresh the detected formats after reformatting a volume.
 
@@ -132,9 +132,17 @@ Opening folders, previewing files, downloading and returning to a loaded tab use
 
 **Editing a filesystem**
 
-The sidebar badge counts pending changes for each loaded volume. Choose **Review changes** to check the draft, undo individual files or discard the entire draft. Undo stays local. **Technical details** shows the filesystem geometry.
+The volume header shows the selected partition and its usage. **Partition actions** includes **Storage breakdown**, **Folder ZIP**, **Restore Image** and **Format**. On narrow screens this menu also holds **Backup** and **Technical details**. Storage breakdown ranks files by logical size. It excludes filesystem metadata and unused allocation space.
 
-Upload files, drop a folder, rename an entry or delete a file in the existing Files card. LittleFS and FATFS also support creating, renaming and deleting empty directories. SPIFFS stores flat file names and uses path prefixes for navigation. A dropped SPIFFS folder contributes files only. Changes stay in the browser and previews reflect the draft.
+Click a file name to preview supported text, image or audio files. The preview arrows follow the current sort and filter. Choose **Edit** to change text or **Compare with original** to see the draft alongside the snapshot. The highlighted span runs from the first to the last changed character.
+
+Use **Add files** to stage one or more files, drop a folder anywhere in the explorer, or choose **New file** to create a text file. On phones open **Add**. Right-click a row or use its actions menu to copy, move, rename or delete. Copy and move work within the current partition and require an unused destination. LittleFS and FATFS support real directories. SPIFFS folders group file path prefixes and cannot be empty.
+
+Open the filter menu beside search and choose **Search all folders** to match paths throughout the partition. Results show the parent folder. Multi-select is available when browsing one folder. On a phone, open search first.
+
+The sidebar badge counts pending changes for each loaded volume. The change bar offers **Review changes**, export and the next backup or save step. Each undo or redo operates on one local action, including a batch upload. Review also supports individual file undo and discarding the whole draft. History holds up to 32 steps or 16 MiB of changed sectors per loaded volume. Reading a new snapshot, disconnecting or saving successfully clears its history.
+
+With focus in the explorer, press **/** or **Ctrl+F** to search, **Ctrl+Z** to undo and **Ctrl+Shift+Z** to redo. On macOS use Command in place of Ctrl. Text fields keep native undo and redo. In the editor press **Ctrl+Enter** or **Command+Enter** to stage a valid change.
 
 **Backup** downloads the original partition, including unused bytes, even after edits. Keep this image private. **Restore Image** stages a compatible backup of the same size, format and geometry. **Format** stages an empty filesystem. FAT uses a quick format, so old contents can remain in unallocated clusters. Formatting preserves the LittleFS disk version and filename limit and uses the standard file and attribute limits.
 

@@ -3908,6 +3908,43 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
   });
 }
 
+test('compact explorer keeps filters visible, supports keyboard history and offers exports in read-only mode', async ({ page }) => {
+  await connect(page, 'lfs-usb');
+  const { panel, table } = await openFilesystem(page, 'LittleFS');
+  await expect(table).toContainText('hello.txt');
+  await page.getByTestId('read-only-toggle').click();
+  const root = fsButton(panel, 'Root');
+  await root.press('/');
+  const search = panel.getByRole('textbox', { name: 'Filter files' });
+  await expect(search).toBeFocused();
+  await search.fill('hello');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(search).toBeVisible();
+  await expect(table).not.toContainText('empty.txt');
+  await search.press('Escape');
+  await expect(table).toContainText('empty.txt');
+  await fsButton(panel, 'Add').click();
+  await page.getByText('New file', { exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'File name' }).fill('configuration-for-a-long-name.txt');
+  await dialog.getByRole('textbox', { name: 'File contents' }).fill('offline');
+  await fsButton(dialog, 'Create').click();
+  await expect(table).toContainText('configuration-for-a-long-name.txt');
+  await expect(fsButton(panel, 'Export .bin')).toBeEnabled();
+  await expect(fsButton(panel, 'Save to Flash')).toHaveCount(0);
+  await expect(fsButton(panel, 'Back up before saving')).toHaveCount(0);
+  await root.press('Control+z');
+  await expect(table).not.toContainText('configuration-for-a-long-name.txt');
+  await root.press('Control+Shift+z');
+  await expect(table).toContainText('configuration-for-a-long-name.txt');
+  await page.setViewportSize({ width: 320, height: 700 });
+  const more = fsButton(table, 'Actions for configuration-for-a-long-name.txt');
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await more.click();
+  await expect(page.getByTestId('fs-edit')).toBeVisible();
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});
+
 test('creates, copies, finds and moves a file within the local partition', async ({ page }) => {
   await connect(page, 'lfs-usb');
   const { panel, table } = await openFilesystem(page, 'LittleFS');
@@ -3943,7 +3980,7 @@ test('creates, copies, finds and moves a file within the local partition', async
   await fsButton(dialog, 'Move').click();
   await expect(dialog).toHaveCount(0);
   await panel.getByRole('textbox', { name: 'Filter files' }).fill('demo2');
-  expect(await downloadBytes(page, table, 'demo2.json')).toEqual(Buffer.from('{"ok":true}'));
+  expect(await downloadBytes(page, table, '/demo2.json')).toEqual(Buffer.from('{"ok":true}'));
   await panel.getByTestId('partition-actions').click();
   await page.getByTestId('volume-storage').click();
   await expect(dialog).toContainText('/demo2.json');
@@ -4061,6 +4098,7 @@ for (const [fs, scenario, target] of [
     await confirmMutation(page, save, 'Confirm');
     await page.waitForFunction(() => Boolean(window.trial.resume));
     const check = dialog.filter({ hasText: 'Checking the original partition' });
+    await expect(panel.getByText('Board unchanged', { exact: true })).toHaveCount(0);
     await expect(check).toContainText(target === 'ESP32' ? '460,800 bps'
       : scenario.endsWith('uart') ? '921,600 bps' : 'USB Serial/JTAG');
     expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
@@ -4734,7 +4772,9 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(table).toContainText('hello.txt');
     await checkDetails(panel, 'FATFS', ['fat12', 'FAT12', wl12 ? 'ESP-IDF v2' : 'None', '4,096 B', '4,096 B', '12'],
       'Used 66.7% (32 KB / 48 KB)', 'Free 16 KB');
+    await fsButton(panel, 'Technical details').click();
     await expect(panel).toContainText('Data capacity 49,152 B');
+    await fsButton(panel, 'Technical details').click();
     await expect(table.getByRole('row', { name: /empty.txt/ })).toContainText('0 B');
     await checkEditControls(panel, 'FATFS');
     await checkFilesystemReads(page, wl12 ? 20 : 16);
@@ -4771,7 +4811,9 @@ for (const transport of ['usb', 'uart'] as const) {
     await expect(table).toContainText('TEST.BIN');
     await checkDetails(panel, 'FATFS', ['fat16', 'FAT16', wl12 ? 'None' : 'ESP-IDF v2', '512 B', '512 B', '5,098'],
       'Used 0.1% (1.5 KB / 2.5 MB)', 'Free 2.5 MB');
+    await fsButton(panel, 'Technical details').click();
     await expect(panel).toContainText('Data capacity 2,610,176 B');
+    await fsButton(panel, 'Technical details').click();
     await checkFilesystemReads(page, wl12 ? 640 : 648, 0x340000);
     expect(await downloadBytes(page, table, 'TEST.BIN')).toEqual(Buffer.concat([
       Buffer.alloc(512, 0x41), Buffer.alloc(512, 0x42), Buffer.alloc(131, 0x43),
@@ -4948,9 +4990,9 @@ async function checkSpiffsDetails(panel: Locator, name: string, pages: number) {
 
 async function downloadBytes(page: Page, table: Locator, name: string) {
   const pending = page.waitForEvent('download');
-  await table.getByRole('button', { name: 'Download ' + name }).click();
+  await table.getByRole('button', { name: 'Download ' + name, exact: true }).click();
   const file = await pending;
-  expect(file.suggestedFilename()).toBe(name);
+  expect(file.suggestedFilename()).toBe(name.split('/').at(-1));
   return readFileSync(await file.path());
 }
 

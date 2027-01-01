@@ -1,5 +1,9 @@
 export const filesUx = {
   en: {
+    oneItem: '1 item',
+    add: 'Add',
+    up: 'Parent folder',
+    export: 'Export .bin',
     local: 'Board unchanged',
     exportOnly: 'Local edits only',
     edited: 'Edited',
@@ -19,6 +23,10 @@ export const filesUx = {
     folderFirst: 'Undo the contents of this folder first.',
   },
   fr: {
+    oneItem: '1 élément',
+    add: 'Ajouter',
+    up: 'Dossier parent',
+    export: 'Exporter .bin',
     local: 'Carte inchangée',
     exportOnly: 'Modifications locales uniquement',
     edited: 'Modifié',
@@ -38,6 +46,10 @@ export const filesUx = {
     folderFirst: 'Annulez d’abord les modifications dans ce dossier.',
   },
   zh: {
+    oneItem: '1 项',
+    add: '添加',
+    up: '上级文件夹',
+    export: '导出 .bin',
     local: '未更改开发板',
     exportOnly: '仅本地编辑',
     edited: '已编辑',
@@ -57,6 +69,10 @@ export const filesUx = {
     folderFirst: '请先撤销此文件夹内的更改。',
   },
   tr: {
+    oneItem: '1 öğe',
+    add: 'Ekle',
+    up: 'Üst klasör',
+    export: '.bin aktar',
     local: 'Kart değişmedi',
     exportOnly: 'Yalnızca yerel değişiklikler',
     edited: 'Düzenlendi',
@@ -76,6 +92,10 @@ export const filesUx = {
     folderFirst: 'Önce bu klasörün içindeki değişiklikleri geri alın.',
   },
   de: {
+    oneItem: '1 Element',
+    add: 'Neu',
+    up: 'Übergeordneter Ordner',
+    export: '.bin exportieren',
     local: 'Board unverändert',
     exportOnly: 'Nur lokale Änderungen',
     edited: 'Bearbeitet',
@@ -95,6 +115,10 @@ export const filesUx = {
     folderFirst: 'Zuerst die Änderungen in diesem Ordner rückgängig machen.',
   },
   cs: {
+    oneItem: '1 položka',
+    add: 'Přidat',
+    up: 'Nadřazená složka',
+    export: 'Export .bin',
     local: 'Deska beze změn',
     exportOnly: 'Pouze místní změny',
     edited: 'Upraveno',
@@ -114,6 +138,10 @@ export const filesUx = {
     folderFirst: 'Nejprve vraťte změny obsahu této složky.',
   },
   es: {
+    oneItem: '1 elemento',
+    add: 'Añadir',
+    up: 'Carpeta superior',
+    export: 'Exportar .bin',
     local: 'Placa sin cambios',
     exportOnly: 'Solo cambios locales',
     edited: 'Editado',
@@ -133,6 +161,10 @@ export const filesUx = {
     folderFirst: 'Deshaz primero los cambios en esta carpeta.',
   },
   vi: {
+    oneItem: '1 mục',
+    add: 'Thêm',
+    up: 'Thư mục cha',
+    export: 'Xuất .bin',
     local: 'Bo mạch chưa thay đổi',
     exportOnly: 'Chỉ sửa cục bộ',
     edited: 'Đã sửa',
