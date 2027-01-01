@@ -204,3 +204,19 @@ test('Work offline accepts one dropped image and keeps validation available with
   await expect(page.getByTestId('binary-details')).toContainText('ESP32-C5');
   await expect(page.getByTestId('offline-notice')).toContainText('app.bin');
 });
+
+test('Connection help explains USB and browser issues without prompting a manual reset', async ({ page }) => {
+  await page.goto('/');
+  const help = page.getByTestId('connection-help');
+  const steps = help.getByRole('list', { includeHidden: true });
+  await expect(steps).toBeHidden();
+  await help.locator('summary').press('Enter');
+  await expect(steps).toBeVisible();
+  for (const text of ['charge-only', 'serial monitors', 'USB driver', 'Web Serial']) {
+    await expect(steps).toContainText(text);
+  }
+  await expect(help).not.toContainText(/BOOT|RESET/);
+  await expect(page.getByRole('link', { name: 'Watch tutorial' })).toHaveAttribute('target', '_blank');
+  await help.locator('summary').press('Space');
+  await expect(steps).toBeHidden();
+});

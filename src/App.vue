@@ -195,6 +195,7 @@
                 </template>
                 <DeviceWelcome v-if="serialSupported" :busy="busy" @connect="connect" />
                 <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openBackup" @open="showImagePicker" />
+                <ConnectionHelp />
               </DeviceInfoTab>
             </v-window-item>
 
@@ -863,6 +864,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import OfflineTools from './components/OfflineTools.vue';
+import ConnectionHelp from './components/ConnectionHelp.vue';
 import DeviceWelcome from './components/DeviceWelcome.vue';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
 import StartupCheck from './components/StartupCheck.vue';
