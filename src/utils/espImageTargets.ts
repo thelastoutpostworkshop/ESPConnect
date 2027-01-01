@@ -18,6 +18,8 @@ const targets = new Map<number, { name: string; boot: number }>([
   [0x20, { name: 'ESP32-S31', boot: 0x2000 }],
 ]);
 
+export const imageTargetIds = Array.from(targets.keys());
+
 export function imageTargetName(id: number): string | undefined {
   return targets.get(id)?.name;
 }

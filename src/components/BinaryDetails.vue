@@ -18,6 +18,10 @@
       <v-alert v-if="binary.role === 'generic'" class="mb-4" type="info" variant="tonal" density="compact">
         {{ t('binaryUx.ambiguous') }}
       </v-alert>
+      <div v-if="binary.identity" class="d-flex flex-wrap align-center ga-2 mb-4">
+        <v-chip color="primary" prepend-icon="mdi-tag-outline">{{ binary.identity.family }}</v-chip>
+        <span class="text-body-2">{{ t('imageLab.' + binary.identity.source) }} · <bdi>{{ binary.identity.evidence }}</bdi></span>
+      </div>
       <dl class="binary-fields">
         <div v-for="item in fields" :key="item.key">
           <dt class="text-caption text-medium-emphasis">{{ t(item.key) }}</dt>
@@ -38,6 +42,10 @@
         </p>
       </v-sheet>
       <h3 class="mt-5 mb-1 text-subtitle-1 font-weight-bold">{{ t('apps.details.segments') }} · {{ binary.count }}</h3>
+      <div class="segment-map" aria-hidden="true">
+        <span v-for="(segment, i) in binary.segments" :key="segment.offset"
+          :style="{ flexGrow: segment.length, background: segmentColor(i) }" />
+      </div>
       <v-table density="compact" class="binary-segments">
         <thead>
           <tr>
@@ -49,7 +57,7 @@
         </thead>
         <tbody>
           <tr v-for="(segment, i) in binary.segments" :key="segment.offset">
-            <td>{{ i }}</td>
+            <td><span class="dot" :style="{ background: segmentColor(i) }" />{{ i }}</td>
             <td><code>{{ hex(segment.offset) }}</code></td>
             <td><code>{{ hex(segment.address) }}</code></td>
             <td class="text-end">{{ segment.length.toLocaleString(locale) }} B</td>
@@ -69,6 +77,8 @@ import { hex } from '../utils/firmware';
 const props = defineProps<{ binary: EspBinary; size: number }>();
 const { t, locale } = useI18n();
 const byteHex = (value: number) => '0x' + value.toString(16).toUpperCase().padStart(2, '0');
+const segmentColor = (i: number) => 'hsl(' + (208 + i * 137) % 360 + ' 70% 55%)';
+const revision = (value: number) => 'v' + Math.floor(value / 100) + '.' + value % 100;
 const statusColor = computed(() => ({ valid: 'success', invalid: 'error', unchecked: 'warning' })[props.binary.integrity]);
 const digestStatus = computed(() => {
   const { sha256 } = props.binary;
@@ -88,11 +98,16 @@ const fields = computed(() => {
     { key: 'binaryUx.frequency', value: b.frequency ? b.frequency + ' MHz' : '' },
     { key: 'binaryUx.flashSize', value: b.sizeMiB ? b.sizeMiB + ' MiB' : '' },
   );
+  if (b.minRevision || b.maxRevision) list.push({ key: 'deviceInfo.facts.labels.revision',
+    value: revision(b.minRevision) + (b.maxRevision && b.maxRevision !== 65535 ? ' – ' + revision(b.maxRevision) : '+') });
   return list;
 });
 </script>
 
 <style scoped>
+.segment-map { display: flex; gap: 2px; height: 16px; border-radius: 5px; overflow: hidden; margin-block: 12px; }
+.segment-map span { min-width: 3px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 6px; }
 .binary-fields {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

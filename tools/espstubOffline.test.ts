@@ -106,3 +106,15 @@ it('does not confuse file data inside FAT with a broken backup', async () => {
   fat.set([0xaa, 0x50], 0x8000);
   expect(await inspect(fat)).toMatchObject({ kind: 'filesystem', format: 'fatfs' });
 });
+
+it('distinguishes project names from payload hints and ignores unrelated trailers', async () => {
+  const bytes = firmware(false);
+  bytes.writeUInt16LE(102, 15);
+  bytes.writeUInt16LE(201, 17);
+  const trailer = Buffer.concat([bytes, Buffer.from('Tasmota')]);
+  expect(await inspectEspBinary(trailer)).toMatchObject({ minRevision: 102, maxRevision: 201, identity: { source: 'framework' } });
+  bytes.write('Arduino Tasmota32c5', 200);
+  expect((await inspectEspBinary(bytes))?.identity).toMatchObject({ family: 'Tasmota', source: 'hint' });
+  bytes.write('ESPHome', 80);
+  expect((await inspectEspBinary(bytes))?.identity).toMatchObject({ family: 'ESPHome', source: 'descriptor' });
+});

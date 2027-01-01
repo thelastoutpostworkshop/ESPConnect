@@ -28,6 +28,8 @@ export function espHeader(bytes: Uint8Array) {
     id, target: imageTargetName(id), entry: view.getUint32(4, true), count: bytes[1],
     mode: modes[bytes[2]], frequency: flashFrequency(id, bytes[3] & 15),
     sizeMiB: size <= 7 ? 2 ** size : undefined,
+    // esp_image_header_t uses major * 100 + minor for full chip revisions.
+    minRevision: view.getUint16(15, true), maxRevision: view.getUint16(17, true),
     hasHash: bytes[23] === 1,
   };
 }
@@ -80,6 +82,35 @@ function describe(first: Uint8Array) {
   return { role: 'generic' as const, project: '', version: '', built: '', idf: '' };
 }
 
+// Treat embedded product names as hints. Never scan trailing bytes or display arbitrary nearby data.
+export function firmwareIdentity(project: string, idf: string, payload: Uint8Array) {
+  const patterns = [
+    ['Tasmota', /\btasmota(?:32[a-z0-9_-]*)?\b/i],
+    ['ESPHome', /\besphome\b/i],
+    ['MicroPython', /\bmicropython\b/i],
+    ['Arduino', /\b(?:arduino-esp32|arduino|arduinoloop)\b/i],
+    ['ESP-IDF', /\besp-idf\b/i],
+  ] as const;
+  for (const [family, pattern] of patterns) {
+    if (pattern.test(project)) return { family, source: 'descriptor', evidence: project };
+  }
+  let match: { family: string; source: string; evidence: string } | undefined;
+  let rank = patterns.length as number;
+  const decoder = new TextDecoder('latin1');
+  for (let i = 0; i < payload.length && rank; i += 65536) {
+    const window = decoder.decode(payload.subarray(i, i + 65536 + 64));
+    for (let j = 0; j < rank; j++) {
+      const [family, pattern] = patterns[j];
+      const token = pattern.exec(window)?.[0];
+      if (token) {
+        rank = j;
+        match = { family, source: 'hint', evidence: token.slice(0, 48) };
+      }
+    }
+  }
+  return match ?? (idf ? { family: 'ESP-IDF', source: 'framework', evidence: idf } : undefined);
+}
+
 type Validation = 'valid' | 'invalid' | 'absent' | 'unchecked';
 
 // Works without a ROM connection, including chip IDs unknown to this build.
@@ -127,6 +158,7 @@ export async function inspectEspBinary(bytes: Uint8Array) {
   const integrity: Validation = !checksumOk || !paddingOk || sha256 === 'invalid' ? 'invalid' :
     sha256 === 'unchecked' ? 'unchecked' : 'valid';
   return {
+    identity: firmwareIdentity(descriptor.project, descriptor.idf, bytes.subarray(32, at)),
     ...header, ...descriptor, segments, imageBytes, paddingOk, checksum, checksumOk, sha256, integrity,
     appendedDigest: Array.from(hash, b => b.toString(16).padStart(2, '0')).join(''),
   };
