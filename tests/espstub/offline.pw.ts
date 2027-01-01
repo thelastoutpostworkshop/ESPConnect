@@ -331,3 +331,32 @@ test('Offline image keeps separate drafts when switching between two LittleFS pa
   await page.getByTestId('disconnect-btn').click();
   await expect(page.getByRole('dialog')).toBeVisible();
 });
+
+test('Offline image exports private reports, a layout CSV, a verified application and a reusable partition archive', async ({ page }) => {
+  const buffer = backup();
+  const app = program();
+  app.copy(buffer, 0x10000);
+  await page.goto('/');
+  await page.getByTestId('open-image').click();
+  const input = page.getByTestId('image-file').locator('input[type=file]');
+  await input.setInputFiles({ name: 'private-name.bin', mimeType: 'application/octet-stream', buffer });
+  await page.locator('.app-drawer__list-item').filter({ hasText: 'Export image data' }).click();
+  const hash = createHash('sha256').update(buffer).digest('hex');
+  await expect(page.getByTestId('image-sha256')).toContainText(hash);
+  const download = async (id: string) => {
+    const saved = page.waitForEvent('download');
+    await page.getByTestId(id).click();
+    return readFileSync(await (await saved).path());
+  };
+  const json = (await download('image-report-json')).toString();
+  expect(JSON.parse(json)).toMatchObject({ kind: 'backup', sha256: hash });
+  expect(json).not.toMatch(/private-name|factory|hello\.txt/);
+  expect((await download('image-report-text')).toString()).toContain(hash);
+  expect((await download('image-csv')).toString()).toContain('factory');
+  expect((await download('image-app-65536')).equals(app)).toBe(true);
+  const archive = await download('image-zip');
+  await page.getByTestId('disconnect-btn').click();
+  await page.getByTestId('open-image').click();
+  await input.setInputFiles({ name: 'saved.zip', mimeType: 'application/zip', buffer: archive });
+  await expect(page.getByTestId('image-inventory')).toContainText('partition-0x10000.bin');
+});

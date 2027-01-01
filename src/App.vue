@@ -214,6 +214,10 @@
               <ImageRebuild v-if="offline?.kind === 'backup' && activeTab === 'rebuild'" :image="offline"
                 :drafts="imageDrafts" :reopen="openLocalFile" @download="saveBinaryFile" @discard="discardImageDraft" />
             </v-window-item>
+            <v-window-item value="exports">
+              <ImageExports v-if="activeTab === 'exports' && offline && offline.kind !== 'bundle'" :image="offline"
+                @download="saveBinaryFile" />
+            </v-window-item>
             <v-window-item value="health">
               <ImageHealth v-if="offline?.kind === 'backup' && activeTab === 'health'" :image="offline" />
             </v-window-item>
@@ -892,6 +896,7 @@ import type { ImageChange } from './utils/filesystemChanges';
 import ImageBuilder from './components/ImageBuilder.vue';
 import ImageCompatibility from './components/ImageCompatibility.vue';
 import { imageCompatibility, type ExecutableImage } from './utils/imageCompatibility';
+import ImageExports from './components/ImageExports.vue';
 import ImageHealth from './components/ImageHealth.vue';
 import OfflineTools from './components/OfflineTools.vue';
 import ConnectionHelp from './components/ConnectionHelp.vue';
@@ -5012,6 +5017,8 @@ const navigationItems = computed(() => [
   { title: t(offline.value ? 'imageUx.info' : 'navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
   ...(espstubTrial && (!connected.value || offline.value?.kind === 'bundle')
     ? [{ title: t('builderUx.title'), value: 'builder', icon: 'mdi-layers-outline', disabled: busy.value }] : []),
+  ...(offline.value && offline.value.kind !== 'bundle'
+    ? [{ title: t('exportUx.title'), value: 'exports', icon: 'mdi-file-export-outline', disabled: false }] : []),
   ...(canRebuild.value ? [{ title: t('rebuildUx.title'), value: 'rebuild', icon: 'mdi-file-refresh-outline', disabled: inspectionBusy.value }] : []),
   ...(offline.value?.bytes.length ? [{ title: t('hexUx.title'), value: 'hex', icon: 'mdi-code-brackets', disabled: false }] : []),
   ...(offline.value?.kind === 'backup' ? [{ title: t('imageLab.health'), value: 'health', icon: 'mdi-heart-pulse', disabled: false }] : []),

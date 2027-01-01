@@ -32,13 +32,24 @@ npm run dev
 
 #### Working offline
 
-Choose **Open image** on the welcome screen to inspect a local file up to 64 MiB without connecting a board. ESPConnect identifies the contents independently of the filename and of the chips supported by the live stub.
+Choose **Open image** or drop files on the welcome screen. Files stay in the browser. The limit is 64 MiB of input and 64 MiB after unpacking, with up to 128 entries. No board is needed for local work.
 
-- **Full flash backups** open in **Partitions**. The trial looks for an ESP-IDF table at the board inspector’s usual offsets and checks bounds, overlaps and any table checksum. **Image details** shows the bootloader header when present. Inspect apps, NVS or filesystems from the map, or download the original partition bytes. Offline inspection cannot establish which application ran.
-- **ESP32 application and bootloader binaries** open in **Image details**. The inspector shows the target, declared flash settings, entry address and segments. It uses the first segment’s descriptor to identify the role. Missing fields show a dash. An ambiguous file opens as **ESP image**. The checksum, padding and optional appended SHA-256 cover the ESP image only. Trailing bytes are reported separately. These checks do not verify a signature or establish who produced the firmware.
-- **Standalone filesystems** open directly in the file browser. The trial supports SPIFFS, LittleFS 2.0/2.1 and FAT12/16, including supported wear-levelled FAT images. Volumes must be multiples of 4 KiB and at most 16 MiB. Stage changes locally and export a separate image to keep them. The original file stays untouched.
+- **Flash backups and merged images** open in **Partitions**. The inspector uses the first structurally valid ESP-IDF table at a standard discovery offset. It checks for overlaps, out-of-range partitions and a mismatched table checksum. When a partition extends beyond the file, the map distinguishes complete, partial and missing regions. Only complete partitions can be downloaded as volumes. A partial backup cannot be edited.
+- **Image health** checks the bootloader and application slots, chip targets and the two OTA records. The expected application follows the highest usable sequence or the default slot when applicable. This is a prediction. A bootloader may fall back or enforce security settings that the file cannot reveal.
+- **ESP32 applications and bootloaders** open in **Image details**. The inspector shows target, revision range, flash configuration, segment offsets, entry address and any descriptor. A firmware name inferred from embedded text is a hint. Checks cover padding, XOR and an optional appended SHA-256. Trailing bytes are separate. Checksums alone cannot establish authenticity. ESP8266 v1 and v2 use their own headers and checksum rules, including the v2 outer CRC.
+- **Partition tables** in BIN or CSV, standalone NVS and OTA data open directly. OTA records alone cannot identify a slot without a layout. An erased 8 KiB file needs a recognized OTA filename.
+- **Standalone filesystems** open directly in the file browser. Supported volumes include SPIFFS, LittleFS 2.0/2.1 and FAT12/16, including supported wear-levelled FAT images. Volumes must be multiples of 4 KiB and at most 16 MiB. **Export modified .bin** saves one staged volume.
+- **Hex viewer** shows original bytes, printable strings and 4 KiB block usage. Click a partition or segment offset, search for text or hex and extract a byte range. After a failed open, the viewer can display the original file without interpreting it as firmware.
 
-**Compare backups** requires two full backups. It pairs partitions by offset, compares the complete files and lists changed paths when both volumes can be read. Metadata or bytes outside partitions can change even if all files match. Both backups stay in this browser.
+**Compare images** accepts two complete backups, two executables, two layouts, two NVS images or two filesystems. It compares metadata and contents where available, keeping NVS values hidden. **More tools** on a connected board also compares its cached layout with a backup. Only **Read matching partitions** starts a new board read, up to 16 MiB total from complete matching unencrypted partitions.
+
+**Rebuild full image** creates a separate copy of an open backup. Edit files, select the drafts to include and choose **Verify and export copy**. ESPConnect reopens the copy, reads each selected volume and checks that every other byte matches. Switching partitions preserves offline drafts. Closing the image clears them. Exporting a copy leaves the drafts available until you discard them.
+
+**Build flash image** accepts individual ESP32 binaries. Open multiple files, a ZIP, or a set with `flasher_args.json` to start with a component list. Gzip is expanded locally. Supply missing files and review all suggested offsets, target and flash capacity. Export fills gaps with `0xFF`. Layout checks cannot establish bootability.
+
+**Check against board** requests a port for a read-only inspection that may reset the device. For compatible application images **Review in Flash Tools** requests the same board again and repeats compatibility checks before selecting the file and offset. Writing still requires a separate confirmation. Read-only mode disables this handoff.
+
+**Export image data** summarizes original bytes in text or JSON and includes SHA-256 when available. Reports omit filenames, partition labels, free-form descriptor text and NVS values. The partition CSV includes labels. The ZIP contains complete partitions and a manifest, excluding the bootloader, table and gaps. Standalone app exports stop after the checksum or appended digest, before later signatures or padding. Keep all raw binary exports private.
 
 #### Connection controls and diagnostics
 

@@ -16,6 +16,7 @@ import { compareUx } from '../locales/compareUx';
 import { rebuildUx } from '../locales/rebuildUx';
 import { builderUx } from '../locales/builderUx';
 import { compatUx } from '../locales/compatUx';
+import { exportUx } from '../locales/exportUx';
 import { boardUx } from '../locales/boardUx';
 import { flashUx } from '../locales/flashUx';
 import { backupUx } from '../locales/backupUx';
@@ -91,6 +92,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.en,
       builderUx: builderUx.en,
       compatUx: compatUx.en,
+      exportUx: exportUx.en,
       boardUx: boardUx.en,
       flashUx: flashUx.en,
       backupUx: backupUx.en,
@@ -118,6 +120,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.fr,
       builderUx: builderUx.fr,
       compatUx: compatUx.fr,
+      exportUx: exportUx.fr,
       boardUx: boardUx.fr,
       flashUx: flashUx.fr,
       backupUx: backupUx.fr,
@@ -145,6 +148,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.zh,
       builderUx: builderUx.zh,
       compatUx: compatUx.zh,
+      exportUx: exportUx.zh,
       boardUx: boardUx.zh,
       flashUx: flashUx.zh,
       backupUx: backupUx.zh,
@@ -172,6 +176,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.tr,
       builderUx: builderUx.tr,
       compatUx: compatUx.tr,
+      exportUx: exportUx.tr,
       boardUx: boardUx.tr,
       flashUx: flashUx.tr,
       backupUx: backupUx.tr,
@@ -199,6 +204,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.de,
       builderUx: builderUx.de,
       compatUx: compatUx.de,
+      exportUx: exportUx.de,
       boardUx: boardUx.de,
       flashUx: flashUx.de,
       backupUx: backupUx.de,
@@ -226,6 +232,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.cs,
       builderUx: builderUx.cs,
       compatUx: compatUx.cs,
+      exportUx: exportUx.cs,
       boardUx: boardUx.cs,
       flashUx: flashUx.cs,
       backupUx: backupUx.cs,
@@ -253,6 +260,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.es,
       builderUx: builderUx.es,
       compatUx: compatUx.es,
+      exportUx: exportUx.es,
       boardUx: boardUx.es,
       flashUx: flashUx.es,
       backupUx: backupUx.es,
@@ -280,6 +288,7 @@ export const i18n = createI18n({
       rebuildUx: rebuildUx.vi,
       builderUx: builderUx.vi,
       compatUx: compatUx.vi,
+      exportUx: exportUx.vi,
       boardUx: boardUx.vi,
       flashUx: flashUx.vi,
       backupUx: backupUx.vi,
