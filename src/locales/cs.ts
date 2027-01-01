@@ -218,46 +218,32 @@ const cs = {
   },
   about: {
     title: 'O aplikaci ESPConnect',
-    description: {
-      intro:
-        'ESPConnect je webový toolkit pro zařízení ESP32. Sjednocuje běžné úkoly údržby, takže můžete desku připojit, zkontrolovat a aktualizovat, aniž byste museli instalovat desktopové utility.',
-      details:
-        'Aplikace komunikuje se zařízením prostřednictvím Web Serial API a nabízí pokročilé nástroje pro zápis firmwaru, správu oddílů, úpravu souborových systémů, zálohování a obnovení. Obsahuje také protokol relace a sériový monitor pro ladění. Je založena na projektu',
-      reference: 'WebSerial ESPTool',
+    version: 'v{version}',
+    intro: 'Připojte desky ESP32 a ESP8266 přes USB. Díky Web Serial můžete pracovat přímo v prohlížeči.',
+    tutorial: 'Přehrát návod',
+    github: 'GitHub',
+    inspection: {
+      title: 'Kontrola desky',
+      body: 'Zjistěte typ čipu, zkontrolujte využití paměti flash a prohlédněte si mapu oddílů a sloty OTA.',
     },
     filesystems: {
-      title: 'Nástroje souborového systému',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: 'TypeScript emulátor pro lokální přípravu změn před zápisem na flash.',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: 'Využívá modul littlefs-wasm pro plnou shodu s reálným úložištěm.',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: 'Nové nástroje běžící na wasm pro FAT oddíly, zrcadlící rozložení vašeho zařízení.',
-      },
-      summary:
-        'Nahrávání přetažením (drag-and-drop), náhled/poslech běžných typů souborů, přehledy rozdílů (diff) a povinné zálohy před uložením zajišťují bezpečný průběh práce.',
+      title: 'Souborové systémy',
+      body: 'Procházejte SPIFFS, LittleFS a FATFS. Přetáhněte soubory, zobrazte jejich obsah a upravte místní kopii.',
     },
     firmware: {
-      title: 'Firmware a údržba',
-      flash: 'Zápis vlastních binárních souborů se sledováním průběhu, předvolbami a bezpečnostními dotazy.',
-      inspect: 'Rychlý přehled o tabulkách oddílů, OTA slotech, deskriptorech zařízení a využití paměti flash.',
-      monitor: 'Sériový monitor s klávesovými zkratkami a protokolem relace pro snadné odstraňování problémů.',
+      title: 'Firmware a ladění',
+      body: 'Zálohujte paměť flash, nainstalujte firmware a hledejte chyby v sériovém monitoru a protokolu relace.',
     },
     safety: {
-      title: 'Bezpečnost na prvním místě',
-      body:
-        'Každá destruktivní akce je chráněna potvrzovacími dotazy a nedávnými zálohami. ESPConnect uchovává připravené změny pouze v paměti, dokud je explicitně nezapíšete na flash. Změny tak můžete snadno zkontrolovat nebo vrátit zpět opětovným načtením oddílu.',
+      title: 'Před zápisem',
+      body: 'Před uložením změn do paměti flash zálohujte oddíl. Instalujte firmware pouze z důvěryhodných zdrojů.',
     },
     privacy: {
-      title: 'Soukromí a bezpečnost',
-      body:
-        'ESPConnect běží zcela ve vašem prohlížeči – neobsahuje žádný backend, nevyžaduje účet ani nesbírá telemetrii. Soubory firmwaru, zálohy a diagnostická data zůstávají lokální a přenášejí se pouze tehdy, když je sami stáhnete. Firmware zapisujte pouze z důvěryhodných zdrojů.',
+      title: 'Data zůstávají u vás',
+      body: 'ESPConnect zpracovává firmware, zálohy a protokoly ve vašem počítači. Bez účtu a telemetrie.',
     },
+    credit: 'Autor aplikace {author}',
+    engine: 'Využívá ESPStub',
   },
   apps: {
     inspection: {

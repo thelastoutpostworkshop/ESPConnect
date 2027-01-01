@@ -218,46 +218,32 @@ const de = {
   },
   about: {
     title: 'Über ESPConnect',
-    description: {
-      intro:
-        'ESPConnect ist ein browserbasiertes Toolkit für ESP32-Geräte. Es bündelt häufige Wartungsaufgaben, damit du dein Board ohne Desktop-Tools verbinden, prüfen und aktualisieren kannst.',
-      details:
-        'Die Anwendung kommuniziert über die Web Serial API mit dem Gerät und bietet anschließend Werkzeuge für Firmware-Flashen, Partitionsverwaltung, Dateisystembearbeitung, Backup/Wiederherstellung sowie Sitzungsprotokoll und seriellen Monitor zur Fehlerdiagnose. Es basiert auf',
-      reference: 'WebSerial ESPTool',
+    version: 'v{version}',
+    intro: 'Verbinde ESP32- und ESP8266-Boards über USB. Mit Web Serial arbeitest du direkt im Browser.',
+    tutorial: 'Tutorial ansehen',
+    github: 'GitHub',
+    inspection: {
+      title: 'Board prüfen',
+      body: 'Bestimme den Chip, prüfe die Flash-Belegung und sieh dir die Partitionen und OTA-Slots an.',
     },
     filesystems: {
-      title: 'Dateisystem-Tools',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: 'TypeScript-Emulator zum lokalen Staging von Änderungen vor dem Schreiben in den Flash.',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: 'Basiert auf dem littlefs-wasm-Modul für echte Speicherparität.',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: 'Neue wasm-gestützte Werkzeuge für FAT-Partitionen, passend zu deinem Gerätelayout.',
-      },
-      summary:
-        'Drag-and-drop-Uploads, Vorschau/Wiedergabe gängiger Dateitypen, Diff-Zusammenfassungen und verpflichtende Backups vor dem Speichern halten den Workflow sicher.',
+      title: 'Dateisysteme',
+      body: 'Durchsuche SPIFFS, LittleFS und FATFS. Ziehe Dateien hinein, öffne die Vorschau und bearbeite eine lokale Kopie.',
     },
     firmware: {
-      title: 'Firmware & Wartung',
-      flash: 'Flashen von benutzerdefinierten Binärdateien mit Fortschrittsanzeige, Presets und Sicherheitsabfragen.',
-      inspect: 'Prüfe Partitionstabellen, OTA-Slots, Gerätebeschreibungen und Flash-Nutzung auf einen Blick.',
-      monitor: 'Serieller Monitor mit Befehlskürzeln und Sitzungsprotokoll für die Fehlerbehebung.',
+      title: 'Firmware und Fehlersuche',
+      body: 'Sichere den Flash, installiere Firmware und nutze den seriellen Monitor und das Sitzungsprotokoll zur Fehlersuche.',
     },
     safety: {
-      title: 'Sicherheitsorientierter Workflow',
-      body:
-        'Jede destruktive Aktion ist durch Bestätigungsdialoge und aktuelle Backups abgesichert. ESPConnect hält vorbereitete Änderungen im Speicher, bis du sie explizit in den Flash schreibst. So kannst du Änderungen prüfen oder durch erneutes Einlesen der Partition verwerfen.',
+      title: 'Vor dem Schreiben',
+      body: 'Sichere die Partition vor dem Speichern deiner Änderungen. Installiere nur Firmware aus vertrauenswürdigen Quellen.',
     },
     privacy: {
-      title: 'Datenschutz & Sicherheit',
-      body:
-        'ESPConnect läuft vollständig im Browser -- es gibt kein Backend, kein Konto und keine Telemetrie. Firmware-Dateien, Backups und Diagnosedaten bleiben lokal und werden nur verschoben, wenn du sie selbst herunterlädst. Flashe Firmware nur aus vertrauenswürdigen Quellen.',
+      title: 'Deine Daten bleiben lokal',
+      body: 'ESPConnect verarbeitet Firmware, Sicherungen und Protokolle auf deinem Computer. Kein Konto und keine Telemetrie.',
     },
+    credit: 'Entwickelt von {author}',
+    engine: 'Mit ESPStub',
   },
   apps: {
     inspection: {

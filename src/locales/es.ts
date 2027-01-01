@@ -219,46 +219,32 @@ const es = {
   },
   about: {
     title: 'Acerca de ESPConnect',
-    description: {
-      intro:
-        'ESPConnect es un conjunto de herramientas basado en navegador para dispositivos ESP32. Reúne las tareas de mantenimiento comunes para que puedas conectar, inspeccionar y actualizar tu placa sin instalar utilidades de escritorio.',
-      details:
-        'La aplicación se comunica con el dispositivo mediante la API Web Serial y luego expone herramientas de alto nivel para el flasheo de firmware, la gestión de particiones, la edición de sistemas de archivos, los flujos de trabajo de copias de seguridad/restauración, además de un registro de sesión y un monitor serie para la resolución de problemas. Está basada en',
-      reference: 'WebSerial ESPTool',
+    version: 'v{version}',
+    intro: 'Conecta placas ESP32 y ESP8266 por USB. Web Serial te permite trabajar directamente en tu navegador.',
+    tutorial: 'Ver tutorial',
+    github: 'GitHub',
+    inspection: {
+      title: 'Inspección de la placa',
+      body: 'Identifica el chip, comprueba el uso de la memoria flash y explora las particiones y las ranuras OTA.',
     },
     filesystems: {
-      title: 'Herramientas de sistemas de archivos',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: 'Emulador en TypeScript para preparar cambios localmente antes de escribir el flash.',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: 'Respaldado por el módulo littlefs-wasm para una paridad de almacenamiento real.',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: 'Nuevas herramientas basadas en wasm para particiones FAT, que replican el diseño de tu dispositivo.',
-      },
-      summary:
-        'Subidas con arrastrar y soltar, vista previa/reproducción de tipos de archivos comunes, resúmenes de diferencias y copias de seguridad obligatorias antes de guardar mantienen seguro el flujo de trabajo.',
+      title: 'Sistemas de archivos',
+      body: 'Explora SPIFFS, LittleFS y FATFS. Arrastra archivos, previsualiza su contenido y edita una copia local.',
     },
     firmware: {
-      title: 'Firmware y mantenimiento',
-      flash: 'Flashea binarios personalizados con seguimiento de progreso, ajustes preestablecidos y avisos de seguridad.',
-      inspect: 'Inspecciona tablas de particiones, ranuras OTA, descriptores de dispositivo y uso de flash de un vistazo.',
-      monitor: 'Monitor serie con atajos de comandos y registro de sesión para la resolución de problemas.',
+      title: 'Firmware y depuración',
+      body: 'Guarda una copia de la memoria flash, instala firmware y usa el monitor serie y el registro de sesión para detectar problemas.',
     },
     safety: {
-      title: 'Flujo de trabajo seguro',
-      body:
-        'Toda acción destructiva está protegida con avisos de confirmación y copias de seguridad recientes. ESPConnect mantiene los cambios preparados en memoria hasta que los escribes explícitamente al flash, lo que facilita revisar las modificaciones o revertirlas volviendo a leer la partición.',
+      title: 'Antes de escribir',
+      body: 'Haz una copia de la partición antes de guardar los cambios en la memoria flash. Instala solo firmware de fuentes fiables.',
     },
     privacy: {
-      title: 'Privacidad y seguridad',
-      body:
-        'ESPConnect se ejecuta por completo en tu navegador: no hay backend, cuenta ni telemetría. Los archivos de firmware, las copias de seguridad y los diagnósticos permanecen locales y solo se mueven cuando tú mismo los descargas. Siempre flashea firmware de fuentes confiables.',
+      title: 'Tus datos son locales',
+      body: 'ESPConnect procesa el firmware, las copias de seguridad y los registros en tu equipo. Sin cuentas ni telemetría.',
     },
+    credit: 'Desarrollado por {author}',
+    engine: 'Con tecnología ESPStub',
   },
   apps: {
     inspection: {

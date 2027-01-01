@@ -218,46 +218,32 @@ const en = {
   },
   about: {
     title: 'About ESPConnect',
-    description: {
-      intro:
-        'ESPConnect is a browser-based toolkit for ESP32 devices. It brings common maintenance tasks together so you can connect, inspect and update your board without installing desktop utilities.',
-      details:
-        'The application talks to the device over the Web Serial API, then exposes high-level tools for firmware flashing, partition management, filesystem editing, backup/restore workflows, as well as a session log and serial monitor for troubleshooting. It is based on',
-      reference: 'WebSerial ESPTool',
+    version: 'v{version}',
+    intro: 'Connect to ESP32 and ESP8266 boards over USB. Web Serial lets you work directly in your browser.',
+    tutorial: 'Watch tutorial',
+    github: 'GitHub',
+    inspection: {
+      title: 'Board inspection',
+      body: 'Identify the chip, check flash usage and explore the partition map and OTA slots.',
     },
     filesystems: {
-      title: 'Filesystem Tools',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: 'TypeScript emulator for staging changes locally before writing flash.',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: 'Backed by the littlefs-wasm module for true storage parity.',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: 'New wasm-powered tooling for FAT partitions, mirroring your device layout.',
-      },
-      summary:
-        'Drag-and-drop uploads, preview/listen for common file types, diff summaries, and mandatory backups before saving keep the workflow safe.',
+      title: 'Filesystems',
+      body: 'Browse SPIFFS, LittleFS and FATFS. Drop in files, preview their contents and edit a local copy.',
     },
     firmware: {
-      title: 'Firmware & Maintenance',
-      flash: 'Flash custom binaries with progress tracking, presets, and safety prompts.',
-      inspect: 'Inspect partition tables, OTA slots, device descriptors, and flash usage at a glance.',
-      monitor: 'Serial monitor with command shortcuts and session logging for troubleshooting.',
+      title: 'Firmware & debugging',
+      body: 'Back up flash, install firmware and use the serial monitor and session log to trace problems.',
     },
     safety: {
-      title: 'Safety-first Workflow',
-      body:
-        'Every destructive action is gated behind confirmation prompts and recent backups. ESPConnect keeps staged changes in-memory until you explicitly write them to flash, making it easy to review modifications or revert by re-reading the partition.',
+      title: 'Before you write',
+      body: 'Back up the partition before saving file changes to flash. Only install firmware from sources you trust.',
     },
     privacy: {
-      title: 'Privacy & Security',
-      body:
-        'ESPConnect runs fully in your browser -- there is no backend, account, or telemetry. Firmware files, backups, and diagnostics stay local and only move when you download them yourself. Always flash firmware from trusted sources.',
+      title: 'Your data stays local',
+      body: 'ESPConnect processes firmware, backups and logs on your computer. No account or telemetry.',
     },
+    credit: 'Built by {author}',
+    engine: 'Powered by ESPStub',
   },
   apps: {
     inspection: {

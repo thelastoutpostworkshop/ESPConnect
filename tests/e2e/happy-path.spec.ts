@@ -141,6 +141,22 @@ test('MD5 error path', async ({ page }) => {
   await expect(toolCard).toContainText('MD5 calculation failed');
 });
 
+test('About shows the installed version, project links and credits without a connection', async ({ page }) => {
+  await page.goto('/?e2e=1');
+  const nav = page.getByRole('navigation');
+  await nav.getByText('About', { exact: true }).click();
+  const about = page.getByRole('article', { name: 'About ESPConnect' });
+  await expect(about.getByRole('heading', { level: 1 })).toHaveText('ESPConnect');
+  await expect(about).toContainText(await nav.locator('.v-list-item-subtitle').first().innerText());
+  await expect(about.getByRole('link', { name: 'Watch tutorial' })).toHaveAttribute('href', 'https://youtu.be/-nhDKzBxHiI');
+  await expect(about.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/thelastoutpostworkshop/ESPConnect');
+  await expect(about).not.toContainText('ESPStub');
+  await expect(about).toContainText('The Last Outpost Workshop');
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect.poll(() => about.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 test('Language toggle', async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem('espconnect-language', 'fr');

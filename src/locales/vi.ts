@@ -218,46 +218,32 @@ const vi = {
   },
   about: {
     title: 'Giới thiệu về ESPConnect',
-    description: {
-      intro:
-        'ESPConnect là một bộ công cụ dựa trên trình duyệt cho các thiết bị ESP32. Nó kết hợp các tác vụ bảo trì phổ biến để bạn có thể kết nối, kiểm tra và cập nhật bo mạch mà không cần cài đặt các tiện ích trên máy tính.',
-      details:
-        'Ứng dụng giao tiếp với thiết bị qua Web Serial API, sau đó hiển thị các công cụ cấp cao cho việc flash firmware, quản lý phân vùng, chỉnh sửa filesystem, quy trình sao lưu/khôi phục, cũng như nhật ký phiên và trình giám sát nối tiếp để khắc phục sự cố. Nó dựa trên',
-      reference: 'WebSerial ESPTool',
+    version: 'v{version}',
+    intro: 'Kết nối bo mạch ESP32 và ESP8266 qua USB. Web Serial cho phép bạn làm việc trực tiếp trong trình duyệt.',
+    tutorial: 'Xem hướng dẫn',
+    github: 'GitHub',
+    inspection: {
+      title: 'Kiểm tra bo mạch',
+      body: 'Xác định chip, kiểm tra dung lượng flash đã dùng và xem sơ đồ phân vùng cùng các vị trí OTA.',
     },
     filesystems: {
-      title: 'Công cụ Filesystem',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: 'Bộ mô phỏng TypeScript để chuẩn bị thay đổi cục bộ trước khi ghi vào flash.',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: 'Dựa trên module littlefs-wasm để có độ tương đồng lưu trữ thật.',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: 'Công cụ mới dựa trên wasm cho các phân vùng FAT, phản ánh bố cục thiết bị của bạn.',
-      },
-      summary:
-        'Tải lên bằng kéo-thả, xem trước/nghe các loại tệp phổ biến, bản tóm tắt diff và yêu cầu sao lưu bắt buộc trước khi lưu giúp quy trình an toàn hơn.',
+      title: 'Hệ thống tệp',
+      body: 'Duyệt SPIFFS, LittleFS và FATFS. Kéo thả tệp, xem trước nội dung và chỉnh sửa bản sao trên máy.',
     },
     firmware: {
-      title: 'Firmware & Bảo trì',
-      flash: 'Flash các tệp nhị phân tùy chỉnh với theo dõi tiến độ, preset và nhắc nhở an toàn.',
-      inspect: 'Kiểm tra bảng phân vùng, khe OTA, mô tả thiết bị và mức sử dụng flash chỉ trong nháy mắt.',
-      monitor: 'Trình giám sát nối tiếp với phím tắt lệnh và nhật ký phiên để khắc phục sự cố.',
+      title: 'Firmware và gỡ lỗi',
+      body: 'Sao lưu flash, cài đặt firmware và tìm lỗi bằng trình giám sát nối tiếp cùng nhật ký phiên.',
     },
     safety: {
-      title: 'Quy trình ưu tiên an toàn',
-      body:
-        'Mọi hành động phá hủy đều được chặn bởi lời nhắc xác nhận và bản sao lưu gần đây. ESPConnect giữ các thay đổi đã đưa vào staging trong bộ nhớ cho đến khi bạn chủ động ghi chúng vào flash, giúp dễ dàng xem lại sửa đổi hoặc khôi phục bằng cách đọc lại phân vùng.',
+      title: 'Trước khi ghi',
+      body: 'Sao lưu phân vùng trước khi ghi thay đổi vào flash. Chỉ cài đặt firmware từ nguồn đáng tin cậy.',
     },
     privacy: {
-      title: 'Quyền riêng tư & Bảo mật',
-      body:
-        'ESPConnect chạy hoàn toàn trong trình duyệt của bạn -- không có backend, tài khoản hay telemetry nào. Tệp firmware, bản sao lưu và chẩn đoán đều ở cục bộ và chỉ di chuyển khi bạn tự tải xuống. Luôn flash firmware từ các nguồn đáng tin cậy.',
+      title: 'Dữ liệu ở trên máy bạn',
+      body: 'ESPConnect xử lý firmware, bản sao lưu và nhật ký trên máy tính của bạn. Không cần tài khoản và không thu thập dữ liệu đo từ xa.',
     },
+    credit: 'Phát triển bởi {author}',
+    engine: 'Sử dụng ESPStub',
   },
   apps: {
     inspection: {

@@ -217,46 +217,32 @@ const zh = {
   },
   about: {
     title: '关于 ESPConnect',
-    description: {
-      intro:
-        'ESPConnect 是面向 ESP32 设备的浏览器工具集，将常见的维护任务统一起来，让你无需安装桌面程序即可连接、查看和更新开发板。',
-      details:
-        '该应用通过 Web Serial API 与设备通信，并提供固件烧录、分区管理、文件系统编辑、备份/恢复、会话日志和串口监视器等高级工具，用于故障排查。它基于',
-      reference: 'WebSerial ESPTool',
+    version: 'v{version}',
+    intro: '通过 USB 连接 ESP32 和 ESP8266 开发板。借助 Web Serial，您可以直接在浏览器中操作开发板。',
+    tutorial: '观看教程',
+    github: 'GitHub',
+    inspection: {
+      title: '检查开发板',
+      body: '识别芯片，查看闪存使用情况，浏览分区图和 OTA 槽位。',
     },
     filesystems: {
-      title: '文件系统工具',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: '在写回 Flash 之前，在本地通过 TypeScript 模拟器暂存变更。',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: '由 littlefs-wasm 模块提供，确保与设备端存储保持一致。',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: '新的 wasm 驱动工具链，用于 FAT 分区，反映设备的实际布局。',
-      },
-      summary:
-        '拖放上传、常见文件类型的预览/播放、差异摘要和强制备份机制在保存前保障流程安全。',
+      title: '文件系统',
+      body: '浏览 SPIFFS、LittleFS 和 FATFS。拖入文件、预览内容并编辑本地副本。',
     },
     firmware: {
-      title: '固件与维护',
-      flash: '烧录自定义二进制，带进度跟踪、预设和安全提示。',
-      inspect: '一目了然地检查分区表、OTA 槽、设备描述符和闪存使用情况。',
-      monitor: '串口监视器带命令快捷键和会话日志，便于排查问题。',
+      title: '固件与调试',
+      body: '备份闪存、安装固件，并通过串口监视器和会话日志排查问题。',
     },
     safety: {
-      title: '安全优先流程',
-      body:
-        '所有破坏性操作都在确认提示和近期备份的保护下进行。ESPConnect 会将暂存更改保存在内存里，只有在你显式写入 Flash 时才生效，方便审查或通过重新读取分区回退。',
+      title: '写入前',
+      body: '将文件更改写入闪存前，请先备份分区。仅安装来自可信来源的固件。',
     },
     privacy: {
-      title: '隐私与安全',
-      body:
-        'ESPConnect 完全运行于浏览器，无后端、账户或遥测。固件、备份和诊断数据始终保留在本地，仅在你下载时才会移动。请始终从可信来源烧录固件。',
+      title: '数据保留在本地',
+      body: 'ESPConnect 在您的计算机上处理固件、备份和日志。无需账户，也不收集遥测数据。',
     },
+    credit: '由 {author} 开发',
+    engine: '由 ESPStub 驱动',
   },
   apps: {
     inspection: {

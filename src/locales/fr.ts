@@ -217,47 +217,33 @@ const fr = {
     },
   },
   about: {
-    title: 'À propos de ESPConnect',
-    description: {
-      intro:
-        'ESPConnect est un ensemble d`outils accessibles via votre fureteur web. ESPConnect regroupe de tâche d`entretien telle que: connecter, inspecter, mettre à niveau votre micro-contrôleur sans que vous ayez besoin d`installer quelque logiciel que ce soit sur votre bureau.',
-      details:
-        'L`application dialogue avec votre micro-contôleur via un port du service web et offre des outils de haut niveau pour la RAZ, le partionnement, le classement de fichier, la sauvegarde de votre micro-contrôleur. ESPConnect offre aussi un registre de vos activités et un accès à votre micro-c. en mode console.',
-      reference: 'WebSerial ESPTool (en anglais)',
+    title: 'À propos d’ESPConnect',
+    version: 'v{version}',
+    intro: 'Connectez vos cartes ESP32 et ESP8266 en USB. Web Serial vous permet de travailler directement dans votre navigateur.',
+    tutorial: 'Voir le tutoriel',
+    github: 'GitHub',
+    inspection: {
+      title: 'Inspection de la carte',
+      body: 'Identifiez la puce, vérifiez l’espace utilisé et explorez les partitions et les emplacements OTA.',
     },
     filesystems: {
-      title: 'Gestionnaire de fichiers',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: 'Basé sur Jason2866 TypeScript, vos changements sont gardés en mémoire localement avant que vous ne commandiez leur mise en oeuvre.',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: 'En arrière-plan, le module littlefs-wasm assure la qualité de l`entreposage.',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: 'De nouveaux outils de la famille wasm permettent de travailler sur une partiion FAT et de recopier la configuration de votre micro-c.',
-      },
-      summary:
-        'Les téléversement par glisser-déposer, la prévisualisation/l`écoute des fichiers usuels, les sommaires et les sauvegardes vous permettent de gérer de manière sécuritaire le flux de vos fichiers',
+      title: 'Systèmes de fichiers',
+      body: 'Parcourez SPIFFS, LittleFS et FATFS. Déposez des fichiers, prévisualisez leur contenu et modifiez une copie locale.',
     },
     firmware: {
-      title: 'Firmeware et mises à jour',
-      flash: 'Écrasement de fichiers binaires personnalisés se fait avec une traçabilité du progrès, des configurations pré-définies et des avertissements de sécurité.',
-      inspect: 'Inspectez la table departionnement, les entrées OTA, les descritptifs du micro-c. et même Réinitialisez votre micro-c en un tourne-main.',
-      monitor: 'Moniteur série avec raccourcis clavier et registre de session pour vous faciliter le déboguage.',
+      title: 'Firmware et débogage',
+      body: 'Sauvegardez la mémoire flash, installez un firmware et recherchez les erreurs dans le moniteur série et le journal de session.',
     },
     safety: {
-      title: 'Pensez sécurité!',
-      body:
-        'Toutes les actions potentiellement destructrices sont cachées derrière des processus de sécurité et de vérification, de même que l`exigence d`une sauvegarde récente.   ESPConnect garde toutes les étapes de modification en mémoire jusqu`à ce que vous exigiez de les effacer.  Ainsi, un retour en arrière est facile et en tous temps.',
+      title: 'Avant d’écrire',
+      body: 'Sauvegardez la partition avant d’y enregistrer vos modifications. Utilisez uniquement des firmwares de sources fiables.',
     },
     privacy: {
-      title: 'Confidentialité et sécurité',
-      body:
-        'ESPConnect fonctionne entièrement dans votre fureteur, il n`y a aucune application en arrière-plan, aucun compte, aucune télémétrie. Tous les fichiers, toutes les analyses restent localement sur votre ordinateur et ne bougent que sous votre ordre.  Ne réinitialisez uen firmware qu`avec des sources vérifiées et fiables.',
+      title: 'Vos données restent locales',
+      body: 'ESPConnect traite les firmwares, les sauvegardes et les journaux sur votre ordinateur. Aucun compte ni télémétrie.',
     },
+    credit: 'Développé par {author}',
+    engine: 'Propulsé par ESPStub',
   },
   apps: {
     inspection: {

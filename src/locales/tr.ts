@@ -218,46 +218,32 @@ const tr = {
   },
   about: {
     title: 'ESPConnect Hakkında',
-    description: {
-      intro:
-        'ESPConnect, ESP32 cihazları için tarayıcı tabanlı bir araç takımıdır. Sık kullanılan bakım görevlerini bir araya getirerek, masaüstü yardımcı programları yüklemeden panonuza bağlanmanızı, onu incelemenizi ve güncellemenizi sağlar.',
-      details:
-        'Uygulama, Web Serial API üzerinden cihazla konuşur, ardından bellenim flaşlama, bölüm yönetimi, dosya sistemi düzenleme, yedekleme/geri yükleme iş akışları ile sorun giderme için oturum günlüğü ve seri monitör gibi üst düzey araçlar sunar. Temel aldığı proje:',
-      reference: 'WebSerial ESPTool',
+    version: 'v{version}',
+    intro: 'ESP32 ve ESP8266 kartlarını USB üzerinden bağlayın. Web Serial ile doğrudan tarayıcınızda çalışın.',
+    tutorial: 'Eğitimi izle',
+    github: 'GitHub',
+    inspection: {
+      title: 'Kart inceleme',
+      body: 'Çipi tanımlayın, flash kullanımını kontrol edin, bölüm haritasını ve OTA yuvalarını inceleyin.',
     },
     filesystems: {
-      title: 'Dosya Sistemi Araçları',
-      spiFFS: {
-        label: 'SPIFFS',
-        description: 'Flaşa yazmadan önce değişiklikleri yerel olarak hazırlamak için TypeScript emülatörü.',
-      },
-      littleFS: {
-        label: 'LittleFS',
-        description: 'Gerçek depolama eşitliği için littlefs-wasm modülüyle desteklenir.',
-      },
-      fatFS: {
-        label: 'FATFS',
-        description: 'Cihaz düzeninizi yansıtan, FAT birimleri için yeni wasm destekli araçlar.',
-      },
-      summary:
-        'Sürükle-bırak yükleme, yaygın dosya türleri için önizleme/dinleme, fark özetleri ve kaydetmeden önceki zorunlu yedeklemeler iş akışını güvenli tutar.',
+      title: 'Dosya sistemleri',
+      body: 'SPIFFS, LittleFS ve FATFS dosyalarına göz atın. Dosyaları sürükleyip bırakın, önizleyin ve yerel bir kopyayı düzenleyin.',
     },
     firmware: {
-      title: 'Bellenim & Bakım',
-      flash: 'İlerleme takibi, ön ayarlar ve güvenlik uyarılarıyla özel ikili dosyaları flaşlayın.',
-      inspect: 'Bir bakışta bölüm tablolarını, OTA yuvalarını, cihaz tanımlayıcılarını ve flaş kullanımını inceleyin.',
-      monitor: 'Sorun giderme için komut kısayolları ve oturum günlüğüne sahip seri monitör.',
+      title: 'Ürün yazılımı ve hata ayıklama',
+      body: 'Flash belleği yedekleyin, ürün yazılımı yükleyin, seri monitör ve oturum günlüğü ile sorunları inceleyin.',
     },
     safety: {
-      title: 'Önce Güvenlik İş Akışı',
-      body:
-        'Her yıkıcı eylem onay istemlerinin ve son yedeklemelerin arkasındadır. ESPConnect, siz açıkça flaşa yazana kadar aşamalı değişiklikleri bellekte tutar, böylece değişiklikleri incelemek veya bölümü yeniden okuyarak geri almak kolaylaşır.',
+      title: 'Yazmadan önce',
+      body: 'Dosya değişikliklerini flash belleğe kaydetmeden önce bölümü yedekleyin. Yalnızca güvenilir kaynaklardan ürün yazılımı yükleyin.',
     },
     privacy: {
-      title: 'Gizlilik & Güvenlik',
-      body:
-        'ESPConnect tamamen tarayıcınızda çalışır -- hiçbir arka uç, hesap veya telemetri yoktur. Bellenim dosyaları, yedekler ve teşhisler yerel kalır ve sadece siz bizzat indirdiğinizde taşınır. Bellenimi her zaman güvenilir kaynaklardan flaşlayın.',
+      title: 'Verileriniz yerel kalır',
+      body: 'ESPConnect ürün yazılımını, yedekleri ve günlükleri bilgisayarınızda işler. Hesap gerektirmez ve telemetri toplamaz.',
     },
+    credit: 'Geliştiren {author}',
+    engine: 'ESPStub ile çalışır',
   },
   apps: {
     inspection: {

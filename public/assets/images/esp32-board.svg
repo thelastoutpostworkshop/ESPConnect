@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 432 282" fill="none">
+  <defs>
+    <linearGradient id="pcb" x2=".9" y2="1">
+      <stop stop-color="#263e56"/><stop offset=".55" stop-color="#101e30"/><stop offset="1" stop-color="#152d44"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="1" y2=".32">
+      <stop stop-color="#8297ab"/><stop offset=".18" stop-color="#e3edf3"/><stop offset=".6" stop-color="#aebfcf"/>
+      <stop offset=".84" stop-color="#ecf5fa"/><stop offset="1" stop-color="#98acba"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".8" y2="1">
+      <stop stop-color="#ffffb7"/><stop offset=".35" stop-color="#ffd17a"/><stop offset="1" stop-color="#995127"/>
+    </linearGradient>
+    <linearGradient id="ic" x2="1" y2=".7">
+      <stop stop-color="#3a4752"/><stop offset=".65" stop-color="#16212b"/><stop offset="1" stop-color="#28333a"/>
+    </linearGradient>
+    <radialGradient id="led">
+      <stop stop-color="#fff"/><stop offset=".15" stop-color="#80faff"/><stop offset=".33" stop-color="#00c9ff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#0784fd" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="header" width="16" height="15" patternUnits="userSpaceOnUse">
+      <rect x="1" y=".5" width="14" height="14" rx="3" fill="#07101a" stroke="#62758a" stroke-width=".8"/>
+      <circle cx="8" cy="7.5" r="5.3" fill="url(#gold)"/>
+      <circle cx="8" cy="7.5" r="3.5" fill="#111b24"/>
+      <path d="M6 10V6h4v4z" fill="#816134"/>
+    </pattern>
+    <pattern id="posts" width="16" height="15" patternUnits="userSpaceOnUse">
+      <path d="M10 9 6 10 2 6V2l4-1 4 4z" fill="#b5793c"/>
+      <path d="m6 10-4-4V2l4 4z" fill="#f3bd61"/><path d="M2 2 6 1l4 4-4 1z" fill="#fff8ac"/>
+    </pattern>
+    <pattern id="pads" width="9" height="7" patternUnits="userSpaceOnUse">
+      <rect y=".8" width="8" height="5" rx="1" fill="url(#steel)"/>
+    </pattern>
+    <g id="smd">
+      <rect x="-3" y="-6" width="7" height="14" rx=".8" fill="#050c14"/>
+      <rect x="-3" y="-7" width="6" height="13" rx=".8" fill="url(#steel)"/>
+      <rect x="-3" y="-4" width="6" height="7" fill="#a0855c"/>
+    </g>
+    <g id="button">
+      <path d="M-12-8H12V8H-12Z" stroke="url(#steel)" stroke-width="5"/>
+      <rect x="-11" y="-10" width="24" height="23" rx="2" fill="#060f18"/>
+      <rect x="-12" y="-12" width="23" height="22" rx="2" fill="url(#steel)" stroke="#effaff"/>
+      <path d="M-8-9v2m15-2v2M-8 5v2M7 5v2" stroke="#48525a" stroke-width="2"/>
+      <circle r="7" cy="-1" fill="#0a1019"/>
+      <circle r="6.4" cx="-2" cy="-3" fill="url(#ic)" stroke="#46617b"/>
+    </g>
+    <g id="row">
+      <path d="M0 15h16v270H0z" fill="url(#header)"/>
+      <path d="M0 15h16v270H0z" fill="url(#posts)"/>
+    </g>
+    <g id="side">
+      <use xlink:href="#row"/>
+      <path d="M18 21v263" stroke="#778a9a" stroke-width=".6"/>
+      <path d="M19 37h6m-6 15h8m-8 15h7m-7 15h8m-8 15h6m-6 15h7m-7 15h7m-7 15h5m-5 15h6m-6 15h8m-8 15h7m-7 15h8m-8 15h7m-7 15h6m-6 15h7m-7 15h8m-8 15h7" stroke="#cedce9" stroke-width="2.5" stroke-dasharray="1 1"/>
+    </g>
+  </defs>
+  <!-- The board planes share an oblique projection. -->
+  <g transform="matrix(.74 .62 -.88 .42 288 22)">
+    <rect x="9" y="8" width="164" height="292" rx="10" fill="#020916" stroke="#1f5b81"/>
+    <path d="M164 7l9 8v274l-10 9H16l-9-8 156-6z" fill="#091520" stroke="#274c68"/>
+    <rect x="4" y="4" width="164" height="292" rx="10" fill="#0c1925" stroke="#365570"/>
+    <rect width="164" height="292" rx="10" fill="url(#pcb)" stroke="#7c9bae" stroke-width="1.5"/>
+    <path d="M9 11v270h146V11Z" stroke="#48687b"/>
+    <g stroke="#307185" opacity=".8">
+      <path d="m15 21 13 13v110l23 23v26l16 16h28l24-24v-12l19-19V70l13-13"/>
+      <path d="M15 156h11l17 17v28l26 26v49m80-86h-11l-17 17v19l-26 26v22"/>
+      <path d="M15 185h11l8 8v14l25 25v20M150 220h-22l-23 23v8M10 238h27l18 18"/>
+      <path d="M15 170h9l16 16v18l24 24v30M151 205h-16l-8 8v15l-25 25v10"/>
+    </g>
+    <g stroke="#577c94" stroke-dasharray="1 5" stroke-width="2">
+      <path d="M31 10v150h101V10M34 239v-21m95-24v40M43 281h78"/>
+    </g>
+    <use xlink:href="#side" x="2"/>
+    <use xlink:href="#side" transform="translate(162 0) scale(-1 1)"/>
+    <!-- Radio module and its meander antenna. -->
+    <path d="M27 42h110v109H27z" fill="url(#pads)"/>
+    <rect width="98" height="148" x="33" y="3" rx="2" fill="#050c14"/>
+    <rect width="98" height="148" x="31" y="1" rx="2" fill="#183645" stroke="#607780"/>
+    <path d="M39 39V9h12v18h12V9h12v18h12V9h12v18h12V9h9v30m-81-9h12v9" stroke="#deb575" stroke-width="3.5"/>
+    <path d="M37 39h87" stroke="#daa955" stroke-width="2"/>
+    <rect x="35" y="43" width="92" height="103" rx="6" fill="#4a6579" stroke="#0c141c" stroke-width="2"/>
+    <rect x="31" y="39" width="92" height="103" rx="6" fill="url(#steel)" stroke="#edf7ff" stroke-width="1.5"/>
+    <rect x="34" y="42" width="86" height="97" rx="5" stroke="#7d919e"/>
+    <g fill="#3b5268">
+      <path d="M42 61a14 14 0 0 1 20 0l-2.6 2.6a10.4 10.4 0 0 0-14.8 0zM47 66a7 7 0 0 1 10 0l-2 2.1a4.3 4.3 0 0 0-6 0z"/>
+      <circle cx="52" cy="71" r="2"/>
+      <text x="77" y="99" text-anchor="middle" font-family="Arial,sans-serif" font-size="22" font-weight="bold">ESP32</text>
+      <path d="M44 108h67m-67 5h48m-48 5h35" stroke="#607889" stroke-width="1.6"/>
+      <path d="M94 117h5v5h-5zm7 0h3v3h-3zm5 0h5v5h-5zm0 7h5v5h-5zm-5 0h2v3h-2zm-7 0h5v5h-5z"/>
+    </g>
+    <!-- Power regulation, serial interface and status LED. -->
+    <path d="M42 161h12v30H42zm-12 11h41v12H30zm33 12h36v38H63z" fill="url(#pads)"/>
+    <rect x="36" y="166" width="25" height="20" rx="2" fill="url(#ic)" stroke="#526372"/>
+    <rect x="66" y="187" width="30" height="31" rx="1" fill="url(#ic)" stroke="#4b667c"/>
+    <circle cx="71" cy="191" r="1.7" fill="#91aabc"/>
+    <path d="M73 200h16m-16 4h10" stroke="#4a6074" stroke-width="1.5"/>
+    <g fill="url(#ic)" stroke="#5c7285" stroke-width=".7">
+      <rect x="106" y="174" width="15" height="12"/><rect x="106" y="193" width="15" height="12"/>
+    </g>
+    <use xlink:href="#smd" x="39" y="205"/><use xlink:href="#smd" x="49" y="205"/>
+    <use xlink:href="#smd" x="75" y="166"/><use xlink:href="#smd" x="85" y="166"/>
+    <use xlink:href="#smd" x="115" y="222"/><use xlink:href="#smd" x="125" y="222"/>
+    <use xlink:href="#smd" x="45" y="230"/><use xlink:href="#smd" x="55" y="230"/>
+    <path d="M65 232h35" stroke="url(#steel)" stroke-width="6" stroke-dasharray="4 4"/>
+    <rect x="104" y="160" width="16" height="7" fill="#fff"/>
+    <circle cx="112" cy="163" r="24" fill="url(#led)"/><path d="M108 163h8" stroke="#d3ffff" stroke-width="4"/>
+    <use xlink:href="#button" x="40" y="263"/><use xlink:href="#button" x="123" y="263"/>
+    <path d="M60 250h47v50H60z" fill="#43576e" stroke="#8798aa"/>
+    <path d="M63 255h39v13H63z" fill="url(#pads)"/>
+    <path d="M54 244h45l7 7v45H61l-7-7Z" fill="url(#steel)" stroke="#bccadb"/>
+    <path d="M54 244h45v45H54z" fill="url(#steel)" stroke="#fff"/>
+    <path d="M99 244l8 8v44l-8-7z" fill="#455f78"/>
+    <path d="M60 252h8v7h-8zm24 0h8v7h-8z" fill="#405562"/>
+    <path d="M54 289h45l8 8v5H62l-8-8z" fill="#788c9b" stroke="#d7e2e8"/>
+    <path d="M58 292h39l6 7H64z" fill="#0a1423"/>
+    <path d="M67 295h27" stroke="#7188a3" stroke-width="2"/>
+  </g>
+</svg>

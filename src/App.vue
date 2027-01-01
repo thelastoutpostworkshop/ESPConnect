@@ -392,7 +392,7 @@
             </v-window-item>
 
             <v-window-item value="about">
-              <AboutTab />
+              <AboutTab :espstub="espstubTrial" />
             </v-window-item>
           </v-window>
         </v-card>
@@ -921,6 +921,8 @@ import {
   APP_IMAGE_HEADER_MAGIC,
   APP_SCAN_LENGTH,
   APP_VERSION,
+  PROJECT_URL,
+  TUTORIAL_URL,
   OTA_SELECT_ENTRY_SIZE,
 } from './constants/app';
 import { PACKAGE_LABELS, ECO_LABELS, EMBEDDED_FLASH_CAPACITY, EMBEDDED_PSRAM_CAPACITY, packageFormFactor } from './constants/chipLabels';
@@ -5016,7 +5018,7 @@ function downloadFromMap(offset: number) {
 const resourceLinks = computed(() => [
   {
     title: t('resources.tutorial'),
-    href: 'https://youtu.be/-nhDKzBxHiI',
+    href: TUTORIAL_URL,
     icon: 'mdi-youtube',
   },
   {
@@ -5031,7 +5033,7 @@ const resourceLinks = computed(() => [
   },
   {
     title: t('resources.getHelp'),
-    href: 'https://github.com/thelastoutpostworkshop/ESPConnect',
+    href: PROJECT_URL,
     icon: 'mdi-lifebuoy',
   },
   {

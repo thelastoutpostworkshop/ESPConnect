@@ -49,6 +49,14 @@ function program(boot = false) {
   return Buffer.concat([body, createHash('sha256').update(body).digest()]);
 }
 
+test('About identifies ESPStub without requiring a board', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('navigation').getByText('About', { exact: true }).click();
+  const about = page.getByRole('article', { name: 'About ESPConnect' });
+  await expect(about).toContainText('Powered by ESPStub');
+  await expect(about.getByRole('link')).toHaveCount(2);
+});
+
 test('Offline image identifies C5 applications and bootloaders by content without a board', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { value: undefined }));
   await page.goto('/');
