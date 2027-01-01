@@ -43,24 +43,20 @@
               :disabled="readOnly || !hasClient || locked || !backupDone" @click="emit('format')" />
           </v-list>
         </v-menu>
-        <v-btn v-if="fileTools && dirty" color="primary" :variant="localOnly ? 'elevated' : 'tonal'"
-          :disabled="locked || !hasClient" prepend-icon="mdi-download" @click="fileTools.exportImage()">
-          {{ t('editorUx.export') }}
-        </v-btn>
-        <v-btn v-if="!localOnly" color="primary" variant="elevated"
+        <v-btn v-if="!fileTools && !localOnly" color="primary" variant="elevated"
           :disabled="readOnly || !dirty || !backupDone || saving || loading || busy || !hasClient"
           @click="emit('save')">
           <v-icon start>mdi-content-save-outline</v-icon>
           {{ t('filesystem.controls.save') }}
         </v-btn>
       </div>
-      <v-alert v-if="!localOnly && (!inspectionMode || (hasClient && dirty)) && !backupDone" type="warning" variant="tonal" density="compact" border="start">
-        {{ inspectionMode ? t('filesystem.edit.backup') : t('filesystem.backupReminder', {
+      <v-alert v-if="!fileTools && !backupDone" type="warning" variant="tonal" density="compact" border="start">
+        {{ t('filesystem.backupReminder', {
           backup: t('filesystem.controls.backup'),
           save: t('filesystem.controls.save'),
         }) }}
       </v-alert>
-      <p v-if="dirty && !localOnly" class="text-caption text-medium-emphasis mb-0">
+      <p v-if="dirty && !fileTools" class="text-caption text-medium-emphasis mb-0">
         {{ t('filesystem.saveHint', { save: t('filesystem.controls.save') }) }}
       </p>
       <div class="volume-summary" :class="{ 'volume-summary--expanded': detailsOpen }">
@@ -162,18 +158,14 @@
     </v-alert>
 
     <v-card v-else :variant="dragActive ? 'outlined' : 'flat'" class="file-browser">
-      <div class="d-flex flex-wrap ga-2 align-center px-4 py-2">
+      <div v-if="!fileTools" class="d-flex flex-wrap ga-2 align-center px-4 py-2">
         <h2>{{ t('filesystem.filesTitle') }}</h2>
         <v-chip v-if="dirty" color="warning" size="small" variant="tonal">
           {{ t('filesystem.unsavedChanges') }}
         </v-chip>
-        <v-btn v-if="pending.length" color="warning" size="small" variant="tonal" prepend-icon="mdi-clipboard-text-outline"
-          :disabled="loading || busy || saving" @click="reviewOpen = true">
-          {{ t('filesUx.review', { count: pending.length }) }}
-        </v-btn>
         <v-spacer />
       </div>
-      <v-card-text class="pt-0">
+      <v-card-text class="browser-body">
         <div class="filesystem-pathbar">
           <nav class="filesystem-breadcrumbs" :aria-label="t('filesystem.filesTitle')">
             <v-btn v-if="!atRoot" icon="mdi-arrow-up" variant="text" size="small" :disabled="locked"
@@ -277,7 +269,7 @@
           <v-btn size="small" variant="text" color="error" :disabled="locked || readOnly || !hasClient"
             prepend-icon="mdi-delete" @click="fileTools.removeMany(selected)">{{ t('editorUx.remove') }}</v-btn>
         </div>
-        <v-data-table :headers="headers" :items="filteredFiles" :items-per-page-options="filesPerPageOptions"
+        <v-data-table :fixed-header="!!fileTools" :headers="headers" :items="filteredFiles" :items-per-page-options="filesPerPageOptions"
            @contextmenu:row="contextMenu"
           v-model="selected" :show-select="!!fileTools && !!files.length" item-value="path" select-strategy="all"
           v-model:items-per-page="filesPerPage" v-model:page="filesPage" density="compact" class="filesystem-table mt-2">
@@ -290,6 +282,10 @@
                 :disabled="locked || (item.type === 'file' && !isViewable(item.name))" @click="openEntry(item)">
                 <bdi>{{ item.name }}</bdi>
               </button>
+              <v-chip v-if="rowChanges.has(item.path)" :color="rowChanges.get(item.path) === 'added' ? 'success' : 'warning'"
+                variant="tonal" size="x-small" label>
+                {{ t(rowChanges.get(item.path) === 'added' ? 'filesUx.added' : 'filesUx.edited') }}
+              </v-chip>
             </div>
           </template>
           <template #item.type="{ item }">
@@ -339,7 +335,7 @@
             </div>
           </template>
           <template #bottom="{ pageCount }">
-            <div class="d-flex flex-wrap align-center justify-space-between pa-3">
+            <div v-if="!fileTools || filteredFiles.length > 10" class="d-flex flex-wrap align-center justify-space-between pa-3">
               <div class="text-caption text-medium-emphasis">
                 <template v-if="filteredFiles.length">
                   {{ fileCountLabel }}
@@ -362,6 +358,33 @@
         </v-data-table>
       </v-card-text>
     </v-card>
+
+    <div v-if="fileTools && (dirty || fileTools.canRedo() || fileTools.canUndo())" class="draft-bar" data-testid="draft-bar">
+      <div v-if="dirty" class="draft-caption" role="status">
+        <strong>{{ t('filesystem.unsavedChanges') }}</strong>
+        <span class="text-caption text-medium-emphasis">{{ t(localOnly ? 'filesUx.exportOnly' : 'filesUx.local') }}</span>
+      </div>
+      <div class="draft-history">
+        <v-btn icon="mdi-undo" size="small" variant="text" :title="t('filesUx.undoLast')" :aria-label="t('filesUx.undoLast')"
+          :disabled="!fileTools.canUndo() || !canEdit" @click="fileTools.undoLast()" />
+        <v-btn icon="mdi-redo" size="small" variant="text" :title="t('filesUx.redo')" :aria-label="t('filesUx.redo')"
+          :disabled="!fileTools.canRedo() || !canEdit" @click="fileTools.redoLast()" />
+      </div>
+      <template v-if="dirty">
+        <v-btn variant="text" color="primary" :disabled="locked" @click="reviewOpen = true">
+          {{ t('filesUx.review', { count: pending.length }) }}
+        </v-btn>
+        <v-btn :variant="localOnly ? 'flat' : 'outlined'" :color="localOnly ? 'primary' : undefined"
+          :disabled="locked || !hasClient" prepend-icon="mdi-download" @click="fileTools.exportImage()">
+          {{ t('editorUx.export') }}
+        </v-btn>
+        <v-btn v-if="!localOnly" color="primary" variant="flat" :disabled="!canEdit"
+          :prepend-icon="backupDone ? 'mdi-content-save-outline' : 'mdi-tray-arrow-down'"
+          @click="backupDone ? emit('save') : emit('backup')">
+          {{ t(backupDone ? 'filesystem.controls.save' : 'filesUx.backupFirst') }}
+        </v-btn>
+      </template>
+    </div>
 
     <input ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
     <FilesystemEditorDialog v-if="fileTools && hasClient" ref="editorDialog" :tools="fileTools"
@@ -555,6 +578,11 @@ const reviewOpen = ref(false);
 const editorDialog = ref<InstanceType<typeof FilesystemEditorDialog> | null>(null);
 const selected = ref<string[]>([]);
 const locked = computed(() => props.loading || props.busy || props.saving);
+
+const canEdit = computed(() => !locked.value && !props.readOnly && props.hasClient);
+const rowChanges = computed(() => new Map(props.pending
+  .filter(item => item.path && (item.kind === 'added' || item.kind === 'modified'))
+  .map(item => [item.path, item.kind])));
 
 watch(() => props.pending.length, count => {
   if (!count) reviewOpen.value = false;
@@ -1141,6 +1169,22 @@ function confirmNewFolder(): void {
   display: none;
 }
 
+.draft-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: rgba(var(--v-theme-on-surface), .075);
+  padding: 10px 16px;
+}
+.draft-caption { display: flex; flex-direction: column; margin-inline-end: auto; }
+.draft-history { display: flex; }
+.file-browser .browser-body { padding-block: 12px 6px; }
+.filesystem-manager:has(.draft-bar) .filesystem-table :deep(.v-table__wrapper) {
+  max-height: max(220px, 100dvh - 460px);
+}
 .volume-change {
   display: flex;
   align-items: center;

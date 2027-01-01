@@ -4,7 +4,12 @@ import { storeZip } from './partitionArchive';
 
 export type Replacement = { path: string; before: Uint8Array; after: Uint8Array };
 export interface FileTools {
-  getFile(path: string): Uint8Array | undefined;
+  getFile(path: string, preview?: boolean): Uint8Array | undefined;
+  getOriginal(path: string): Uint8Array | undefined;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  undoLast(): Promise<boolean | undefined>;
+  redoLast(): Promise<boolean | undefined>;
   upload(batch: LittlefsUploadPayload[], compare: (files: Replacement[]) => Promise<boolean>): Promise<unknown>;
   writeText(path: string, original: Uint8Array, bytes: Uint8Array): Promise<boolean | undefined>;
   removeMany(paths: string[]): void;

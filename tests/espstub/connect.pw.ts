@@ -3804,7 +3804,7 @@ async function checkEditControls(panel: Locator, fs: BrowserFs) {
   await checkFormat(panel, false);
   await expect(await volumeAction(panel, 'restore')).toBeEnabled();
   await panel.page().keyboard.press('Escape');
-  await expect(fsButton(panel, 'Save to Flash')).toBeDisabled();
+  await expect(fsButton(panel, 'Save to Flash')).toHaveCount(0);
   await expect(panel.locator('.upload-picker input[type=file]')).toBeEnabled();
   if (fs === 'SPIFFS') {
     await expect(fsButton(panel, 'New Folder')).toHaveCount(0);
@@ -3850,7 +3850,7 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
     const bytes = readFileSync(await (await image).path());
     expect(bytes.length).toBe(original.length);
     expect(bytes.equals(original)).toBe(false);
-    await expect(fsButton(panel, 'Save to Flash')).toBeDisabled();
+    await expect(fsButton(panel, 'Save to Flash')).toHaveCount(0);
     for (const name of ['hello.txt', 'cfg.json']) {
       await table.getByRole('row').filter({ hasText: name }).getByRole('checkbox').check();
     }
@@ -3901,12 +3901,43 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
     await expect(dialog).toHaveCount(0);
     await expect(panel).not.toContainText('Unsaved changes');
     await expect(table).not.toContainText('review.txt');
-    await expect(fsButton(panel, 'Save to Flash')).toBeDisabled();
+    await expect(fsButton(panel, 'Save to Flash')).toHaveCount(0);
     expect(await downloadBytes(page, table, 'hello.txt')).toEqual(original);
     expect(await page.evaluate(() => window.trial.opens)).toBe(2);
     expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
   });
 }
+
+test('undo and redo preserve local changes until a new partition snapshot', async ({ page }) => {
+  await connect(page, 'lfs-usb');
+  const { panel, table, read } = await openFilesystem(page, 'LittleFS');
+  await expect(table).toContainText('hello.txt');
+  const original = await volumeBytes(page);
+  const undo = fsButton(panel, 'Undo last change');
+  const redo = fsButton(panel, 'Redo last change');
+  await panel.locator('.upload-picker input').setInputFiles([
+    { name: 'one.txt', mimeType: 'text/plain', buffer: Buffer.from('1') },
+    { name: 'two.txt', mimeType: 'text/plain', buffer: Buffer.from('2') },
+  ]);
+  await expect(table.getByText('Added', { exact: true })).toHaveCount(2);
+  await expect(fsButton(panel, 'Save to Flash')).toHaveCount(0);
+  await undo.click();
+  await expect(table).not.toContainText('one.txt');
+  await expect(table).not.toContainText('two.txt');
+  await expect(panel).not.toContainText('Unsaved changes');
+  await redo.click();
+  await expect(fsButton(panel, 'Review changes (2)')).toBeVisible();
+  expect(await downloadBytes(page, table, 'one.txt')).toEqual(Buffer.from('1'));
+  const pending = page.waitForEvent('download');
+  await fsButton(panel, 'Back up before saving').click();
+  await checkBinary(await pending, 'LittleFS-320000.bin', original);
+  await expect(fsButton(panel, 'Save to Flash')).toBeEnabled();
+  await undo.click();
+  await read.click();
+  await expect(table).toContainText('hello.txt');
+  await expect(panel.getByTestId('draft-bar')).toHaveCount(0);
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});
 
 async function backupVolume(page: Page, panel: Locator, fs: BrowserFs, original: Buffer, offset = 0x320000) {
   const pending = page.waitForEvent('download');
@@ -3948,7 +3979,7 @@ for (const [fs, scenario, target] of [
       await expect(fsButton(table, 'testfolder')).toBeVisible();
     }
     await expect(panel).toContainText('Unsaved changes');
-    await expect(save).toBeDisabled();
+    await expect(save).toHaveCount(0);
     await backupVolume(page, panel, fs, original);
     await save.click();
     await expect(dialog).toContainText('0x320000');
@@ -3968,7 +3999,7 @@ for (const [fs, scenario, target] of [
     await resumeRead(page);
     await expect(panel).not.toContainText('Unsaved changes');
     await expect(read).toBeEnabled();
-    await expect(save).toBeDisabled();
+    await expect(save).toHaveCount(0);
     await checkFormat(panel, true);
 
     const after = await volumeBytes(page);
@@ -4439,7 +4470,7 @@ test('reads 32 MiB LittleFS on ESP32-S3 with 0x1940EF but refuses every programm
   await checkFormat(panel, false);
   await expect(await volumeAction(panel, 'restore')).toBeDisabled();
   await page.keyboard.press('Escape');
-  await expect(fsButton(panel, 'Save to Flash')).toBeDisabled();
+  await expect(fsButton(panel, 'Save to Flash')).toHaveCount(0);
   await previewHello(page, table);
   await checkFilesystemReads(page, 16, 0x1910000);
 

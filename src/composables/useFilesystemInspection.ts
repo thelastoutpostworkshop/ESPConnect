@@ -9,6 +9,7 @@ import { sectorSize } from '../utils/flashProgram';
 import { formatBytes } from '../utils/formatBytes';
 import { folderArchive, maxTextSize, selectedEntries, type Replacement } from '../utils/filesystemTools';
 import { filesystemChanges, filesystemSnapshot, undoFile, type ImageChange, type PendingChange } from '../utils/filesystemChanges';
+import { useFilesystemHistory, type HistoryDirection } from './useFilesystemHistory';
 import type { useFatfsManager, useLittlefsManager, useSpiffsManager } from './useFilesystemManagers';
 
 type Issue = Exclude<FilesystemReadResult, { status: 'ok' }> | { status: 'tooLarge' };
@@ -85,8 +86,10 @@ export function useFilesystemInspection(
   let staged: ReturnType<typeof filesystemSnapshot> | undefined;
   let imageChange: ImageChange | undefined;
   const pending = shallowRef<PendingChange[]>([]);
+  const history = useFilesystemHistory();
 
   function acceptSnapshot() {
+    history.clear();
     original = staged;
     imageChange = undefined;
     pending.value = [];
@@ -109,26 +112,32 @@ export function useFilesystemInspection(
     if (!tree.files.some(f => f.type === 'dir' && f.path === tree.currentPath)) tree.currentPath = '/';
   }
 
-  async function stage(prepare: () => Promise<FilesystemEdit[] | Uint8Array | undefined>, restore = false) {
+  type PrepareEdit = () => Promise<FilesystemEdit[] | Uint8Array | undefined>;
+  async function stage(prepare: PrepareEdit | HistoryDirection, restore = false) {
     const draft = editor;
-    if (!draft || blocked.value || state.busy || !reader.value) return;
+    if (!draft || blocked.value || state.busy || state.saving || !reader.value) return;
     state.busy = true;
     state.error = null;
     issue.value = null;
     try {
-      const changes = await prepare();
+      const replay = typeof prepare === 'string' ? history.prepare(prepare, () => draft.download()) : undefined;
+      const changes = typeof prepare === 'function' ? await prepare() : replay?.image;
       if (!changes?.length || editor !== draft) return;
+      const previous = replay ? undefined : draft.download();
+      const previousKind = imageChange;
       const result = await draft.stage(changes);
       if (editor !== draft) return;
       applyView(result);
       state.dirty = !!draft.changedSectors;
-      if (state.dirty) {
-        if (restore) imageChange = 'restore';
-        else if (!(changes instanceof Uint8Array) && changes.some(edit => edit.kind === 'format')) imageChange = 'format';
-        pending.value = filesystemChanges(original!, staged!, imageChange);
-      } else {
-        acceptSnapshot();
-      }
+      // Returning to a clean draft must leave redo available. Only a new
+      // snapshot or a verified save replaces the baseline and clears history.
+      if (!state.dirty) imageChange = undefined;
+      else if (replay) imageChange = replay.kind;
+      else if (restore) imageChange = 'restore';
+      else if (!(changes instanceof Uint8Array) && changes.some(edit => edit.kind === 'format')) imageChange = 'format';
+      pending.value = state.dirty ? filesystemChanges(original!, staged!, imageChange) : [];
+      if (replay) replay.accept();
+      else if (previous) history.record(previous, draft.download(), previousKind, imageChange);
       return true;
     } catch {
       if (editor === draft) state.error = t(restore ? 'filesystem.edit.incompatible' : 'filesystem.edit.invalid');
@@ -139,6 +148,13 @@ export function useFilesystemInspection(
 
   const edits = {
     getFile,
+    getOriginal(path: string) {
+      return original?.get(path) ?? undefined;
+    },
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
+    undoLast: () => stage('undo'),
+    redoLast: () => stage('redo'),
     exportImage() {
       const offset = state.selectedId;
       if (!editor || offset === null || !state.dirty || blocked.value || state.busy || state.saving) return;
@@ -278,13 +294,15 @@ export function useFilesystemInspection(
       const offset = state.selectedId;
       const device = reader.value;
       if (!actions.canSave() || !device || !draft || offset === null || !state.backupDone || !state.dirty || blocked.value || state.busy) return;
+      const confirmedView = staged;
       const count = draft.changedSectors;
       const summary = pending.value.slice(0, 5).map(item => [t('filesUx.' + item.kind), item.path].join(' ').trim());
       if (pending.value.length > summary.length) summary.push(t('filesUx.more', { count: pending.value.length - summary.length }));
       const confirmed = await ask(title('save'), t('filesystem.edit.save', {
         name, count, offset: '0x' + offset.toString(16).toUpperCase(),
       }) + '\n\n' + summary.join('\n'));
-      if (!confirmed || !actions.canSave() || draft !== editor || device !== reader.value || blocked.value || state.busy) return;
+      if (!confirmed || confirmedView !== staged || !actions.canSave() || draft !== editor ||
+          device !== reader.value || blocked.value || state.busy) return;
       const connection = connectionLabel(baud);
       state.saving = actions.maintenance.value = saveDialog.visible = true;
       state.error = null;
