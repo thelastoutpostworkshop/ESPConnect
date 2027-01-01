@@ -125,11 +125,8 @@
       </v-card>
     </div>
     <div v-else key="device-info-empty" class="device-info-empty">
-      <DisconnectedState
-        :title="t('disconnected.defaultTitle')" :subtitle="t('boardUx.welcome')">
-        <slot />
-        <slot name="tools" />
-      </DisconnectedState>
+      <slot />
+      <slot name="tools" />
     </div>
   </Transition>
 </template>
@@ -137,7 +134,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import DisconnectedState from './DisconnectedState.vue';
 import { PRIMARY_FACTS, getFactLabelKey } from '../constants/deviceFacts';
 import type { DeviceDetails, DeviceFact, DeviceFactGroup } from '../types/device-details';
 
@@ -344,10 +340,9 @@ const translateGroupTitle = (group: DeviceFactGroup): string =>
 }
 
 .device-info-empty {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 320px;
+  container-type: inline-size;
+  max-width: 1200px;
+  margin-inline: auto;
 }
 
 .device-header__text {

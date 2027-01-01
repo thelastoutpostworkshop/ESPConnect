@@ -193,8 +193,7 @@
                     :checking="startupChecking" :findings="startupResults" @check="checkStartup" />
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
-                <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
-                  :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
+                <DeviceWelcome v-if="serialSupported" :busy="busy" @connect="connect" />
                 <v-btn v-if="espstubTrial" class="mt-4 ms-2" variant="outlined" color="primary" prepend-icon="mdi-folder-open-outline"
                   :disabled="busy" @click="imageError = ''; imageDialog = true" data-testid="open-image">{{ t('imageUx.open') }}</v-btn>
               </DeviceInfoTab>
@@ -864,6 +863,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
+import DeviceWelcome from './components/DeviceWelcome.vue';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
 import StartupCheck from './components/StartupCheck.vue';
 import { headerSize, startupFindings, startupTarget, type StartupFinding } from './utils/startupCheck';

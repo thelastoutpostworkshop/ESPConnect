@@ -9,6 +9,7 @@ import es from '../locales/es';
 import vi from '../locales/vi';
 import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetifyTr, de as vuetifyDe, cs as vuetifyCs, es as vuetifyEs, vi as vuetifyVi } from 'vuetify/locale';
 
+import { homeUx } from '../locales/homeUx';
 import { boardUx } from '../locales/boardUx';
 import { flashUx } from '../locales/flashUx';
 import { backupUx } from '../locales/backupUx';
@@ -77,6 +78,7 @@ export const i18n = createI18n({
   fallbackLocale: 'en',
   messages: {
     en: {
+      homeUx: homeUx.en,
       boardUx: boardUx.en,
       flashUx: flashUx.en,
       backupUx: backupUx.en,
@@ -97,6 +99,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyEn,
     },
     fr: {
+      homeUx: homeUx.fr,
       boardUx: boardUx.fr,
       flashUx: flashUx.fr,
       backupUx: backupUx.fr,
@@ -117,6 +120,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyFr,
     },
     zh: {
+      homeUx: homeUx.zh,
       boardUx: boardUx.zh,
       flashUx: flashUx.zh,
       backupUx: backupUx.zh,
@@ -137,6 +141,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyZhHans,
     },
     tr: {
+      homeUx: homeUx.tr,
       boardUx: boardUx.tr,
       flashUx: flashUx.tr,
       backupUx: backupUx.tr,
@@ -157,6 +162,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyTr,
     },
     de: {
+      homeUx: homeUx.de,
       boardUx: boardUx.de,
       flashUx: flashUx.de,
       backupUx: backupUx.de,
@@ -177,6 +183,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyDe,
     },
     cs: {
+      homeUx: homeUx.cs,
       boardUx: boardUx.cs,
       flashUx: flashUx.cs,
       backupUx: backupUx.cs,
@@ -197,6 +204,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyCs,
     },
     es: {
+      homeUx: homeUx.es,
       boardUx: boardUx.es,
       flashUx: flashUx.es,
       backupUx: backupUx.es,
@@ -217,6 +225,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyEs,
     },
     vi: {
+      homeUx: homeUx.vi,
       boardUx: boardUx.vi,
       flashUx: flashUx.vi,
       backupUx: backupUx.vi,

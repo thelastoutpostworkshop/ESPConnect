@@ -1,6 +1,6 @@
 <template>
   <article class="about-tab" :aria-label="t('about.title')">
-    <header class="about-banner">
+    <BoardBanner>
       <div class="about-intro">
         <div class="about-brand">
           <img :src="base + 'favicon.svg'" width="44" height="44" alt="" />
@@ -15,8 +15,7 @@
             rel="noopener noreferrer">{{ t('about.github') }}</v-btn>
         </div>
       </div>
-      <img class="about-board" :src="base + 'assets/images/esp32-board.svg'" width="432" height="282" alt="" />
-    </header>
+    </BoardBanner>
 
     <div class="features">
       <section v-for="item in features" :key="item.name" :class="item.name">
@@ -47,6 +46,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import BoardBanner from './BoardBanner.vue';
 import { author } from '../../package.json';
 import { APP_VERSION, PROJECT_URL, TUTORIAL_URL } from '../constants/app';
 
@@ -82,30 +82,6 @@ const safeguards = [
   --amber: #a25100;
 }
 
-.about-banner {
-  --base: #0a2039;
-  --glow: #066daa60;
-  --circuit: url('/assets/images/about_back_dark.png');
-  background: radial-gradient(ellipse 38% 100% at 78% 48%, var(--glow), transparent),
-    linear-gradient(90deg, var(--base) 39%, transparent 86%),
-    var(--circuit) 165% center / 77% auto no-repeat, var(--base);
-  color: #f3f9ff;
-  border: 1px solid #65bdff40;
-  border-radius: 14px;
-  display: grid;
-  grid-template-columns: 58% 42%;
-  align-items: center;
-  overflow: hidden;
-}
-
-.v-theme--light .about-banner {
-  --base: #edf6ff;
-  --glow: #55bcff2e;
-  --circuit: url('/assets/images/about_back_light.png');
-  color: #102d4a;
-  border-color: #b7d5ed;
-}
-
 .about-intro { padding: clamp(22px, 3.2cqi, 38px) 0 clamp(22px, 3.2cqi, 38px) clamp(22px, 3.5cqi, 42px); }
 .about-brand, .about-actions, footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .about-brand img { border-radius: 10px; }
@@ -123,15 +99,6 @@ h1 { font-size: clamp(2rem, 4.4cqi, 3rem); font-weight: 700; line-height: 1.12; 
 .about-intro p { max-width: 49ch; margin-block: 16px 22px; font-size: 1.0625rem; line-height: 1.5; opacity: .89; }
 .about-actions .v-btn { font-weight: 550; text-transform: none; letter-spacing: normal; min-height: 40px; }
 .about-actions .v-btn--outlined { border-color: color-mix(in srgb, currentColor 42%, transparent); }
-.about-board {
-  justify-self: center;
-  width: 97%;
-  height: auto;
-  max-width: 380px;
-  margin-inline-end: 7%;
-  filter: drop-shadow(0 10px 7px #020b1870);
-}
-
 .features, .safeguards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .features { margin-block: clamp(24px, 3cqi, 36px); }
 section { padding-inline: clamp(16px, 2.6cqi, 32px); }
@@ -156,7 +123,6 @@ footer .engine { color: var(--accent); font-weight: 500; }
 footer span { text-wrap: balance; }
 
 @container (max-width: 740px) {
-  .about-banner { grid-template-columns: 62% 38%; }
   .about-brand { gap: 8px; }
   .about-brand img { width: 34px; height: 34px; border-radius: 8px; }
   .about-intro p { font-size: 1rem; }
@@ -170,14 +136,6 @@ footer span { text-wrap: balance; }
 }
 
 @container (max-width: 570px) {
-  .about-banner {
-    grid-template-columns: 1fr;
-    text-align: center;
-    background: radial-gradient(ellipse 65% 40% at 50% 20%, var(--glow), transparent),
-      linear-gradient(0deg, var(--base) 53%, transparent 100%),
-      var(--circuit) center 98% / cover no-repeat, var(--base);
-  }
-  .about-board { grid-row: 1; width: min(52%, 204px); margin: 6px auto 0; }
   .about-intro { padding: 5px 14px 22px; }
   .about-brand, .about-actions, footer { justify-content: center; text-align: center; gap: 8px; }
   h1 { font-size: clamp(1.5rem, 8cqi, 2rem); }
