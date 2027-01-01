@@ -22,7 +22,8 @@
         <v-card :title="t('imageUx.open')">
           <v-card-text>
             <p class="mb-4">{{ t('binaryUx.hint') }}</p>
-            <v-file-input accept=".bin,.img,.app,.littlefs,.spiffs,.fat,.fatfs,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
+            <p class="mb-4">{{ t('imageLab.formats') }}</p>
+            <v-file-input multiple accept=".zip,.gz,.json,.csv,.bin,.img,.app,.littlefs,.spiffs,.fat,.fatfs,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
               :disabled="busy" :loading="busy" data-testid="image-file" @update:model-value="select" />
             <v-alert v-if="imageError" type="error" variant="tonal">{{ t(imageError) }}</v-alert>
           </v-card-text>
@@ -55,7 +56,7 @@ import CompareBackups from './CompareBackups.vue';
 const { busy, openBackup, loadImage } = defineProps<{
   busy: boolean;
   openBackup: (file: File) => Promise<OfflineImage>;
-  loadImage: (file: File) => Promise<string | undefined>;
+  loadImage: (files: File[]) => Promise<string | undefined>;
 }>();
 const { t } = useI18n();
 const dragging = ref(false);
@@ -63,9 +64,9 @@ const imageDialog = ref(false);
 const imageError = ref('');
 
 async function select(input: File | File[] | null) {
-  const file = Array.isArray(input) ? input[0] : input;
+  const files = Array.isArray(input) ? input : input ? [input] : [];
   imageError.value = '';
-  if (file && !busy) imageError.value = await loadImage(file) ?? '';
+  if (files.length && !busy) imageError.value = await loadImage(files) ?? '';
 }
 
 function drop(event: DragEvent) {
@@ -73,8 +74,7 @@ function drop(event: DragEvent) {
   const files = event.dataTransfer?.files;
   if (busy || !files?.length) return;
   imageDialog.value = true;
-  if (files.length === 1) void select(files[0]);
-  else imageError.value = 'homeUx.oneFile';
+  void select(Array.from(files));
 }
 </script>
 

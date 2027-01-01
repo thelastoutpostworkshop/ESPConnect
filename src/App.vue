@@ -155,7 +155,9 @@
                   <v-btn color="primary" @click="visitSection(offline.format)">{{ t('boardUx.open') }}</v-btn>
                 </v-card-actions>
               </v-card>
-              <v-card v-else-if="offline" variant="outlined" :title="t('imageUx.info')" data-testid="image-summary">
+              <ImageInventory v-else-if="offline && offline.kind !== 'backup'" :image="offline"
+                @download="downloadComponent" @nvs="visitSection('nvs')" />
+              <v-card v-else-if="offline?.kind === 'backup'" variant="outlined" :title="t('imageUx.info')" data-testid="image-summary">
                 <v-card-text>
                   <div>{{ t('navigation.partitions') }} · 0x{{ offline.table.tableOffset.toString(16) }} ·
                     {{ t(offline.table.checksum === 'valid' ? 'imageUx.checked' : 'imageUx.unchecked') }}</div>
@@ -853,6 +855,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
+import { unpackImages } from './utils/imageBundle';
+import ImageInventory from './components/ImageInventory.vue';
 import OfflineTools from './components/OfflineTools.vue';
 import ConnectionHelp from './components/ConnectionHelp.vue';
 import DeviceWelcome from './components/DeviceWelcome.vue';
@@ -4315,11 +4319,19 @@ async function openBackup(file: File) {
   return image;
 }
 
-async function loadImage(file: File) {
+async function downloadComponent(file: File) {
+  saveBinaryFile(file.name.split('/').pop()!, new Uint8Array(await file.arrayBuffer()));
+}
+
+async function loadImage(files: File[]) {
   if (connected.value || busy.value || deviceBackend.kind !== 'espstub') return;
   busy.value = true;
   try {
-    const image = await deviceBackend.openImage(file);
+    const parts = await unpackImages(files);
+    const image: LocalImage = parts.length === 1 && parts[0].offset == null
+      ? await deviceBackend.openImage(parts[0].file)
+      : { kind: 'bundle', name: files[0].name, parts, bytes: new Uint8Array(),
+          flashBytes: parts.reduce((n, part) => n + part.file.size, 0) };
     offline.value = image;
     connectionIssue.value = null;
     resetAppMetadata();
@@ -4327,18 +4339,19 @@ async function loadImage(file: File) {
       applyFlashSnapshot(image);
     } else {
       applyFlashSnapshot({
-        reader: image.kind === 'filesystem' ? image.reader : null, flashBytes: image.flashBytes,
+        reader: 'reader' in image ? image.reader : null, flashBytes: image.flashBytes,
         table: { status: 'unavailable', reason: 'unsupported' },
       });
       // The file itself is the only volume. Its offset is zero and there is
       // no partition table or bootloader to draw on the map.
-      if (image.kind === 'filesystem') partitionTable.value = [image.entry];
+      if ('entry' in image) partitionTable.value = [image.entry];
     }
     connected.value = true;
-    visitSection(image.kind === 'backup' ? 'partitions' : image.kind === 'filesystem' ? image.format : 'info');
+    visitSection(image.kind === 'backup' ? 'partitions' : image.kind === 'filesystem' ? image.format : image.kind === 'nvs' ? 'nvs' : 'info');
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
-    return file.size > 64 * 1024 * 1024 ? 'binaryUx.large' :
+    return reason === 'large' ? 'binaryUx.large' : reason === 'bundle' ? 'imageLab.bundle' :
+      reason === 'table' ? 'imageLab.table' :
       reason === 'incomplete' ? 'binaryUx.incomplete' : reason === 'unknown' ? 'binaryUx.unrecognized' : 'imageUx.invalid';
   } finally {
     busy.value = false;

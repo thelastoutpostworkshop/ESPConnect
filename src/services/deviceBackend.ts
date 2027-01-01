@@ -96,6 +96,8 @@ export interface FlashProgrammer {
 }
 
 export interface OfflineImage {
+  readNvsKeys?(offset: number): { namespace: string; key: string; type: string; value?: unknown }[] | undefined;
+  bytes: Uint8Array;
   kind: 'backup';
   name: string;
   flashBytes: number;
@@ -104,19 +106,22 @@ export interface OfflineImage {
   boot?: { offset: number; target: string; entry: number; segments: number };
 }
 
-export type LocalImage = OfflineImage | {
-  kind: 'executable';
-  name: string;
-  flashBytes: number;
-  binary: EspBinary;
-} | {
-  kind: 'filesystem';
-  name: string;
-  flashBytes: number;
-  reader: InspectionReader;
-  entry: PartitionTableEntry;
-  format: FilesystemRequest['expectedFormat'];
-};
+export interface OtaSector {
+  sequence: number;
+  state: string;
+  checksum: 'erased' | 'valid' | 'invalid';
+}
+export type ImageSource = { file: File; offset?: number };
+type ImageFile = { name: string; bytes: Uint8Array; flashBytes: number };
+export type LocalImage = OfflineImage | (ImageFile & (
+  | { kind: 'bundle'; parts: ImageSource[] }
+  | { kind: 'table'; entries: PartitionTableEntry[] }
+  | { kind: 'ota'; records: OtaSector[] }
+  | { kind: 'nvs'; entry: PartitionTableEntry; reader: InspectionReader;
+      nvsKeys?: { namespace: string; key: string; type: string; value: unknown }[] }
+  | { kind: 'executable'; binary: EspBinary }
+  | { kind: 'filesystem'; reader: InspectionReader; entry: PartitionTableEntry; format: FilesystemRequest['expectedFormat'] }
+));
 
 export type FlashSnapshot = Pick<InspectionResult, 'reader' | 'flashBytes' | 'table'>;
 
@@ -180,7 +185,7 @@ export type InspectBoard = (
 // must never retry on a different backend.
 export type DeviceBackend =
   | { kind: 'esptool'; requestPort: typeof requestSerialPort; createClient: typeof createEsptoolClient }
-  | { kind: 'espstub'; openImage(file: File): Promise<LocalImage>; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
+  | { kind: 'espstub'; openImage(file: File): Promise<LocalImage>; parseTable: (bytes: Uint8Array) => PartitionTableEntry[] | undefined; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
 
 export const deviceBackend: DeviceBackend = {
   kind: 'esptool',

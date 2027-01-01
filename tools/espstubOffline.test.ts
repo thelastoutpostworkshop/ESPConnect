@@ -1,3 +1,4 @@
+import { espCrc32 } from '../../ESPStub/client/src/crc32';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { inspectEspBinary } from '../src/utils/espBinary';
@@ -117,4 +118,40 @@ it('distinguishes project names from payload hints and ignores unrelated trailer
   expect((await inspectEspBinary(bytes))?.identity).toMatchObject({ family: 'Tasmota', source: 'hint' });
   bytes.write('ESPHome', 80);
   expect((await inspectEspBinary(bytes))?.identity).toMatchObject({ family: 'ESPHome', source: 'descriptor' });
+});
+
+it('opens a partition-only BIN, CSV with aligned implicit offsets, and OTA records', async () => {
+  const part = Buffer.alloc(4096, 255);
+  part.fill(0, 0, 32);
+  part.set([0xaa, 0x50, 0, 16]);
+  part.writeUInt32LE(0x10000, 4);
+  part.writeUInt32LE(0x100000, 8);
+  expect(await inspect(part)).toMatchObject({ kind: 'table', entries: [{ offset: 65536 }] });
+  const csv = (data: string) => openImage(new File([data], 'partitions.csv'));
+  expect(await csv('nvs,data,nvs,,16K\napp0,app,ota_0,,1M')).toMatchObject({
+    kind: 'table', entries: [{ offset: 0x9000 }, { offset: 0x10000 }],
+  });
+  await expect(csv('data,data,fat,0x10000,32K\napp,app,factory,0x10000,1M')).rejects.toThrow('table');
+  const ota = Buffer.alloc(8192, 255);
+  ota.writeUInt32LE(1);
+  ota.writeUInt32LE(espCrc32(ota.subarray(0, 4)), 28);
+  expect(await inspect(ota)).toMatchObject({ kind: 'ota', records: [{ sequence: 1, checksum: 'valid' }, { checksum: 'erased' }] });
+});
+
+it('opens a validated standalone NVS page and an ESP8266 ROM image', async () => {
+  const page = Buffer.alloc(4096, 255);
+  page.writeUInt32LE(0xfffffffe);
+  page.writeUInt32LE(1, 4);
+  page[8] = 0xfe;
+  page.writeUInt32LE(espCrc32(page.subarray(4, 28)), 28);
+  const nvs = await inspect(page);
+  if (nvs.kind !== 'nvs') throw Error('Expected NVS');
+  expect(await nvs.reader.readNvs(0)).toMatchObject({ status: 'ok' });
+  const rom = Buffer.alloc(32);
+  rom.set([0xe9, 1, 2, 0x40]);
+  rom.writeUInt32LE(0x40100000, 4);
+  rom.writeUInt32LE(0x40100000, 8);
+  rom.writeUInt32LE(4, 12);
+  rom[31] = 0xef;
+  expect(await inspect(rom)).toMatchObject({ kind: 'executable', binary: { target: 'ESP8266', checksumOk: true } });
 });

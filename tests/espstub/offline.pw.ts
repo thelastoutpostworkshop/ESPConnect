@@ -184,7 +184,7 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   await expect(result).not.toContainText('Edited offline');
 });
 
-test('Work offline accepts one dropped image and keeps validation available without Web Serial', async ({ page }) => {
+test('Work offline opens multiple build components and keeps validation available without Web Serial', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { value: undefined }));
   await page.goto('/');
   await expect(page.getByTestId('connect-btn')).toBeDisabled();
@@ -194,9 +194,9 @@ test('Work offline accepts one dropped image and keeps validation available with
   await expect(offline.getByRole('button', { name: 'Compare backups' })).toBeEnabled();
   const file = { name: 'app.bin', mimeType: 'application/octet-stream', buffer: program() };
   await open.drop({ files: [file, { ...file, name: 'second.bin' }] });
+  await expect(page.getByTestId('image-inventory')).toContainText('second.bin');
+  await page.getByTestId('disconnect-btn').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Drop one image at a time');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
   await open.drop({ files: { ...file, buffer: Buffer.alloc(12) } });
   await expect(dialog).toContainText('No supported image found');
   await dialog.getByRole('button', { name: 'Cancel' }).click();

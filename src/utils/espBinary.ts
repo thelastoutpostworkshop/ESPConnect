@@ -165,3 +165,43 @@ export async function inspectEspBinary(bytes: Uint8Array) {
 }
 
 export type EspBinary = NonNullable<Awaited<ReturnType<typeof inspectEspBinary>>>;
+
+// ESP8266 ROM (v1) and second-stage (v2) images use an eight-byte common
+// header. V2 carries an IROM segment before it, outside the XOR checksum.
+// https://github.com/espressif/esptool/blob/master/esptool/bin_image.py
+export function inspect8266(bytes: Uint8Array): EspBinary | undefined {
+  const v2 = bytes[0] === 0xea && bytes[1] === 4;
+  if (bytes.length < 32 || (!v2 && bytes[0] !== 0xe9)) return;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const segments: EspBinary['segments'] = [];
+  const head = v2 ? 16 + view.getUint32(12, true) : 0;
+  if (head + 8 > bytes.length || bytes[head] !== 0xe9 || head % 16) return;
+  if (v2) segments.push({ address: 0, offset: 16, length: head - 16 });
+  const count = bytes[head + 1];
+  const entry = view.getUint32(head + 4, true);
+  if (count < 1 || count > 16 || entry < 0x40000000 || entry >= 0x40400000) return;
+  let at = head + 8;
+  let xor = 0xef;
+  for (let i = 0; i < count; i++) {
+    if (at + 8 > bytes.length) return;
+    const address = view.getUint32(at, true);
+    const length = view.getUint32(at + 4, true);
+    at += 8;
+    if (!length || address < 0x3ffe0000 || address > 0x40400000 || at + length > bytes.length) return;
+    segments.push({ address, offset: at, length });
+    for (let j = at; j < at + length; ++j) xor ^= bytes[j];
+    at += length;
+  }
+  const imageBytes = at + 16 - at % 16;
+  if (imageBytes > bytes.length) return;
+  const checksum = bytes[imageBytes - 1];
+  const paddingOk = bytes.subarray(at, imageBytes - 1).every(b => !b);
+  return {
+    target: 'ESP8266', id: 0x8266, role: 'generic', count: segments.length, segments, entry,
+    checksum, checksumOk: xor === checksum, paddingOk, integrity: xor === checksum && paddingOk ? 'valid' : 'invalid',
+    mode: modes[bytes[head + 2]], frequency: [40, 26, 20][bytes[head + 3] & 15] ?? ((bytes[head + 3] & 15) === 15 ? 80 : undefined),
+    sizeMiB: [0.5, 0.25, 1, 2, 4, 2, 4, undefined, 8, 16][bytes[head + 3] >> 4],
+    identity: firmwareIdentity('', '', bytes.subarray(8, at)), imageBytes, version: '', project: '', built: '', idf: '',
+    minRevision: 0, maxRevision: 0, hasHash: false, sha256: 'absent', appendedDigest: '',
+  };
+}

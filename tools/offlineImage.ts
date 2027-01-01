@@ -1,6 +1,7 @@
+import { csvLayout, parseTable, otaSectors } from './offlineParts';
 import { readTable, type Partition } from '../../ESPStub/client/src/partitions';
 import { defaultPartitionOffsets, tableLength } from '../../ESPStub/client/src/discovery';
-import { appDescriptor, espHeader, inspectEspBinary } from '../src/utils/espBinary';
+import { appDescriptor, espHeader, inspect8266, inspectEspBinary } from '../src/utils/espBinary';
 import { imageBootOffset } from '../src/utils/espImageTargets';
 import { standaloneVolume } from './espstubVolume';
 import { parseNvs } from '../../ESPStub/client/src/nvs';
@@ -40,8 +41,12 @@ function bootHeader(bytes: Uint8Array) {
 export async function openImage(file: File): Promise<LocalImage> {
   if (file.size > 64 * 1024 * 1024) throw RangeError('Image too large');
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const base = { name: file.name, flashBytes: bytes.length };
-  const binary = await inspectEspBinary(bytes);
+  const base = { name: file.name, flashBytes: bytes.length, bytes };
+  if (/\.csv$/i.test(file.name)) {
+    if (bytes.length > 128 * 1024) throw Error('table');
+    return { ...base, kind: 'table', entries: csvLayout(new TextDecoder().decode(bytes)) };
+  }
+  const binary = await inspectEspBinary(bytes) ?? inspect8266(bytes);
   // Table magic in application code is data. A bootloader at zero, on the
   // other hand, may be followed by a partition table and a complete flash dump.
   if (binary && (binary.imageBytes === bytes.length || binary.role === 'application')) {
@@ -50,6 +55,23 @@ export async function openImage(file: File): Promise<LocalImage> {
   const table = tableIn(bytes);
   if (!table || table === 'invalid') {
     if (!table && binary) return { ...base, kind: 'executable', binary };
+    const entries = parseTable(bytes);
+    if (entries?.length) return { ...base, kind: 'table', entries };
+    if (bytes.length === 8192) {
+      const records = otaSectors(bytes);
+      if (records.some(record => record.checksum === 'valid') ||
+          (/^(boot_app0|otadata)\.bin$/i.test(file.name) && records.every(r => r.checksum === 'erased'))) {
+        return { ...base, kind: 'ota', records };
+      }
+    }
+    if (bytes.length && !(bytes.length % 4096) && bytes.length <= 16 * 1024 * 1024 && bytes.some(b => b !== 255)) {
+      const parsed = parseNvs(bytes, { includeValues: true });
+      if (parsed.status === 'ok' || parsed.status === 'empty') {
+        const entry = { label: 'NVS', kind: 'NVS', type: 1, subtype: 2, offset: 0, size: bytes.length, encrypted: false };
+        return { ...base, kind: 'nvs', entry, reader: createReader(bytes, [entry], -blockSize),
+          nvsKeys: parsed.entries.map(({ namespace, key, type, value }) => ({ namespace, key, type, value })) };
+      }
+    }
     // A FAT boot sector can also begin with 0xE9. Try the complete filesystem
     // parser before reporting an incomplete program.
     const entry = await standaloneVolume(bytes);
@@ -74,6 +96,12 @@ export async function openImage(file: File): Promise<LocalImage> {
   }
   return {
     ...base, kind: 'backup', table, reader: createReader(bytes, entries, tableOffset, boot?.id),
+    readNvsKeys(offset) {
+      const entry = entries.find(p => p.offset === offset);
+      if (!entry || !isReadableNvsPartition(entry, tableOffset, bytes.length)) return;
+      const nvs = parseNvs(bytes.subarray(offset, offset + entry.size), { includeValues: true });
+      if (nvs.status === 'ok' || nvs.status === 'empty') return nvs.entries;
+    },
     boot: boot && { offset: boot.offset, entry: boot.entry, target: boot.target ?? ('ID ' + boot.id), segments: boot.count },
   };
 }
