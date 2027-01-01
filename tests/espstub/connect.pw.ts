@@ -3908,6 +3908,30 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
   });
 }
 
+test('previews adjacent files and compares a text draft with the original without a flash write', async ({ page }) => {
+  await connect(page, 'lfs-usb');
+  const { panel, table } = await openFilesystem(page, 'LittleFS');
+  await fsButton(table, 'View empty.txt').click();
+  const preview = page.getByTestId('filesystem-preview');
+  await expect(preview).toContainText('This file is empty.');
+  await fsButton(preview, 'Next file').click();
+  await expect(preview.locator('pre')).toHaveText('Hello, ESPStub!');
+  await fsButton(preview, 'Edit').click();
+  const editor = page.getByRole('dialog', { name: 'Edit /hello.txt' });
+  const field = editor.getByRole('textbox');
+  await field.fill('Hello, ESPConnect!');
+  await fsButton(editor, 'Compare with original').click();
+  const sides = editor.locator('.comparison pre');
+  await expect(sides.first()).toHaveText('Hello, ESPStub!');
+  await expect(sides.last()).toHaveText('Hello, ESPConnect!');
+  await expect(sides.last().locator('mark')).toContainText('Connect');
+  await fsButton(editor, 'Stage changes').click();
+  await expect(table.getByText('Edited', { exact: true })).toBeVisible();
+  await fsButton(panel, 'Undo last change').click();
+  expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Hello, ESPStub!\n'));
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});
+
 test('undo and redo preserve local changes until a new partition snapshot', async ({ page }) => {
   await connect(page, 'lfs-usb');
   const { panel, table, read } = await openFilesystem(page, 'LittleFS');

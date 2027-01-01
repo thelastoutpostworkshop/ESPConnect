@@ -387,6 +387,9 @@
     </div>
 
     <input ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
+    <FilesystemPreviewPanel v-if="fileTools" ref="previewPanel" :tools="fileTools" :busy="locked"
+      :files="filteredFiles" :resolve-preview="getPreviewInfo" :editable="hasClient && !readOnly"
+      @download="path => emit('download-file', path)" @edit="path => editorDialog?.edit(path)" />
     <FilesystemEditorDialog v-if="fileTools && hasClient" ref="editorDialog" :tools="fileTools"
       :busy="locked || readOnly" :error="error" />
 
@@ -459,6 +462,7 @@ import { useI18n } from 'vue-i18n';
 import type { DataTableHeader } from 'vuetify';
 import type { PendingChange } from '../utils/filesystemChanges';
 import { textFile, type FileTools } from '../utils/filesystemTools';
+import FilesystemPreviewPanel from './FilesystemPreviewPanel.vue';
 import FilesystemEditorDialog from './FilesystemEditorDialog.vue';
 import type {
   FatfsDetails,
@@ -575,6 +579,7 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const detailsOpen = ref(false);
 const reviewOpen = ref(false);
+const previewPanel = ref<InstanceType<typeof FilesystemPreviewPanel> | null>(null);
 const editorDialog = ref<InstanceType<typeof FilesystemEditorDialog> | null>(null);
 const selected = ref<string[]>([]);
 const locked = computed(() => props.loading || props.busy || props.saving);
@@ -717,6 +722,7 @@ const inspectionFormat = computed(() => {
 
 watch([() => props.selectedPartitionId, () => props.currentPath, inspectionFormat], () => {
   if (!props.inspectionMode) return;
+  previewPanel.value?.close();
   uploadFile.value = null;
   newFolderDialog.value = false;
   fileSearch.value = '';
@@ -758,6 +764,7 @@ watch([locked, filteredFiles, filesPage], () => setMenu(menuPath.value, false));
 function openEntry(item: LittlefsEntry) {
   if (locked.value) return;
   if (item.type === 'dir') emit('navigate', item.path);
+  else if (props.fileTools) previewPanel.value?.open(item.path, getPreviewInfo(item.name));
   else if (isViewable(item.name)) emit('view-file', item.path);
 }
 
@@ -863,7 +870,7 @@ function getPreviewInfo(name?: string): FilePreviewInfo | null {
 }
 
 function isViewable(name?: string): boolean {
-  return Boolean(getPreviewInfo(name));
+  return !!getPreviewInfo(name) || !!(props.fileTools && name && textFile(name));
 }
 
 function previewIcon(name?: string): string {
