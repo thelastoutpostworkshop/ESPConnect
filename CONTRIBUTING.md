@@ -42,11 +42,11 @@ Choose **Open image** on the welcome screen to inspect a local file up to 64 MiB
 
 #### Connection controls and diagnostics
 
-Select **Show BOOT/RESET steps for UART** on the welcome screen to get guidance before the UART handshake. Leaving it unchecked allows automatic reset first and offers help if synchronization fails. Native USB uses its own reset sequence. Choose the UART baud rate in the toolbar.
+Choose the UART baud rate in the toolbar. **Connect** tries automatic reset first. ESPConnect offers BOOT/RESET instructions only if the initial UART synchronization attempts fail. Native USB uses its own reset sequence.
 
 Use the toolbar padlock to toggle **Read-only mode**. The setting applies to the current window until turned off or reloaded. It blocks programming, erase, filesystem saves and initialization, register tests and serial commands. It still permits local edits and downloads. Reads and monitor startup may reset the board.
 
-**Read speed** reads and discards 128 KiB from offset zero. The time includes connection, transfer and verification. Compare results using the same board, link and port state. The last five measurements remain visible during the connection. **Startup check** and failed connections offer recovery steps when a problem is detected. A guided retry always requires user action.
+**Read speed** reads and discards 128 KiB from offset zero. The time includes connection, transfer and verification. Compare results using the same board, link and port state. The last five measurements remain visible during the connection. **Startup check** and failed connections offer recovery steps when a problem is detected. Choose **Retry connection** to start a new automatic connection attempt.
 
 #### Connecting a board
 
@@ -64,7 +64,7 @@ Register Access, a baud change and programming can switch through the ROM downlo
 
 On a classic ESP32 with automatic EN reset, a temporary GPIO0-to-GND jumper keeps the board in download mode across repeated connections. Remove the jumper and press **EN/RESET** to run the installed firmware. After a successful inspection at 115200 baud, the Session Log can report a confirmed download-mode banner without sending extra commands. A silent log does not verify application startup.
 
-Use [the manual RESET trial](http://127.0.0.1:5183/?manualReset=1) to go directly to the prompt. Cancel or a two-minute timeout releases the port. Serial Monitor and native USB connections skip this prompt.
+Cancel or a two-minute timeout releases the port. Serial Monitor and native USB connections skip this prompt. After assisted entry, each fresh UART operation tries automatic entry before offering assistance again. Failures after synchronization never trigger this prompt or repeat a write.
 
 A single USB cable can expose both H2 ports. During a UART inspection or programming operation, the native USB port may disappear briefly. Wait for the operation to finish, then choose **Disconnect** and connect to **USB Serial/JTAG**. After a raw UART reset from Serial Monitor, the USB port may still be listed but unavailable. Connect through **USB Single Serial** once, disconnect and retry **USB Serial/JTAG**. The application keeps running when you stop the monitor.
 

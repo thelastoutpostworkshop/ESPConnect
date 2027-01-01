@@ -54,7 +54,7 @@ type Scenario =
   | 'classic-baud-rejected-uart' | 'classic-baud-mismatch-uart'
   | 'classic-ch343-assisted-uart' | 'classic-later-timeout-uart'
   | 'classic-assisted-uart' | 'classic-silent-uart' | 'connect-timeout-usb' | 'security-timeout-uart'
-  | 'classic-manual-uart' | 'classic-download-uart' | 'classic-ch343-uart' | 'classic-magic-uart' | 'classic-zero-uart' | 'classic-encrypted-uart' | 'classic-unstable-uart'
+  | 'once-assisted-uart' | 'repeat-assisted-uart' | 'classic-download-uart' | 'classic-ch343-uart' | 'classic-magic-uart' | 'classic-zero-uart' | 'classic-encrypted-uart' | 'classic-unstable-uart'
   | 'usb' | 'uart' | 'blank' | 'invalid' | 'wrong-chip' | 'lost' | 'unplug'
   | 'no-selection' | 'changed-board' | 'changed-table' | 'changed-flash' | 'apps-unplug'
   | 'skipped-prefix' | 'pause-apps' | 'native-open-error-uart' | 'native-unplug-uart'
@@ -161,6 +161,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetB
   const boundary = scenario === 'flash-32-uart' ? new Uint8Array(8192).fill(0x5a).fill(0xa5, 4096) : undefined;
   const littlefsBase = largeFlashId ? 0x1910000 : 0x320000;
   let passes = 0;
+  let followUpSyncs = 0;
   let heldReads: (() => void)[] | undefined;
   const [demo, empty, little20, little21] = (volumes ?? []).map(image => Uint8Array.from(atob(image), char => char.charCodeAt(0)));
   localStorage.setItem('espconnect-language', 'en');
@@ -587,6 +588,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetB
           return framingError();
         }
         if (scenario.endsWith('-assisted-uart') && window.trial.commands.length <= 5) return;
+        if (scenario === 'repeat-assisted-uart' && window.trial.opens === 2 && ++followUpSyncs <= 5) return;
         if (scenario === 'classic-later-timeout-uart' && window.trial.opens > 1) return;
         if (scenario === 'classic-silent-uart' || scenario === 'connect-timeout-usb') return;
         if (scenario === 'monitor-connect-timeout-uart' && window.trial.opens === 1) return;
@@ -974,7 +976,7 @@ async function connect(page: Page, scenario: Scenario, baudRate?: number, target
     flash = { image: image.toString('base64'), digest: [...createHash('md5').update(range).digest()] };
   }
   await page.addInitScript(installSerial, { scenario, target, volumes, flash, ...overrides });
-  await page.goto(scenario === 'classic-manual-uart' ? '/?manualReset=1' : '/');
+  await page.goto('/');
   if (baudRate !== undefined) {
     await expect(page.getByTestId('baud-select')).toContainText('921600');
     await selectBaud(page, baudRate);
@@ -1118,7 +1120,7 @@ function ch340Handshake(discover: boolean) {
   return [8, ...before, 0x0f, ...classicIdentity.map(() => 10), 13];
 }
 
-function checkCh340Discovery(trial: Window['trial'], mode: 'automatic' | 'opt-in' | 'guided' = 'automatic') {
+function checkCh340Discovery(trial: Window['trial'], mode: 'automatic' | 'guided' = 'automatic') {
   const { requests, opens, closes, commands, baudRates, closedRates, signals, classicReads, uploads } = trial;
   const retained = mode !== 'automatic';
   expect([requests, opens, closes]).toEqual([1, 1, retained ? 0 : 1]);
@@ -1400,6 +1402,7 @@ function resetPrompt(page: Page) {
 async function waitForUartReset(page: Page, expected: number[], syncRate = 115200, flashRate = 460800) {
   const prompt = resetPrompt(page);
   await expect(prompt).toBeVisible();
+  await expect(prompt).toContainText('Try a manual reset');
   const held = await page.evaluate(() => window.trial);
   expect(held.signals.at(-1)).toEqual([true, false]); // DTR holds BOOT, RTS releases EN.
   expect(held.commands).toEqual(expected);
@@ -1448,15 +1451,10 @@ async function readClassicApps(page: Page, before: Window['trial']) {
   return after;
 }
 
-for (const [mode, action] of [
-  ['opt-in', 'Continue'], ['opt-in', 'Cancel'],
-  ['guided', 'Continue'], ['guided', 'Cancel'],
-] as const) {
-  test('holds BOOT until ' + action + ' in ' + mode + ' classic ESP32 manual reset mode', async ({ page }) => {
-    const guided = mode === 'guided';
-    const forbidden = await connect(page, guided ? 'classic-assisted-uart' : 'classic-manual-uart', 1500000, 'ESP32');
-    const initial = guided ? unansweredSync : [];
-    const prompt = await waitForUartReset(page, initial);
+for (const action of ['Continue', 'Cancel'] as const) {
+  test('holds BOOT until ' + action + ' after failed automatic classic ESP32 synchronization', async ({ page }) => {
+    const forbidden = await connect(page, 'classic-assisted-uart', 1500000, 'ESP32');
+    const prompt = await waitForUartReset(page, unansweredSync);
     await prompt.getByRole('button', { name: action, exact: true }).click();
     await expect(prompt).toBeHidden();
     if (action === 'Continue') {
@@ -1466,7 +1464,7 @@ for (const [mode, action] of [
       await expect(summary).toContainText('40 MHz'); // UART_CLKDIV was sampled at 115200.
       await expect(page.getByTestId('baud-select')).toContainText('460800');
       const connected = await page.evaluate(() => window.trial);
-      checkCh340Discovery(connected, mode);
+      checkCh340Discovery(connected, 'guided');
       const after = await readClassicApps(page, connected);
       await releaseClassic(page, after);
     } else {
@@ -1476,7 +1474,7 @@ for (const [mode, action] of [
       expect(released.closedRates).toEqual([115200]);
       expect(released.signals.slice(-2)).toEqual(ch340Reset);
       await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
-      expect(released.commands).toEqual(initial);
+      expect(released.commands).toEqual(unansweredSync);
     }
     await expect(page.getByTestId('connect-btn')).toBeEnabled();
     await expect(page.getByTestId('baud-select')).toContainText('1500000');
@@ -1766,6 +1764,31 @@ test('reports classic ESP32 download mode at 115200 without exposing the banner 
   expect(mutations).toEqual([]);
   expect(forbidden).toEqual([]);
 });
+
+for (const repeat of [false, true]) {
+  test('tries automatic UART entry again after assistance when the next session ' +
+    (repeat ? 'also needs help' : 'succeeds'), async ({ page }) => {
+    const forbidden = await connect(page, repeat ? 'repeat-assisted-uart' : 'once-assisted-uart');
+    const prompt = await waitForUartReset(page, unansweredSync, 921600, 921600);
+    await prompt.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
+    const start = await page.evaluate(() => window.trial.commands.length);
+    await page.getByText('Apps', { exact: true }).click();
+    if (repeat) {
+      await expect(prompt).toBeVisible();
+      expect(await page.evaluate(n => window.trial.commands.slice(n), start)).toEqual(unansweredSync);
+      await prompt.getByRole('button', { name: 'Continue', exact: true }).click();
+    }
+    await expect(page.locator('.apps-tab__card')).toHaveCount(3);
+    await expect(prompt).toBeHidden();
+    const after = await page.evaluate(() => window.trial);
+    const handshake = [...(repeat ? unansweredSync : []), 8, 0x14];
+    expect(after.commands.slice(start, start + handshake.length)).toEqual(handshake);
+    expect([after.requests, after.opens, after.closes]).toEqual([1, 2, 2]);
+    expect(after.mutations).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
 
 test('never retries a later classic ESP32 Apps timeout on CH340', async ({ page }) => {
   const forbidden = await connect(page, 'classic-later-timeout-uart', undefined, 'ESP32');
@@ -2571,7 +2594,10 @@ test('Serial Monitor can start after a busy Connect and a successful retry', asy
   await expect(dialog).toContainText('The serial port is busy.');
   await dialog.getByRole('button', { name: 'Got it' }).click();
   expect(await page.evaluate(() => [window.trial.opens, window.trial.closes])).toEqual([0, 0]);
-  await page.getByTestId('connect-btn').click();
+  const recovery = page.getByTestId('connection-recovery');
+  await recovery.locator('summary').click();
+  await expect(recovery).not.toContainText(/BOOT|manual reset/i);
+  await recovery.getByRole('button', { name: 'Retry connection' }).click();
   const { output, start, stop } = await selectMonitor(page);
   await start.click();
   await expect(output).toContainText('Boot 1 ☃');
@@ -5034,19 +5060,16 @@ for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'apps
   });
 }
 
-test('welcome reset guidance prompts before UART sync without a URL flag', async ({ page }) => {
-  await page.addInitScript(installSerial, { scenario: 'classic-manual-uart', target: 'ESP32' });
-  await page.goto('/');
-  const guide = page.getByTestId('guided-reset').getByRole('checkbox');
-  await expect(guide).not.toBeChecked();
-  await guide.check();
+test('welcome always tries automatic reset, including a bookmark with the old manual flag', async ({ page }) => {
+  await page.addInitScript(installSerial, { scenario: 'uart', target: 'ESP32' });
+  await page.goto('/?manualReset=1');
+  await expect(page.getByTestId('welcome-connect')).toBeVisible();
+  await expect(page.getByTestId('guided-reset')).toHaveCount(0);
+  await expect(page.getByText(/BOOT.*RESET/)).toHaveCount(0);
   await page.getByTestId('welcome-connect').click();
-  const prompt = await waitForUartReset(page, []);
-  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByTestId('connect-btn')).toBeEnabled();
-  await expect(guide).toBeChecked();
-  await guide.uncheck();
-  expect(await page.evaluate(() => window.trial.commands)).toEqual([]);
+  await expect(page.getByTestId('device-summary')).toContainText('ESP32-D0WDQ6-V3');
+  await expect(resetPrompt(page)).toBeHidden();
+  checkCh340Discovery(await page.evaluate(() => window.trial));
 });
 
 test('toolbar read-only mode protects a benchmark and blocks device writes across disconnect', async ({ page }) => {
@@ -5071,7 +5094,7 @@ test('toolbar read-only mode protects a benchmark and blocks device writes acros
   expect(snapshot.mutations).toEqual([]);
   expect(forbidden).toEqual([]);
   await page.getByTestId('disconnect-btn').click();
-  await expect(page.getByTestId('guided-reset')).toBeVisible();
+  await expect(page.getByTestId('guided-reset')).toHaveCount(0);
   await expect(lock).toHaveAttribute('aria-pressed', 'true');
   await lock.click();
   await expect(page.getByTestId('protected-mode')).toHaveCount(0);

@@ -142,7 +142,7 @@ function createReader(
   device: TrialDevice,
   log: Log,
   selectedRate: () => (typeof uartBaudRates)[number],
-  waitForReset?: ScanOptions['waitForReset'],
+  assistReset?: ScanOptions['assistReset'],
   connection?: Esp32Session,
 ): InspectionReader {
   const portState = () => connection?.active ? 'Session retained.' : 'Port released.';
@@ -199,7 +199,7 @@ function createReader(
     fromTable: boolean,
     cancel: AbortSignal | undefined,
     run: (options: Pick<ScanOptions, 'expectedMac' | 'expectedJedec' | 'tableOffset' | 'expectedTable' |
-      'signal' | 'uartSyncBaudRate' | 'uartBaudRate' | 'waitForReset' | 'session' | 'log'>) => Promise<T>,
+      'signal' | 'uartSyncBaudRate' | 'uartBaudRate' | 'assistReset' | 'session' | 'log'>) => Promise<T>,
   ): Promise<T> {
     return exclusive(async () => {
       const active = cancel ? AbortSignal.any([signal, cancel]) : signal;
@@ -207,7 +207,7 @@ function createReader(
       if (fromTable && !layout) throw new Error('Partition table unavailable');
       const rates = uartRates(port, selectedRate());
       const result = await run({
-        ...identity, ...(fromTable && layout), signal: active, ...rates, waitForReset, session: connection, log,
+        ...identity, ...(fromTable && layout), signal: active, ...rates, assistReset, session: connection, log,
       });
       active.throwIfAborted();
       return result;
@@ -247,7 +247,7 @@ function createReader(
           onProgress({ phase: 'refresh', completed: verifiedBytes, total: verifiedBytes });
           log('info', 'Flash verified. Inspecting the updated partition table.');
           const updated = await esp32Target.inspector.inspectDevice(port, log, {
-            signal, expectedMac: mac, uartSyncBaudRate, uartBaudRate, waitForReset,
+            signal, expectedMac: mac, uartSyncBaudRate, uartBaudRate, assistReset,
             detectFilesystems: 'signatures', session: connection,
           });
           requireTrialTarget(updated);
@@ -258,7 +258,7 @@ function createReader(
           return {
             verifiedBytes,
             snapshot: {
-              reader: createReader(port, updated, log, selectedRate, waitForReset, connection),
+              reader: createReader(port, updated, log, selectedRate, assistReset, connection),
               flashBytes: updated.metadata.flashBytes,
               table: updated.table,
             },
@@ -319,13 +319,13 @@ function createReader(
       read(address) {
         return session(false, undefined, ({ signal, uartSyncBaudRate }) =>
           esp32Target.diagnostics.readRegister(port, address, {
-            expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection, log,
+            expectedMac: mac, signal, uartSyncBaudRate, assistReset, session: connection, log,
           }));
       },
       async test(address, value, mask) {
         try {
           const result = await session(false, undefined, ({ signal, uartSyncBaudRate }) =>
-            esp32Target.diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate, waitForReset, session: connection, log }));
+            esp32Target.diagnostics.writeRegister(port, address, value, { mask, expectedMac: mac, signal, uartSyncBaudRate, assistReset, session: connection, log }));
           return { status: 'ok', ...result };
         } catch (error) {
           if (error instanceof RegisterTestRefusedError) return { status: 'refused' };
@@ -471,7 +471,7 @@ function createReader(
 }
 
 export const inspectBoard: InspectBoard = async (
-  port, signal, log, selectedBaud, promptReset, resetMode = 'manual',
+  port, signal, log, selectedBaud, promptReset,
 ) => {
   // Use the current preference for each transfer. Native USB ignores the UART rate.
   function selectedRate() {
@@ -488,17 +488,17 @@ export const inspectBoard: InspectBoard = async (
   };
   // Only classic ESP32 connections that used the BOOT dialog retain the inspector.
   const connection = promptReset ? createEsp32Session(port) : undefined;
-  let waitForReset = resetMode === 'manual' ? promptReset : undefined;
-  const assistReset = resetMode === 'on-failure' && promptReset
-    ? async (abort?: AbortSignal) => {
-      await promptReset(abort);
-      waitForReset = promptReset;
-    }
-    : undefined;
+  // Only boards that needed help during Connect get the same fallback on later
+  // sessions. Each new UART entry still attempts automatic synchronization first.
+  let assisted = false;
+  const assistReset = promptReset && (async (abort?: AbortSignal) => {
+    await promptReset(abort);
+    assisted = true;
+  });
   const snapshot = await detectDevice(port, onLog, {
     // ESPStub can support additional chips before this adapter has their metadata and tools.
     signal, supportedChipIds, includeEsp32Details: true, detectFilesystems: 'signatures',
-    ...uartRates(port, selectedRate()), waitForReset, assistReset, session: connection,
+    ...uartRates(port, selectedRate()), assistReset, session: connection,
   }).catch(error => {
     if (error instanceof Timeout) {
       log(`Device inspection timed out during ${lastCommand}.`);
@@ -543,7 +543,7 @@ export const inspectBoard: InspectBoard = async (
       },
       metadata: describeDevice(snapshot),
       transport: snapshot.transport,
-      reader: createReader(port, snapshot, onLog, selectedRate, waitForReset, owner),
+      reader: createReader(port, snapshot, onLog, selectedRate, assisted ? promptReset : undefined, owner),
       flashId: jedec,
       flashBytes,
       table,

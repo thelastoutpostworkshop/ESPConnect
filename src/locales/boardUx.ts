@@ -17,7 +17,8 @@ export const boardUx = {
     openLog: 'Open session log',
     failed: 'Connection failed. Check the port and the session log for details.',
     interrupted: 'USB disconnected. Check the cable and select the port again.',
-    repeated: 'Repeated USB disconnects. Check power and the cable. On ESP32 boards with BOOT and RESET, hold BOOT, tap RESET, then release BOOT and reconnect to inspect startup.',
+    resetHelp: 'Try a manual reset',
+    repeated: 'Repeated USB disconnects. Check power and the cable. Wait for the port to reappear before reconnecting.',
   },
   fr: {
     held: 'Inspecteur connecté',
@@ -37,7 +38,8 @@ export const boardUx = {
     openLog: 'Ouvrir le journal',
     failed: 'Échec de connexion. Vérifiez le port et le journal.',
     interrupted: 'USB déconnecté. Vérifiez le câble et sélectionnez le port à nouveau.',
-    repeated: 'Déconnexions USB répétées. Vérifiez câble et alimentation. Sur ESP32, maintenez BOOT, appuyez sur RESET puis relâchez BOOT. Reconnectez la carte pour vérifier le démarrage.',
+    resetHelp: 'Essayez un redémarrage manuel',
+    repeated: 'Déconnexions USB répétées. Vérifiez l’alimentation et le câble. Attendez que le port réapparaisse avant de vous reconnecter.',
   },
   zh: {
     held: '检查器已连接',
@@ -57,7 +59,8 @@ export const boardUx = {
     openLog: '打开会话日志',
     failed: '连接失败。请检查端口和会话日志。',
     interrupted: 'USB 已断开。请检查数据线并重新选择端口。',
-    repeated: 'USB 反复断开。请检查供电和线缆。若 ESP32 有 BOOT 和 RESET，按住 BOOT，按一下 RESET，再松开 BOOT 并重新连接检查启动情况。',
+    resetHelp: '请尝试手动复位',
+    repeated: 'USB 反复断开。请检查供电和线缆，等待端口重新出现后再连接。',
   },
   tr: {
     held: 'İnceleyici bağlı',
@@ -77,7 +80,8 @@ export const boardUx = {
     openLog: 'Günlüğü aç',
     failed: 'Bağlantı başarısız. Portu ve günlüğü kontrol edin.',
     interrupted: 'USB bağlantısı kesildi. Kabloyu kontrol edip portu yeniden seçin.',
-    repeated: 'USB sürekli kesiliyor. Gücü ve kabloyu kontrol edin. ESP32’de BOOT tuşunu basılı tutup RESET’e basın, BOOT’u bırakın ve yeniden bağlanın.',
+    resetHelp: 'Elle sıfırlamayı deneyin',
+    repeated: 'USB bağlantısı sürekli kesiliyor. Güç kaynağını ve kabloyu kontrol edin. Bağlantı noktasının yeniden görünmesini bekleyip tekrar bağlanın.',
   },
   de: {
     held: 'Inspektor verbunden',
@@ -97,7 +101,8 @@ export const boardUx = {
     openLog: 'Protokoll öffnen',
     failed: 'Verbindung fehlgeschlagen. Port und Protokoll prüfen.',
     interrupted: 'USB getrennt. Kabel prüfen und Port erneut wählen.',
-    repeated: 'USB mehrfach getrennt. Stromversorgung und Kabel prüfen. Am ESP32 BOOT halten, RESET antippen, BOOT loslassen und zum Prüfen des Starts neu verbinden.',
+    resetHelp: 'Manuellen Reset versuchen',
+    repeated: 'USB-Verbindung mehrfach unterbrochen. Stromversorgung und Kabel prüfen. Warten, bis der Port wieder erscheint, dann erneut verbinden.',
   },
   cs: {
     held: 'Inspektor připojen',
@@ -117,7 +122,8 @@ export const boardUx = {
     openLog: 'Otevřít protokol',
     failed: 'Připojení selhalo. Zkontrolujte port a protokol.',
     interrupted: 'USB odpojeno. Zkontrolujte kabel a vyberte port znovu.',
-    repeated: 'USB se opakovaně odpojuje. Zkontrolujte napájení a kabel. Na ESP32 podržte BOOT, stiskněte RESET, uvolněte BOOT a znovu se připojte.',
+    resetHelp: 'Zkuste ruční reset',
+    repeated: 'USB se opakovaně odpojuje. Zkontrolujte napájení a kabel. Před opětovným připojením počkejte, až se port znovu zobrazí.',
   },
   es: {
     held: 'Inspector conectado',
@@ -137,7 +143,8 @@ export const boardUx = {
     openLog: 'Abrir registro',
     failed: 'Falló la conexión. Comprueba el puerto y el registro.',
     interrupted: 'USB desconectado. Comprueba el cable y vuelve a seleccionar el puerto.',
-    repeated: 'USB se desconecta repetidamente. Comprueba el cable y la alimentación. En ESP32 mantén BOOT, pulsa RESET, suelta BOOT y vuelve a conectar para revisar el arranque.',
+    resetHelp: 'Prueba un reinicio manual',
+    repeated: 'El USB se desconecta repetidamente. Comprueba la alimentación y el cable. Espera a que reaparezca el puerto antes de volver a conectarte.',
   },
   vi: {
     held: 'Đang kết nối bộ kiểm tra',
@@ -157,6 +164,7 @@ export const boardUx = {
     openLog: 'Mở nhật ký',
     failed: 'Không thể kết nối. Kiểm tra cổng và nhật ký.',
     interrupted: 'USB đã ngắt. Kiểm tra cáp và chọn lại cổng.',
-    repeated: 'USB ngắt liên tục. Kiểm tra nguồn và cáp. Trên ESP32, giữ BOOT, nhấn RESET, thả BOOT rồi kết nối lại để kiểm tra khởi động.',
+    resetHelp: 'Thử đặt lại thủ công',
+    repeated: 'USB liên tục ngắt kết nối. Kiểm tra nguồn và cáp. Đợi cổng xuất hiện lại rồi kết nối.',
   },
 };

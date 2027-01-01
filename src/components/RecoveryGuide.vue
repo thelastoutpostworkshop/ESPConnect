@@ -8,9 +8,6 @@
         {{ t('recoveryUx.' + step, { flash: t('navigation.flash'), apps: t('navigation.apps') }) }}
       </li>
     </ol>
-    <v-btn v-if="issue" variant="tonal" size="small" class="mt-3" data-testid="manual-retry" @click="emit('manual')">
-      {{ t('recoveryUx.manual') }}
-    </v-btn>
   </details>
 </template>
 
@@ -21,7 +18,6 @@ import type { StartupFinding } from '../utils/startupCheck';
 import { recoverySteps, type ConnectionIssue } from '../utils/recoverySteps';
 
 const props = defineProps<{ issue?: ConnectionIssue | null; findings?: StartupFinding[] }>();
-const emit = defineEmits<{ manual: [] }>();
 const { t } = useI18n();
 const steps = computed(() => recoverySteps(props.issue, props.findings));
 </script>

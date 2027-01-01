@@ -14,10 +14,9 @@ const startupSteps = new Map([
 ]);
 
 export function recoverySteps(issue?: ConnectionIssue | null, findings: readonly StartupFinding[] = []) {
-  if (issue) {
-    if (issue === 'repeated') return ['cable', 'loop', 'assist'];
-    return issue === 'failed' ? ['port', 'cable', 'assist'] : ['cable', 'port', 'assist'];
-  }
+  if (issue === 'repeated') return ['cable', 'loop'];
+  if (issue === 'interrupted') return ['cable', 'port'];
+  if (issue === 'failed') return ['port', 'cable'];
   const steps = new Set<string>();
   for (const finding of findings) {
     const step = startupSteps.get(finding.key);

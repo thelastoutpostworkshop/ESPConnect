@@ -9,9 +9,9 @@ describe('recovery guide', () => {
 
   it('discards stale startup findings on connection loss', () => {
     expect(recoverySteps('repeated', [{ key: 'healthUx.erased', status: 'warning' }]))
-      .toEqual(['cable', 'loop', 'assist']);
-    expect(recoverySteps('failed')[0]).toBe('port');
-    expect(recoverySteps('interrupted')[0]).toBe('cable');
+      .toEqual(['cable', 'loop']);
+    expect(recoverySteps('failed')).toEqual(['port', 'cable']);
+    expect(recoverySteps('interrupted')).toEqual(['cable', 'port']);
   });
 
   it('lists backup once and keeps app and OTA checks separate', () => {

@@ -1,6 +1,5 @@
 export const labUx = {
   en: {
-    manual: 'Show BOOT/RESET steps for UART',
     protect: 'Read-only mode',
     protection: 'Blocks flash and register writes and serial commands in this window. Reads may reset the board. Local edits can still be exported.',
     speed: 'Read speed',
@@ -18,7 +17,6 @@ export const labUx = {
     sameFiles: 'File paths and contents match.',
   },
   fr: {
-    manual: 'Afficher les étapes BOOT/RESET pour l’UART',
     protect: 'Mode lecture seule',
     protection: 'Bloque les écritures flash et registres et les commandes série dans cette fenêtre. La lecture peut redémarrer la carte. Export local possible.',
     speed: 'Vitesse de lecture',
@@ -36,7 +34,6 @@ export const labUx = {
     sameFiles: 'Chemins et contenus identiques.',
   },
   zh: {
-    manual: '连接 UART 时显示 BOOT/RESET 步骤',
     protect: '只读模式',
     protection: '本窗口内禁止写入闪存、寄存器及发送串口命令。读取可能重置开发板。仍可导出本地修改。',
     speed: '读取速度',
@@ -54,7 +51,6 @@ export const labUx = {
     sameFiles: '文件路径和内容相同。',
   },
   tr: {
-    manual: 'UART için BOOT/RESET adımlarını göster',
     protect: 'Salt okunur mod',
     protection: 'Bu pencerede flash ve yazmaç yazmalarıyla seri komutları engeller. Okuma kartı sıfırlayabilir. Yerel değişiklikler dışa aktarılabilir.',
     speed: 'Okuma hızı',
@@ -72,7 +68,6 @@ export const labUx = {
     sameFiles: 'Dosya yolları ve içerikleri aynı.',
   },
   de: {
-    manual: 'BOOT/RESET-Anleitung für UART anzeigen',
     protect: 'Schreibschutz',
     protection: 'Sperrt Flash- und Registerzugriffe zum Schreiben sowie serielle Befehle in diesem Fenster. Lesen kann das Board zurücksetzen. Lokaler Export bleibt möglich.',
     speed: 'Lesegeschwindigkeit',
@@ -90,7 +85,6 @@ export const labUx = {
     sameFiles: 'Dateipfade und Inhalte stimmen überein.',
   },
   cs: {
-    manual: 'Zobrazit postup BOOT/RESET pro UART',
     protect: 'Režim jen pro čtení',
     protection: 'V tomto okně blokuje zápis do flash a registrů i sériové příkazy. Čtení může desku resetovat. Místní změny lze exportovat.',
     speed: 'Rychlost čtení',
@@ -108,7 +102,6 @@ export const labUx = {
     sameFiles: 'Cesty i obsah souborů se shodují.',
   },
   es: {
-    manual: 'Mostrar los pasos de BOOT/RESET para UART',
     protect: 'Modo de solo lectura',
     protection: 'Bloquea escrituras en flash y registros y comandos serie en esta ventana. Leer puede reiniciar la placa. Permite exportar cambios locales.',
     speed: 'Velocidad de lectura',
@@ -126,7 +119,6 @@ export const labUx = {
     sameFiles: 'Rutas y contenidos idénticos.',
   },
   vi: {
-    manual: 'Hiện hướng dẫn BOOT/RESET cho UART',
     protect: 'Chế độ chỉ đọc',
     protection: 'Chặn ghi flash, thanh ghi và lệnh nối tiếp trong cửa sổ này. Đọc có thể đặt lại bo mạch. Vẫn có thể xuất thay đổi cục bộ.',
     speed: 'Tốc độ đọc',

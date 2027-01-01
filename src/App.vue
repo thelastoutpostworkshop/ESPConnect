@@ -119,7 +119,7 @@
           <v-alert v-if="connectionIssue && !connected && !busy" type="warning" variant="tonal" class="mb-3"
             closable @click:close="connectionIssue = null" data-testid="connection-recovery">
             {{ t('boardUx.' + connectionIssue) }}
-            <RecoveryGuide v-if="espstubTrial" :issue="connectionIssue" @manual="manualReset = true; connect()" />
+            <RecoveryGuide v-if="espstubTrial" :issue="connectionIssue" />
             <div class="d-flex flex-wrap mt-1">
               <v-btn size="small" variant="text" prepend-icon="mdi-refresh" @click="connect">{{ t('boardUx.retry') }}</v-btn>
               <v-btn size="small" variant="text" @click="visitSection('log')">{{ t('boardUx.openLog') }}</v-btn>
@@ -182,9 +182,6 @@
                     :checking="startupChecking" :findings="startupResults" @check="checkStartup" />
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
-                <v-checkbox v-if="espstubTrial && serialSupported && !connected" v-model="manualReset"
-                  :label="t('labUx.manual')" :disabled="busy" color="primary" hide-details density="compact"
-                  class="reset-help d-inline-flex mt-3 text-start" data-testid="guided-reset" />
                 <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
                   :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
                 <v-btn v-if="espstubTrial" class="mt-4 ms-2" variant="outlined" color="primary" prepend-icon="mdi-folder-open-outline"
@@ -399,7 +396,7 @@
           if (!value) resolveConfirmation(false);
         }">
           <v-card>
-            <v-card-title class="text-h6">
+            <v-card-title class="text-h6 text-wrap">
               <v-icon start
                 :color="confirmationDialog.destructive ? 'error' : 'warning'">mdi-alert-circle-outline</v-icon>
               {{ confirmationDialog.title || t('dialogs.confirmationTitle') }}
@@ -4349,8 +4346,6 @@ async function loadImage(input: File | File[] | null) {
 }
 
 const espstubTrial = deviceBackend.kind === 'espstub';
-const manualReset = ref(espstubTrial && typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('manualReset') === '1');
 let pendingInspection: AbortController | null = null;
 const canCancelConnect = ref(false);
 const inspectionReader = shallowRef<InspectionReader | null>(null);
@@ -5752,7 +5747,7 @@ async function waitForBoardReset(signal?: AbortSignal) {
   signal?.addEventListener('abort', cancel, { once: true });
   try {
     const ready = await showConfirmation({
-      title: t('dialogs.handshakingBootloader'),
+      title: t('boardUx.resetHelp'),
       message: t('dialogs.manualReset'),
       confirmText: t('dialogs.continue'),
       cancelText: t('dialogs.cancel'),
@@ -7030,7 +7025,7 @@ async function openDevice(port: SerialPort, desiredBaud: BaudRate) {
     canCancelConnect.value = true;
     connectDialog.message = t('dialogs.handshakingBootloader');
     const result = await deviceBackend.inspect(port, controller.signal, appendLog,
-      () => effectiveBaud.value, waitForBoardReset, manualReset.value ? 'manual' : 'on-failure');
+      () => effectiveBaud.value, waitForBoardReset);
     // Register the reader with disconnectTransport before cancellation or a
     // metadata error can interrupt Connect, even before applyFlashSnapshot.
     canCancelConnect.value = false;
@@ -8945,7 +8940,6 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-.reset-help :deep(.v-label) { font-size: .875rem; opacity: 1; }
 .read-only-slot {
   container-type: inline-size;
   flex: 1 0 36px;
