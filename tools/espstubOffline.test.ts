@@ -1,3 +1,4 @@
+import { imageHealth } from '../src/utils/imageHealth';
 import { espCrc32 } from '../../ESPStub/client/src/crc32';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
@@ -161,4 +162,31 @@ it('opens a validated standalone NVS page and an ESP8266 ROM image', async () =>
   rom.writeUInt32LE(4, 12);
   rom[31] = 0xef;
   expect(await inspect(rom)).toMatchObject({ kind: 'executable', binary: { target: 'ESP8266', checksumOk: true } });
+});
+
+it('decodes both OTA sectors, ignores aborted updates and checks each slot independently', async () => {
+  const bytes = Buffer.alloc(0x30000, 255);
+  const rows = [[1, 0, 0xe000, 8192], [0, 16, 0x10000, 65536], [0, 17, 0x20000, 65536]];
+  rows.forEach(([type, sub, at, size], i) => {
+    const row = Buffer.alloc(32);
+    row.set([0xaa, 0x50, type, sub]);
+    row.writeUInt32LE(at, 4);
+    row.writeUInt32LE(size, 8);
+    bytes.set(row, 0x8000 + i * 32);
+  });
+  for (const [i, at] of [0xe000, 0xf000].entries()) {
+    bytes.writeUInt32LE(2 + i, at);
+    bytes.writeUInt32LE(i ? 4 : 2, at + 24);
+    bytes.writeUInt32LE(espCrc32(bytes.subarray(at, at + 4)), at + 28);
+  }
+  bytes.set(firmware(false), 0x10000);
+  bytes.set(firmware(false), 0x20000);
+  bytes[0x1000c] = 5;
+  bytes[0x1012b] ^= 1;
+  const image = await inspect(bytes);
+  if (image.kind !== 'backup') throw Error('Expected backup');
+  expect(image.records?.[1]).toMatchObject({ state: 'aborted', checksum: 'valid' });
+  expect(await imageHealth(image)).toMatchObject({ expected: { offset: 0x20000 }, conflict: true,
+    ota: { status: 'selected', sequence: 2, slotLabel: 'ota_1' },
+    apps: [{ status: 'binaryUx.invalid' }, { status: 'binaryUx.valid' }] });
 });

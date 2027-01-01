@@ -194,6 +194,9 @@
               </DeviceInfoTab>
             </v-window-item>
 
+            <v-window-item value="health">
+              <ImageHealth v-if="offline?.kind === 'backup' && activeTab === 'health'" :image="offline" />
+            </v-window-item>
             <v-window-item value="partitions">
               <PartitionsTab :available-bytes="offline?.kind === 'backup' && offline.partial ? offline.flashBytes : undefined"
                 :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
@@ -861,6 +864,7 @@ import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import { unpackImages } from './utils/imageBundle';
 import ImageInventory from './components/ImageInventory.vue';
+import ImageHealth from './components/ImageHealth.vue';
 import OfflineTools from './components/OfflineTools.vue';
 import ConnectionHelp from './components/ConnectionHelp.vue';
 import DeviceWelcome from './components/DeviceWelcome.vue';
@@ -4355,7 +4359,7 @@ async function loadImage(files: File[]) {
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
     return reason === 'large' ? 'binaryUx.large' : reason === 'bundle' ? 'imageLab.bundle' :
-      reason === 'table' ? 'imageLab.table' :
+      reason === 'Invalid partition table' ? 'imageLab.badLayout' : reason === 'table' ? 'imageLab.table' :
       reason === 'incomplete' ? 'binaryUx.incomplete' : reason === 'unknown' ? 'binaryUx.unrecognized' : 'imageUx.invalid';
   } finally {
     busy.value = false;
@@ -4857,6 +4861,7 @@ const pendingCounts = computed<Record<string, number>>(() => ({
 }));
 const navigationItems = computed(() => [
   { title: t(offline.value ? 'imageUx.info' : 'navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
+  ...(offline.value?.kind === 'backup' ? [{ title: t('imageLab.health'), value: 'health', icon: 'mdi-heart-pulse', disabled: false }] : []),
   { title: t('navigation.partitions'), value: 'partitions', icon: 'mdi-table', disabled: !connected.value || noIdfLayout.value },
   {
     title: t('navigation.apps'),

@@ -1,3 +1,6 @@
+import { otaLayout } from '../../ESPStub/client/src/ota';
+import type { Partition } from '../../ESPStub/client/src/partitions';
+import type { RecordedOta } from '../src/types/app-partitions';
 import { readTable } from '../../ESPStub/client/src/partitions';
 import { espCrc32 } from '../../ESPStub/client/src/crc32';
 import type { OtaSector } from '../src/services/deviceBackend';
@@ -58,4 +61,22 @@ export function otaSectors(bytes: Uint8Array): OtaSector[] {
         : espCrc32(sector.subarray(0, 4)) === view.getUint32(28, true) ? 'valid' : 'invalid',
     };
   });
+}
+
+export function backupOta(entries: Partition[], tableOffset: number, bytes: Uint8Array) {
+  const layout = otaLayout(entries, tableOffset, bytes.length);
+  const records = typeof layout === 'string' ? [] : otaSectors(bytes.subarray(layout.ranges[0].offset));
+  let ota: RecordedOta;
+  if (typeof layout === 'string') {
+    ota = { status: layout === 'absent' ? 'absent' : 'unavailable' };
+  } else {
+    const [latest] = records.filter(r => r.checksum === 'valid' && r.sequence > 0 &&
+      r.sequence !== 0xffffffff && !['invalid', 'aborted', 'unknown'].includes(r.state))
+      .sort((a, b) => b.sequence - a.sequence);
+    if (latest) {
+      const slot = (latest.sequence - 1) % layout.slots.length;
+      ota = { status: 'selected', offset: layout.slots[slot].offset, slotLabel: 'ota_' + slot, sequence: latest.sequence };
+    } else ota = { status: 'no-selection' };
+  }
+  return { records, ota };
 }

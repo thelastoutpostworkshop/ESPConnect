@@ -174,6 +174,8 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   await page.getByTestId('image-summary').getByRole('button', { name: 'Partitions' }).click();
   await page.locator('.partition-table-row').filter({ hasText: 'factory' }).locator('.partition-open').click();
   await expect(page.getByText('offline-demo', { exact: true }).first()).toBeVisible();
+  await page.getByText('Image health', { exact: true }).first().click();
+  await expect(page.getByTestId('image-health')).toContainText('Expected boot application · factory');
   await page.getByTestId('disconnect-btn').click();
   await expect(page.getByTestId('open-image')).toBeVisible();
   await page.getByTestId('compare-backups').click();

@@ -96,6 +96,7 @@ export interface FlashProgrammer {
 }
 
 export interface OfflineImage {
+  records?: OtaSector[];
   partial?: boolean;
   readNvsKeys?(offset: number): { namespace: string; key: string; type: string; value?: unknown }[] | undefined;
   bytes: Uint8Array;

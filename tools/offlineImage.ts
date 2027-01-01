@@ -1,4 +1,4 @@
-import { csvLayout, parseTable, otaSectors } from './offlineParts';
+import { backupOta, csvLayout, parseTable, otaSectors } from './offlineParts';
 import { readTable, type Partition } from '../../ESPStub/client/src/partitions';
 import { defaultPartitionOffsets, tableLength } from '../../ESPStub/client/src/discovery';
 import { appDescriptor, espHeader, inspect8266, inspectEspBinary } from '../src/utils/espBinary';
@@ -100,6 +100,7 @@ export async function openImage(file: File): Promise<LocalImage> {
   }
   return {
     ...base, kind: 'backup', table, partial: entries.some(p => p.offset + p.size > bytes.length),
+    records: backupOta(entries, tableOffset, bytes).records,
     reader: createReader(bytes, entries, tableOffset, boot?.id),
     readNvsKeys(offset) {
       const entry = entries.find(p => p.offset === offset);
@@ -146,7 +147,7 @@ function createReader(bytes: Uint8Array, entries: Partition[], tableOffset: numb
         }
         return app;
       });
-      return { apps, ota: { status: entries.some(p => p.type === 1 && p.subtype === 0) ? 'unavailable' : 'absent' } };
+      return { apps, ota: backupOta(entries, tableOffset, bytes).ota };
     },
     canReadNvs(offset) {
       const p = find(offset);
