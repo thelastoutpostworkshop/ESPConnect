@@ -46,7 +46,8 @@
     <section v-if="groups.length">
       <h2>{{ t('homeUx.hardware') }}</h2>
       <div class="detail-groups">
-        <details v-for="group in groups" :key="group.title" class="detail-card">
+        <details v-for="group in groups" :key="panelId(group)" class="detail-card"
+          :open="openPanels.has(panelId(group))" @toggle="rememberPanel(panelId(group), $event)">
           <summary>
             <v-icon :icon="group.icon" size="22" class="accent" />
             {{ group.titleKey ? t(`deviceInfo.facts.groups.${group.titleKey}`) : group.title }}
@@ -88,10 +89,39 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { getFactLabelKey } from '../constants/deviceFacts';
-import type { DeviceDetails, DeviceFact } from '../types/device-details';
+import type { DeviceDetails, DeviceFact, DeviceFactGroup } from '../types/device-details';
 
 const props = defineProps<{ details: DeviceDetails; link: string }>();
 const { t } = useI18n();
+
+const panelStorageKey = 'espconnect.hardware-panels.v1';
+const panelId = (group: DeviceFactGroup) => group.titleKey ?? group.title;
+
+function loadOpenPanels(): Set<string> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(panelStorageKey) ?? 'null');
+    // An empty list means the user deliberately closed every panel.
+    if (Array.isArray(saved) && saved.every(id => typeof id === 'string')) return new Set(saved);
+  } catch {
+    // Use the defaults if storage is unavailable or the saved value is unreadable.
+  }
+  return new Set(['package', 'embeddedMemory']);
+}
+
+const openPanels = ref(loadOpenPanels());
+
+function rememberPanel(id: string, event: Event) {
+  const open = (event.currentTarget as HTMLDetailsElement).open;
+  // Native details also fires toggle when Vue restores an open panel.
+  if (openPanels.value.has(id) === open) return;
+  if (open) openPanels.value.add(id);
+  else openPanels.value.delete(id);
+  try {
+    localStorage.setItem(panelStorageKey, JSON.stringify([...openPanels.value]));
+  } catch {
+    // Keep the panels usable in this view when the browser blocks storage.
+  }
+}
 
 const factValue = (label: string) => props.details.facts.find(fact => fact.label === label)?.value;
 const revision = computed(() => factValue('Revision'));

@@ -5467,11 +5467,38 @@ test('Device dashboard copies the detected MAC and discloses hardware details on
   await expect(page.getByText('MAC address copied')).toBeVisible();
   expect(await page.evaluate(() => (window as Window & { copiedMac?: string }).copiedMac)).toMatch(/^aa:bb:cc:dd:ee:ff$/i);
   const memory = summary.locator('details').filter({ hasText: 'Embedded Memory' });
-  await expect(memory.locator('dl')).toBeHidden();
-  await memory.locator('summary').press('Enter');
   await expect(memory.locator('dl')).toBeVisible();
   await expect(memory.locator('dl')).toContainText('Flash ID');
+  await memory.locator('summary').press('Enter');
+  await expect(memory.locator('dl')).toBeHidden();
   expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+});
+
+test('Hardware panels remember custom and fully collapsed layouts across connections', async ({ page }) => {
+  await connect(page, 'usb', undefined, 'ESP32-C3');
+  const dashboard = page.getByTestId('device-summary');
+  const expanded = dashboard.locator('details[open] > summary');
+  const panel = (name: string) => dashboard.locator('summary').filter({ hasText: name });
+  await expect(expanded).toHaveText(['Package & Revision', 'Embedded Memory']);
+  await panel('Package & Revision').click();
+  await panel('Security').press('Space');
+  await expect(expanded).toHaveText(['Embedded Memory', 'Security']);
+
+  await page.getByTestId('disconnect-btn').click();
+  await expect(dashboard).toHaveCount(0);
+  await page.getByTestId('connect-btn').click();
+  await expect(expanded).toHaveText(['Embedded Memory', 'Security']);
+  await page.locator('.language-toggle-btn').click();
+  await page.getByText('Français', { exact: true }).click();
+  await expect(expanded).toHaveText(['Mémoire embarquée', 'Sécurité']);
+  await panel('Mémoire embarquée').click();
+  await panel('Sécurité').press('Enter');
+  await expect(expanded).toHaveCount(0);
+
+  await page.reload();
+  await page.getByTestId('connect-btn').click();
+  await expect(dashboard.locator('details > summary').first()).toBeVisible();
+  await expect(expanded).toHaveCount(0);
 });
 
 test('Dashboard shortcuts only navigate and leave the selected port alone', async ({ page }) => {

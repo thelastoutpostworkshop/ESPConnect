@@ -117,7 +117,7 @@ test('Security facts render', async ({ page }) => {
   await expect(warning).toContainText('Flash Encryption');
   await expect(warning).toContainText('Secure Boot');
   await expect(warning).toContainText('HARD disabled');
-  await expect(summary.locator('details[open]')).toHaveCount(0);
+  await expect(summary.locator('details[open] > summary')).toHaveText(['Package & Revision', 'Embedded Memory']);
 });
 
 test('Serial monitor start/stop', async ({ page }) => {
