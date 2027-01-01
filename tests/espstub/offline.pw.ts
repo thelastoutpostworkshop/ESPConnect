@@ -108,7 +108,6 @@ for (const [fs, path] of [
     await panel.locator('.upload-picker input[type=file]').setInputFiles({
       name: 'local.txt', mimeType: 'text/plain', buffer: content,
     });
-    await button('Upload').click();
     await expect(button('Download local.txt')).toBeVisible();
     const pending = page.waitForEvent('download');
     await button('Export modified .bin').click();
@@ -144,7 +143,8 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   await row.locator('.partition-open').click();
   await expect(page.getByText('hello.txt', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save to Flash' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit hello.txt' }).click();
+  await page.getByRole('button', { name: 'Actions for hello.txt' }).click();
+  await page.getByTestId('fs-edit').click();
   const editor = page.getByRole('dialog');
   await editor.getByRole('textbox').fill('Edited offline');
   await editor.getByRole('button', { name: 'Stage changes' }).click();

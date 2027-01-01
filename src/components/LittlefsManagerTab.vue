@@ -33,6 +33,8 @@
             </v-btn>
           </template>
           <v-list density="compact">
+            <v-list-item v-if="fileTools" prepend-icon="mdi-folder-zip-outline" :title="t('editorUx.folder')"
+                :disabled="locked || !files.length" @click="fileTools.archive()" />
             <v-list-item prepend-icon="mdi-upload" :title="t('filesystem.controls.restore')"
               data-testid="volume-restore" :disabled="locked || (inspectionMode && !hasClient)" @click="triggerRestore" />
             <v-divider />
@@ -173,80 +175,101 @@
       </div>
       <v-card-text class="pt-0">
         <div class="filesystem-pathbar">
-          <div class="filesystem-pathbar__breadcrumbs">
-            <v-btn icon variant="text" size="small" :disabled="atRoot || loading || busy" @click="emit('navigate-up')">
-              <v-icon>mdi-arrow-up</v-icon>
-            </v-btn>
-            <div class="filesystem-breadcrumbs">
-              <v-chip v-for="(crumb, idx) in breadcrumbs" :key="crumb.path" size="small" variant="text"
-                :color="idx === breadcrumbs.length - 1 ? 'primary' : undefined"
-                :disabled="loading || busy" @click="emit('navigate', crumb.path)">
-                {{ crumb.label || '/' }}
-              </v-chip>
-            </div>
-          </div>
+          <nav class="filesystem-breadcrumbs" :aria-label="t('filesystem.filesTitle')">
+            <v-btn v-if="!atRoot" icon="mdi-arrow-up" variant="text" size="small" :disabled="locked"
+              :aria-label="t('filesUx.folder') + ' ' + breadcrumbs[breadcrumbs.length - 2]?.path" @click="emit('navigate-up')" />
+            <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.path">
+              <v-icon v-if="idx" size="16">mdi-chevron-right</v-icon>
+              <button type="button" class="path-part" :disabled="locked" :aria-current="idx === breadcrumbs.length - 1 ? 'location' : undefined"
+                @click="emit('navigate', crumb.path)">
+                <v-icon v-if="idx === 0" color="info" size="20">mdi-folder-open-outline</v-icon>
+                {{ idx === 0 && atRoot ? t('filesUx.root') : crumb.label }}
+              </button>
+            </template>
+            <span v-if="fileTools" class="text-caption text-medium-emphasis">{{ fileCountLabel }}</span>
+          </nav>
           <v-spacer />
-          <v-btn v-if="fileTools && inspectionDetails" color="secondary" variant="tonal" size="small"
-            prepend-icon="mdi-folder-zip-outline" :disabled="locked || !files.length" @click="fileTools.archive()">
-            {{ t('editorUx.folder') }}
-          </v-btn>
-          <v-btn v-if="!flat" color="secondary" variant="tonal" size="small"
-            :disabled="readOnly || !hasClient || loading || busy || saving" @click="promptNewFolder">
-            <v-icon start>mdi-folder-plus</v-icon>
+          <template v-if="fileTools">
+            <v-text-field v-model="fileSearch" class="file-search" density="compact" variant="outlined" clearable
+              :label="t('filesystem.filter.search')" hide-details prepend-inner-icon="mdi-magnify" />
+            <v-menu location="bottom end">
+              <template #activator="{ props: toggle }">
+                <v-btn v-bind="toggle" :aria-label="t('filesystem.filter.type')" :title="t('filesystem.filter.type')"
+                  icon="mdi-filter-variant" size="small" :color="fileTypeFilter === 'all' ? undefined : 'primary'"
+                  :variant="fileTypeFilter === 'all' ? 'text' : 'tonal'" />
+              </template>
+              <v-list density="compact">
+                <v-list-item v-for="opt in fileFilterOptions" :key="opt.value" :active="opt.value === fileTypeFilter"
+                  :title="opt.label" @click="fileTypeFilter = opt.value" />
+              </v-list>
+            </v-menu>
+          </template>
+          <v-btn v-if="!flat" variant="outlined" size="small" class="new-folder" prepend-icon="mdi-folder-plus-outline"
+            :disabled="readOnly || !hasClient || locked" @click="promptNewFolder">
             {{ t('filesystem.controls.newFolder') }}
           </v-btn>
+          <label v-if="fileTools" class="upload-picker add-files bg-primary" :title="t('filesystem.upload.dropHintFolder')"
+            :class="{ 'is-disabled': readOnly || !hasClient || locked }">
+            <v-icon size="19">mdi-plus</v-icon>{{ t('filesUx.addFiles') }}
+            <input :key="pickerKey" type="file" multiple :disabled="readOnly || !hasClient || locked" @change="pickFiles" />
+          </label>
         </div>
-
-        <v-btn class="filesystem-tools-toggle" size="small" variant="tonal" block :aria-expanded="toolsOpen"
-          :append-icon="toolsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="toolsOpen = !toolsOpen">
-          {{ t('filesystem.upload.uploadButton') }} · {{ t('filesystem.filter.search') }}
-        </v-btn>
-        <div :class="{ 'filesystem-tools-collapsed': !toolsOpen }">
-          <v-row align="center" density="compact">
-            <v-col cols="12" sm="5">
-              <div>
-                <v-file-input v-model="uploadFile" density="compact" hide-details accept="*/*"
-                  :label="t('filesystem.upload.selectFile')"
-                  prepend-icon="mdi-file-upload" class="upload-picker"
-                  :disabled="readOnly || !hasClient || loading || busy || saving" />
-              </div>
-            </v-col>
-            <v-col cols="auto">
-              <div>
-                <v-btn color="primary" variant="tonal"
-                  :disabled="readOnly || !uploadFile || !hasClient || loading || busy || saving || uploadBlocked"
-                  @click="submitUpload">
-                  <v-icon start>mdi-upload</v-icon>
-                  {{ t('filesystem.upload.uploadButton') }}
-                </v-btn>
-              </div>
-            </v-col>
-            <v-col>
-              <div v-if="!inspectionMode || hasClient">
-                  <div class="filesystem-dropzone__hint">
-                    <v-icon size="32">mdi-cloud-upload-outline</v-icon>
-                    <div class="filesystem-dropzone__hint-text">
-                      <strong>{{ t('filesystem.upload.dropHintFolder') }}</strong>
+        <v-chip v-if="fileTools && fileTypeFilter !== 'all'" class="mb-2" closable size="small" @click:close="fileTypeFilter = 'all'">
+          {{ getCategoryLabel(fileTypeFilter) }}
+        </v-chip>
+        <div v-if="dragActive" class="drop-overlay">{{ t('filesystem.upload.dropHintFolder') }}</div>
+        <template v-if="!fileTools">
+          <v-btn class="filesystem-tools-toggle" size="small" variant="tonal" block :aria-expanded="toolsOpen"
+            :append-icon="toolsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'" @click="toolsOpen = !toolsOpen">
+            {{ t('filesystem.upload.uploadButton') }} · {{ t('filesystem.filter.search') }}
+          </v-btn>
+          <div :class="{ 'filesystem-tools-collapsed': !toolsOpen }">
+            <v-row align="center" density="compact">
+              <v-col cols="12" sm="5">
+                <div>
+                  <v-file-input v-model="uploadFile" density="compact" hide-details accept="*/*"
+                    :label="t('filesystem.upload.selectFile')"
+                    prepend-icon="mdi-file-upload" class="upload-picker"
+                    :disabled="readOnly || !hasClient || loading || busy || saving" />
+                </div>
+              </v-col>
+              <v-col cols="auto">
+                <div>
+                  <v-btn color="primary" variant="tonal"
+                    :disabled="readOnly || !uploadFile || !hasClient || loading || busy || saving || uploadBlocked"
+                    @click="submitUpload">
+                    <v-icon start>mdi-upload</v-icon>
+                    {{ t('filesystem.upload.uploadButton') }}
+                  </v-btn>
+                </div>
+              </v-col>
+              <v-col>
+                <div v-if="!inspectionMode || hasClient">
+                    <div class="filesystem-dropzone__hint">
+                      <v-icon size="32">mdi-cloud-upload-outline</v-icon>
+                      <div class="filesystem-dropzone__hint-text">
+                        <strong>{{ t('filesystem.upload.dropHintFolder') }}</strong>
+                      </div>
                     </div>
-                  </div>
-              </div>
-            </v-col>
-          </v-row>
-        </div>
+                </div>
+              </v-col>
+            </v-row>
+          </div>
 
-        <div v-if="files.length" class="filesystem-table__toolbar mt-3"
-          :class="{ 'filesystem-tools-collapsed': !toolsOpen && !fileSearch && fileTypeFilter === 'all' }">
-          <v-text-field v-model="fileSearch" :label="t('filesystem.filter.search')" variant="outlined" density="comfortable" clearable
-            hide-details prepend-inner-icon="mdi-magnify"
-            class="filesystem-table__filter filesystem-table__filter--search" />
-          <v-select v-model="fileTypeFilter" :items="fileFilterOptions" item-title="label" item-value="value"
-            :label="t('filesystem.filter.type')" density="comfortable" hide-details variant="outlined"
-            class="filesystem-table__filter filesystem-table__filter--type" />
-          <v-spacer />
-          <v-chip v-if="files.length" color="primary" size="small" variant="outlined">
-            {{ fileCountLabel }}
-          </v-chip>
-        </div>
+          <div v-if="files.length" class="filesystem-table__toolbar mt-3"
+            :class="{ 'filesystem-tools-collapsed': !toolsOpen && !fileSearch && fileTypeFilter === 'all' }">
+            <v-text-field v-model="fileSearch" :label="t('filesystem.filter.search')" variant="outlined" density="comfortable" clearable
+              hide-details prepend-inner-icon="mdi-magnify"
+              class="filesystem-table__filter filesystem-table__filter--search" />
+            <v-select v-model="fileTypeFilter" :items="fileFilterOptions" item-title="label" item-value="value"
+              :label="t('filesystem.filter.type')" density="comfortable" hide-details variant="outlined"
+              class="filesystem-table__filter filesystem-table__filter--type" />
+            <v-spacer />
+            <v-chip v-if="files.length" color="primary" size="small" variant="outlined">
+              {{ fileCountLabel }}
+            </v-chip>
+          </div>
+        </template>
         <div v-if="fileTools && selected.length" class="d-flex align-center flex-wrap ga-2 mt-2">
           <v-chip size="small" closable @click:close="selected = []">{{ t('editorUx.selected', { count: selected.length }) }}</v-chip>
           <v-btn size="small" variant="tonal" :disabled="locked" prepend-icon="mdi-folder-zip-outline"
@@ -255,23 +278,23 @@
             prepend-icon="mdi-delete" @click="fileTools.removeMany(selected)">{{ t('editorUx.remove') }}</v-btn>
         </div>
         <v-data-table :headers="headers" :items="filteredFiles" :items-per-page-options="filesPerPageOptions"
+           @contextmenu:row="contextMenu"
           v-model="selected" :show-select="!!fileTools && !!files.length" item-value="path" select-strategy="all"
           v-model:items-per-page="filesPerPage" v-model:page="filesPage" density="compact" class="filesystem-table mt-2">
           <template v-if="inspectionMode" #no-data>{{ emptyMessage }}</template>
           <template #item.name="{ item }">
             <div class="filesystem-table__label">
-              <v-icon size="16" class="me-2">
-                {{ item.type === 'dir' ? 'mdi-folder' : 'mdi-file' }}
-              </v-icon>
-              <span class="text-truncate"
-                :class="{ 'filesystem-link': item.type === 'dir', 'text-primary': item.type === 'dir' }"
-                :tabindex="item.type === 'dir' ? 0 : undefined" :role="item.type === 'dir' ? 'button' : undefined"
-                @keydown.enter.prevent="item.type === 'dir' && emit('navigate', item.path)"
-                @keydown.space.prevent="item.type === 'dir' && emit('navigate', item.path)"
-                @click="item.type === 'dir' && emit('navigate', item.path)">
-                {{ item.name }}
-              </span>
+              <v-icon size="20" :color="fileSymbol(item).color">{{ fileSymbol(item).icon }}</v-icon>
+              <button class="file-name" type="button" :title="item.path"
+                :aria-label="item.type === 'dir' ? item.name : previewLabel(item.name) + ' ' + item.name"
+                :disabled="locked || (item.type === 'file' && !isViewable(item.name))" @click="openEntry(item)">
+                <bdi>{{ item.name }}</bdi>
+              </button>
             </div>
+          </template>
+          <template #item.type="{ item }">
+            <span class="text-medium-emphasis">{{ item.type === 'dir' ? t('filesUx.folder') :
+              normalizeExtension(item.name).toUpperCase() || getCategoryLabel(getFileCategory(item.name)) }}</span>
           </template>
           <template #item.size="{ item }">
             <span v-if="item.type === 'file'">{{ formatSize(item.size) }}</span>
@@ -279,36 +302,40 @@
           </template>
           <template #item.actions="{ item }">
             <div class="filesystem-table__actions">
-              <v-btn v-if="fileTools && hasClient && item.type === 'file' && textFile(item.name)" icon variant="text" size="small"
-                :disabled="readOnly || locked" :aria-label="t('editorUx.edit', { file: item.name })"
-                :title="t('editorUx.edit', { file: item.name })" @click="editorDialog?.edit(item.path)">
-                <v-icon size="18">mdi-file-edit-outline</v-icon>
-              </v-btn>
-              <v-btn v-if="fileTools && item.type === 'dir'" icon variant="text" size="small"
+              <v-btn v-if="item.type === 'file'" icon="mdi-download-outline" variant="text" size="small"
+                :disabled="locked" :title="t('filesystem.actions.download', { file: item.name })"
+                :aria-label="t('filesystem.actions.download', { file: item.name })" @click="emit('download-file', item.path)" />
+              <v-btn v-else-if="fileTools" icon="mdi-folder-zip-outline" variant="text" size="small"
                 :disabled="locked" :aria-label="t('editorUx.zipFolder', { file: item.name })"
-                :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path])">
-                <v-icon size="18">mdi-folder-zip-outline</v-icon>
-              </v-btn>
-              <v-btn v-if="item.type === 'file'" icon variant="text" size="small"
-                :title="`${previewLabel(item.name)} ${item.name}`" :aria-label="`${previewLabel(item.name)} ${item.name}`"
-                :disabled="loading || busy || saving || !isViewable(item.name)" @click="emit('view-file', item.path)">
-                <v-icon size="18">{{ previewIcon(item.name) }}</v-icon>
-              </v-btn>
-              <v-btn v-if="item.type === 'file'" icon variant="text" size="small"
-                :disabled="loading || busy || saving"
-                :aria-label="t('filesystem.actions.download', { file: item.name })" @click="emit('download-file', item.path)">
-                <v-icon size="18">mdi-download</v-icon>
-              </v-btn>
-              <v-btn v-if="inspectionMode && hasClient && (!flat || item.type === 'file')" icon variant="text" size="small"
-                :disabled="readOnly || loading || busy || saving" :aria-label="t('filesystem.edit.renameItem', { file: item.name })"
-                :title="t('filesystem.edit.renameItem', { file: item.name })" @click="promptRename(item)">
-                <v-icon size="18">mdi-pencil</v-icon>
-              </v-btn>
-              <v-btn v-if="!flat || item.type === 'file'" icon variant="text" size="small"
-                :disabled="readOnly || loading || busy || saving || (inspectionMode && !hasClient)"
-                :aria-label="t('filesystem.actions.delete', { file: item.name })" @click="emit('delete-file', item.path)">
-                <v-icon size="18">mdi-delete</v-icon>
-              </v-btn>
+                :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path])" />
+              <v-menu v-if="fileTools" :model-value="menuPath === item.path" :target="menuPath === item.path ? menuPoint : undefined"
+                location="bottom end" @update:model-value="setMenu(item.path, $event)">
+                <template #activator="{ props: toggle }">
+                  <v-btn v-bind="toggle" variant="text" icon="mdi-dots-vertical" size="small" data-testid="file-actions"
+                    :aria-label="t('filesUx.itemActions', { file: item.name })" :disabled="locked" />
+                </template>
+                <v-list density="compact" class="file-actions-list">
+                  <v-list-item v-if="item.type === 'dir' || isViewable(item.name)" :title="previewLabel(item.name) + ' ' + item.name"
+                    :prepend-icon="item.type === 'dir' ? 'mdi-folder-open-outline' : previewIcon(item.name)" @click="openEntry(item)" />
+                  <v-list-item v-if="hasClient && item.type === 'file' && textFile(item.name)" prepend-icon="mdi-file-edit-outline"
+                    data-testid="fs-edit" :title="t('editorUx.edit', { file: item.name })" :disabled="readOnly || locked"
+                    @click="editorDialog?.edit(item.path)" />
+                  <v-list-item v-if="item.type === 'file'" prepend-icon="mdi-download-outline"
+                    :title="t('filesystem.actions.download', { file: item.name })" @click="emit('download-file', item.path)" />
+                  <v-list-item v-else prepend-icon="mdi-folder-zip-outline"
+                    :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path])" />
+                  <template v-if="hasClient && (!flat || item.type === 'file')">
+                    <v-list-item prepend-icon="mdi-rename-box-outline" data-testid="fs-rename"
+                      :title="t('filesystem.edit.renameItem', { file: item.name })" :disabled="readOnly || locked" @click="promptRename(item)" />
+                    <v-divider />
+                    <v-list-item prepend-icon="mdi-delete-outline" data-testid="fs-delete" base-color="error"
+                      :title="t('filesystem.actions.delete', { file: item.name })" :disabled="readOnly || locked"
+                      @click="emit('delete-file', item.path)" />
+                  </template>
+                </v-list>
+              </v-menu>
+              <v-btn v-else icon="mdi-delete" variant="text" size="small" :disabled="readOnly || locked"
+                :aria-label="t('filesystem.actions.delete', { file: item.name })" @click="emit('delete-file', item.path)" />
             </div>
           </template>
           <template #bottom="{ pageCount }">
@@ -549,6 +576,7 @@ const dropQueue = ref<LittlefsUploadPayload[]>([]);
 
 const headers = computed<DataTableHeader[]>(() => [
   { title: t('filesystem.table.name'), key: 'name', sortable: true, align: 'start' },
+  ...(props.fileTools ? [{ title: t('filesystem.filter.type'), key: 'type', sortable: false, headerProps: { class: 'entry-type' }, cellProps: { class: 'entry-type' } }] : []),
   { title: t('filesystem.table.size'), key: 'size', sortable: true, align: 'start' },
   { title: t('filesystem.table.actions'), key: 'actions', sortable: false, align: 'end' },
 ]);
@@ -646,7 +674,7 @@ const fileCountLabel = computed(() => {
   const total = props.files.length;
   const filtered = filteredFiles.value.length;
   if (!total) return t('filesystem.filterCount.noFiles');
-  if (filtered === total) return t('filesystem.filterCount.all', { count: total });
+  if (filtered === total) return t(props.files.some(item => item.type === 'dir') ? 'filesUx.items' : 'filesystem.filterCount.all', { count: total });
   return t('filesystem.filterCount.partial', { filtered, total });
 });
 
@@ -676,6 +704,45 @@ watch([fileSearch, fileTypeFilter, () => props.files, () => props.currentPath], 
 watch(uploadFile, file => {
   emit('validate-upload', file ?? null);
 });
+
+const pickerKey = ref(0);
+function pickFiles(event: Event) {
+  const batch = Array.from((event.target as HTMLInputElement).files ?? [], file => ({ file, path: file.name }));
+  pickerKey.value++;
+  if (batch.length && props.hasClient && !locked.value && !props.readOnly) void editorDialog.value?.upload(batch);
+}
+
+const menuPath = ref('');
+const menuPoint = ref<[number, number]>();
+function setMenu(path: string, open: boolean) {
+  if (!open && menuPath.value !== path) return;
+  menuPoint.value = undefined;
+  menuPath.value = open ? path : '';
+}
+function contextMenu(event: MouseEvent, { item }: { item: LittlefsEntry }) {
+  if (!props.fileTools || locked.value) return;
+  event.preventDefault();
+  menuPoint.value = [event.clientX, event.clientY];
+  menuPath.value = item.path;
+}
+watch([locked, filteredFiles, filesPage], () => setMenu(menuPath.value, false));
+
+function openEntry(item: LittlefsEntry) {
+  if (locked.value) return;
+  if (item.type === 'dir') emit('navigate', item.path);
+  else if (isViewable(item.name)) emit('view-file', item.path);
+}
+
+function fileSymbol(item: LittlefsEntry) {
+  if (item.type === 'dir') return { icon: 'mdi-folder', color: 'amber-darken-1' };
+  const ext = normalizeExtension(item.name);
+  if (ext === 'json') return { icon: 'mdi-code-json', color: 'info' };
+  if (['htm', 'html', 'js', 'css', 'xml'].includes(ext)) return { icon: 'mdi-code-tags', color: 'info' };
+  const kind = getFileCategory(item.name);
+  if (kind === 'image') return { icon: 'mdi-image-outline', color: 'teal' };
+  if (kind === 'audio') return { icon: 'mdi-music-note-outline', color: 'purple-lighten-2' };
+  return { icon: kind === 'text' ? 'mdi-file-document-outline' : 'mdi-file-outline', color: undefined };
+}
 
 const error = computed(() => props.error || null);
 const flat = computed(() => props.inspectionMode && props.fsLabel === 'SPIFFS');
@@ -1164,8 +1231,9 @@ function confirmNewFolder(): void {
 .filesystem-table__label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 320px;
+  gap: 9px;
+  min-width: 0;
+  max-width: min(38vw, 430px);
 }
 
 @media (max-width: 650px) {
@@ -1193,6 +1261,48 @@ function confirmNewFolder(): void {
 .filesystem-link {
   cursor: pointer;
   text-decoration: underline;
+}
+
+.path-part, .file-name {
+  font-size: .9375rem;
+  font-weight: 500;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.file-name:not(:disabled):hover, .path-part:hover { text-decoration: underline; }
+.path-part:focus-visible, .file-name:focus-visible, .add-files:focus-within { outline: 2px solid rgb(var(--v-theme-info)); outline-offset: 2px; }
+.file-search { flex: 0 1 240px; min-width: 135px; }
+.filesystem-table { background: transparent; }
+.file-actions-list { max-width: min(340px, 92vw); }
+.add-files {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 12px;
+  min-height: 34px;
+  font-weight: 500;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.add-files input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.add-files.is-disabled { opacity: .5; cursor: default; }
+.drop-overlay {
+  position: absolute;
+  inset: 4px;
+  z-index: 3;
+  background: rgba(var(--v-theme-surface), .93);
+  color: rgb(var(--v-theme-info));
+  border: 2px dashed;
+  display: grid;
+  place-content: center;
+  pointer-events: none;
+}
+@container (max-width: 720px) {
+  .filesystem-table :deep(.entry-type) { display: none; }
+  .filesystem-pathbar { gap: 6px; }
+  .file-search { flex-grow: 1; }
 }
 
 .filesystem-dropzone__hint {
