@@ -5496,7 +5496,12 @@ test('Dashboard shortcuts only navigate and leave the selected port alone', asyn
   const more = summary.getByRole('button', { name: 'More tools' });
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await more.press('Enter');
-  await expect(summary.getByTestId('benchmark-open')).toBeVisible();
+  const speed = summary.getByTestId('benchmark-open');
+  await speed.press('Enter');
+  await expect(page.getByTestId('benchmark-run')).toBeVisible();
+  await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(speed).toBeFocused();
   await summary.getByTestId('compare-backups').click();
   await expect(page.getByTestId('backup-1')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
@@ -5504,4 +5509,30 @@ test('Dashboard shortcuts only navigate and leave the selected port alone', asyn
   await expect(summary.getByTestId('compare-backups')).toBeHidden();
   expect(await activity()).toEqual(initial);
   expect(forbidden).toEqual([]);
+});
+
+test('Mobile board controls fit the dashboard and expose clipboard errors', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await connect(page, 'usb', undefined, 'ESP32-C3');
+  const dashboard = page.getByTestId('device-summary');
+  await expect(dashboard).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dashboard.getByTestId('copy-mac').press('Space');
+  await expect(page.getByText('Couldn’t copy the MAC address.')).toBeVisible();
+  await dashboard.getByTestId('more-tools').press('Enter');
+  await page.locator('.language-toggle-btn').click();
+  await page.getByText('Français', { exact: true }).click();
+  await expect(dashboard.getByTestId('more-tools')).toContainText('Autres outils');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const buttons = dashboard.locator('.board-tools button');
+    await expect(buttons).toHaveCount(6);
+    for (const button of await buttons.all()) {
+      const box = await button.boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    }
+    expect(await dashboard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
 });

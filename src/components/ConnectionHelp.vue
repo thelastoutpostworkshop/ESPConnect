@@ -59,4 +59,9 @@ a:hover { text-decoration: underline; }
 summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ul { color: rgba(var(--v-theme-on-surface), .82); padding-inline-start: 28px; }
 li { margin-block: 6px; line-height: 1.5; }
+@container (max-width: 570px) {
+  footer { margin-top: 18px; padding-top: 6px; font-size: .9rem; }
+  details { flex: 1 1 auto; }
+  details[open] { flex-basis: 100%; }
+}
 </style>

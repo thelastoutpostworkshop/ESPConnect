@@ -5,17 +5,30 @@
       <span><v-icon size="16" class="me-1" icon="mdi-lock-outline" />{{ t('homeUx.local') }}</span>
     </div>
     <div class="offline-cards">
-      <button type="button" class="offline-card" :class="{ dragging }" :disabled="busy"
-        data-testid="open-image" :aria-label="t('imageUx.open')" aria-describedby="image-description" @click="emit('open')"
-        @dragover.prevent="dragging = !busy && !!$event.dataTransfer?.types.includes('Files')"
-        @dragleave="dragging = false" @drop.prevent="drop">
-        <v-icon :icon="dragging ? 'mdi-file-download-outline' : 'mdi-file-find-outline'" size="27" />
-        <span>
-          <strong>{{ t('imageUx.open') }}</strong>
-          <span id="image-description">{{ t('homeUx.image') }}</span>
-        </span>
-        <v-icon size="21" icon="mdi-chevron-right" />
-      </button>
+      <v-dialog v-model="imageDialog" max-width="500" :persistent="busy">
+        <template #activator="{ props }">
+          <button v-bind="props" type="button" class="offline-card" :class="{ dragging }" :disabled="busy"
+            data-testid="open-image" :aria-label="t('imageUx.open')" aria-describedby="image-description" @click="imageError = ''"
+            @dragover.prevent="dragging = !busy && !!$event.dataTransfer?.types.includes('Files')"
+            @dragleave="dragging = false" @drop.prevent="drop">
+            <v-icon :icon="dragging ? 'mdi-file-download-outline' : 'mdi-file-find-outline'" size="27" />
+            <span>
+              <strong>{{ t('imageUx.open') }}</strong>
+              <span id="image-description">{{ t('homeUx.image') }}</span>
+            </span>
+            <v-icon size="21" icon="mdi-chevron-right" />
+          </button>
+        </template>
+        <v-card :title="t('imageUx.open')">
+          <v-card-text>
+            <p class="mb-4">{{ t('binaryUx.hint') }}</p>
+            <v-file-input accept=".bin,.img,.app,.littlefs,.spiffs,.fat,.fatfs,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
+              :disabled="busy" :loading="busy" data-testid="image-file" @update:model-value="select" />
+            <v-alert v-if="imageError" type="error" variant="tonal">{{ t(imageError) }}</v-alert>
+          </v-card-text>
+          <v-card-actions><v-btn :disabled="busy" @click="imageDialog = false">{{ t('dialogs.cancel') }}</v-btn></v-card-actions>
+        </v-card>
+      </v-dialog>
       <CompareBackups :open-image="openBackup">
         <template #activator="{ props }">
           <button v-bind="props" type="button" class="offline-card compare" :disabled="busy"
@@ -39,14 +52,29 @@ import { useI18n } from 'vue-i18n';
 import type { OfflineImage } from '../services/deviceBackend';
 import CompareBackups from './CompareBackups.vue';
 
-const { busy, openBackup } = defineProps<{ busy: boolean; openBackup: (file: File) => Promise<OfflineImage> }>();
-const emit = defineEmits<{ open: [files?: FileList] }>();
+const { busy, openBackup, loadImage } = defineProps<{
+  busy: boolean;
+  openBackup: (file: File) => Promise<OfflineImage>;
+  loadImage: (file: File) => Promise<string | undefined>;
+}>();
 const { t } = useI18n();
 const dragging = ref(false);
+const imageDialog = ref(false);
+const imageError = ref('');
+
+async function select(input: File | File[] | null) {
+  const file = Array.isArray(input) ? input[0] : input;
+  imageError.value = '';
+  if (file && !busy) imageError.value = await loadImage(file) ?? '';
+}
 
 function drop(event: DragEvent) {
   dragging.value = false;
-  if (!busy && event.dataTransfer?.files.length) emit('open', event.dataTransfer.files);
+  const files = event.dataTransfer?.files;
+  if (busy || !files?.length) return;
+  imageDialog.value = true;
+  if (files.length === 1) void select(files[0]);
+  else imageError.value = 'homeUx.oneFile';
 }
 </script>
 
@@ -95,5 +123,13 @@ function drop(event: DragEvent) {
 @container (max-width: 720px) {
   .offline-cards { grid-template-columns: 1fr; gap: 12px; }
   .offline-card { padding: 16px; gap: 12px; }
+}
+@container (max-width: 570px) {
+  .offline-heading { margin: 20px 2px 12px; gap: 4px 8px; }
+  .offline-heading h2 { font-size: 1.125rem; }
+  .offline-heading span { font-size: .8rem; }
+  .offline-card { grid-template-columns: auto minmax(0, 1fr) auto; padding: 15px 12px; gap: 10px; overflow-wrap: anywhere; }
+  .offline-card strong { font-size: 1rem; }
+  .offline-card span span { font-size: .9rem; }
 }
 </style>

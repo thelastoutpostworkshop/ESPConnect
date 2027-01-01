@@ -156,7 +156,7 @@ async function copyMac(): Promise<void> {
     var(--circuit) center / cover no-repeat, var(--base);
   border: 1px solid #65bdff40;
   border-radius: 14px;
-  padding: clamp(16px, 2.6cqi, 28px);
+  padding: clamp(16px, 2.3cqi, 24px) clamp(16px, 2.6cqi, 28px);
   margin-bottom: 18px;
 }
 .v-theme--light .board {
@@ -175,7 +175,7 @@ h3 { margin-block: 12px 6px; font-size: .9375rem; }
 .muted, .metrics dt { font-size: .875rem; opacity: .82; }
 .metrics {
   align-items: start;
-  margin-top: 18px;
+  margin-block: 14px 0;
   border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   padding-top: 16px;
   gap: 16px 24px;
@@ -205,6 +205,7 @@ summary:hover { background: rgba(var(--v-theme-on-surface), .06); }
 summary:focus-visible, .dashboard :is(a, .v-btn):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chevron { margin-inline-start: auto; }
 details[open] .chevron { transform: rotate(180deg); }
+.detail-body dl { margin: 0; }
 .detail-body { padding: 0 16px 14px; font-size: .9rem; }
 .detail-card__item {
   display: grid;
@@ -216,7 +217,7 @@ details[open] .chevron { transform: rotate(180deg); }
 }
 .detail-card__item dt, .detail-note { color: rgba(var(--v-theme-on-surface), .8); }
 .detail-card__item-value { text-align: end; font-weight: 550; }
-.detail-card__item-value a { display: inline-grid; place-items: center; width: 40px; height: 40px; }
+.detail-card__item-value a { display: inline-grid; place-items: center; width: 44px; height: 44px; }
 .detail-note { grid-column: 1 / -1; }
 .features { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .features li { padding: 4px 9px; border: 1px solid var(--line); border-radius: 8px; }
@@ -229,6 +230,9 @@ details[open] .chevron { transform: rotate(180deg); }
 }
 @container (max-width: 580px) {
   .address { width: 100%; margin: 0; }
+  .board-title { gap: 4px 8px; }
+  .detail-groups { gap: 8px; }
+  summary { padding: 14px 12px; }
   .metrics { margin-top: 8px; }
   h2 { font-size: 1.125rem; }
 }

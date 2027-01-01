@@ -97,7 +97,7 @@
         </v-btn>
       </div>
       <v-spacer v-else />
-      <v-btn :title="t('boardUx.theme')" variant="text" icon size="small"
+      <v-btn :aria-label="t('boardUx.theme')" :title="t('boardUx.theme')" variant="text" icon size="small"
         @click="toggleTheme">
         <v-icon>{{ themeIcon }}</v-icon>
       </v-btn>
@@ -144,17 +144,6 @@
             data-testid="offline-notice">
             <bdi>{{ offline.name }}</bdi> · {{ formatBytes(offline.flashBytes) }} · {{ t('imageUx.local') }}
           </v-alert>
-          <v-dialog v-model="imageDialog" max-width="500" :persistent="busy">
-            <v-card :title="t('imageUx.open')">
-              <v-card-text>
-                <p class="mb-4">{{ t('binaryUx.hint') }}</p>
-                <v-file-input accept=".bin,.img,.app,.littlefs,.spiffs,.fat,.fatfs,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
-                  :disabled="busy" :loading="busy" data-testid="image-file" @update:model-value="loadImage" />
-                <v-alert v-if="imageError" type="error" variant="tonal">{{ t(imageError) }}</v-alert>
-              </v-card-text>
-              <v-card-actions><v-btn :disabled="busy" @click="imageDialog = false">{{ t('dialogs.cancel') }}</v-btn></v-card-actions>
-            </v-card>
-          </v-dialog>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
               <BinaryDetails v-if="offline?.kind === 'executable'" :binary="offline.binary" :size="offline.flashBytes" />
@@ -195,7 +184,7 @@
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
                 <DeviceWelcome v-if="serialSupported" :busy="busy" @connect="connect" />
-                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openBackup" @open="showImagePicker" />
+                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openBackup" :load-image="loadImage" />
                 <ConnectionHelp />
               </DeviceInfoTab>
             </v-window-item>
@@ -4318,8 +4307,6 @@ const isE2E =
   (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('e2e'));
 const serialSupported = isE2E || typeof navigator.serial?.requestPort === 'function';
 const offline = shallowRef<LocalImage | null>(null);
-const imageDialog = ref(false);
-const imageError = ref('');
 
 async function openBackup(file: File) {
   if (deviceBackend.kind !== 'espstub') throw Error('Offline reader unavailable');
@@ -4328,22 +4315,12 @@ async function openBackup(file: File) {
   return image;
 }
 
-function showImagePicker(files?: FileList) {
-  if (busy.value || connected.value) return;
-  imageError.value = files && files.length !== 1 ? 'homeUx.oneFile' : '';
-  imageDialog.value = true;
-  if (files?.length === 1) void loadImage(files[0]);
-}
-
-async function loadImage(input: File | File[] | null) {
-  const file = Array.isArray(input) ? input[0] : input;
-  if (!file || connected.value || busy.value || deviceBackend.kind !== 'espstub') return;
+async function loadImage(file: File) {
+  if (connected.value || busy.value || deviceBackend.kind !== 'espstub') return;
   busy.value = true;
-  imageError.value = '';
   try {
     const image = await deviceBackend.openImage(file);
     offline.value = image;
-    imageDialog.value = false;
     connectionIssue.value = null;
     resetAppMetadata();
     if (image.kind === 'backup') {
@@ -4361,7 +4338,7 @@ async function loadImage(input: File | File[] | null) {
     visitSection(image.kind === 'backup' ? 'partitions' : image.kind === 'filesystem' ? image.format : 'info');
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
-    imageError.value = file.size > 64 * 1024 * 1024 ? 'binaryUx.large' :
+    return file.size > 64 * 1024 * 1024 ? 'binaryUx.large' :
       reason === 'incomplete' ? 'binaryUx.incomplete' : reason === 'unknown' ? 'binaryUx.unrecognized' : 'imageUx.invalid';
   } finally {
     busy.value = false;

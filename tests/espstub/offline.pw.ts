@@ -220,3 +220,34 @@ test('Connection help explains USB and browser issues without prompting a manual
   await help.locator('summary').press('Space');
   await expect(steps).toBeHidden();
 });
+
+test('Home supports keyboard navigation, light mode and narrow screens', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Switch theme' }).click();
+  await expect(page.locator('.v-application')).toHaveClass(/v-theme--light/);
+  const start = page.getByTestId('welcome-connect');
+  await start.focus();
+  for (const id of ['open-image', 'compare-backups']) {
+    await page.keyboard.press('Tab');
+    const card = page.getByTestId(id);
+    await expect(card).toBeFocused();
+    await expect(card).toHaveCSS('outline-style', 'solid');
+    await card.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(card).toBeFocused();
+  }
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('connection-help').locator('summary')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Watch tutorial' })).toBeFocused();
+  await page.locator('.language-toggle-btn').click();
+  await page.getByText('Français', { exact: true }).click();
+  await expect(start).toHaveText('Connecter');
+  await expect(page.getByRole('heading', { name: 'Travailler hors ligne' })).toBeVisible();
+  expect(await page.locator('.device-info-empty').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});

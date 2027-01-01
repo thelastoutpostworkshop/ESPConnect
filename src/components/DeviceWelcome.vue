@@ -1,5 +1,5 @@
 <template>
-  <BoardBanner>
+  <BoardBanner class="home-banner">
     <div class="welcome">
       <h1>{{ t('homeUx.title') }}</h1>
       <p>{{ t('homeUx.instructions') }}</p>
@@ -28,8 +28,11 @@ const { t } = useI18n();
 h1 { margin: 0; font-size: clamp(2rem, 4.15cqi, 2.75rem); letter-spacing: -.04em; line-height: 1.12; }
 p { margin-block: 14px 24px; max-width: 46ch; font-size: 1.0625rem; line-height: 1.55; opacity: .9; }
 .welcome-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+.welcome .v-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 #reset-notice { font-size: .875rem; opacity: .82; }
 @container (max-width: 570px) {
+  .home-banner :deep(.board-art) { width: min(52%, 148px); }
+  #reset-notice { font-size: .8rem; }
   .welcome { padding: 4px 18px 20px; }
   h1 { font-size: 1.6rem; }
   p { font-size: .95rem; margin: 10px auto 14px; }
