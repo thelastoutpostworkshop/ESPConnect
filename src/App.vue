@@ -171,14 +171,13 @@
                   <div v-else class="mt-2">{{ t('imageUx.noBoot') }}</div>
                 </v-card-text>
                 <v-card-actions>
-                  <CompareBackups :open-image="openBackup" />
                   <v-btn color="primary" @click="visitSection('partitions')">{{ t('navigation.partitions') }}</v-btn>
                 </v-card-actions>
               </v-card>
               <DeviceInfoTab v-else :chip-details="chipDetails" :link="activeLink">
                 <template #tools>
                   <BoardTools v-if="connected" :espstub="espstubTrial" :actions="dashboardActions" @visit="visitSection"
-                    :open-image="openBackup"
+                    :open-image="openLocalFile" :live="liveComparison" @download="saveBinaryFile"
                     :blocked="benchmarkBlocked || connectionControlsBusy" :running="!!benchmarkController" :progress="benchmarkProgress"
                     :results="benchmarks" :link="activeLink" @run="measureRead" @stop="benchmarkController?.abort()" />
                 </template>
@@ -189,9 +188,11 @@
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
                 <DeviceWelcome v-if="serialSupported" :busy="busy" @connect="connect" />
-                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openBackup" :load-image="loadImage" @download="saveBinaryFile" />
+                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openLocalFile" :load-image="loadImage" @download="saveBinaryFile" />
                 <ConnectionHelp />
               </DeviceInfoTab>
+              <CompareBackups v-if="offline && !['bundle', 'ota'].includes(offline.kind)" :initial="offline"
+                :open-image="openLocalFile" @download="saveBinaryFile" />
             </v-window-item>
 
             <v-window-item value="hex">
@@ -4348,11 +4349,36 @@ function jumpImage(offset: number) {
   visitSection('hex');
 }
 
-async function openBackup(file: File) {
+const liveComparison = computed(() => {
+  const reader = inspectionReader.value;
+  if (!reader || offline.value || !partitionTable.value.length) return;
+  const readFlash: InspectionReader['readFlash'] = async request => {
+    if (reader !== inspectionReader.value || connectionControlsBusy.value || filesystemDirty.value) throw Error('read');
+    request.signal.throwIfAborted();
+    maintenanceBusy.value = true;
+    try {
+      const data = await reader.readFlash(request);
+      if (reader !== inspectionReader.value) throw Error('Connection changed');
+      return data;
+    } catch (error) {
+      if (reader === inspectionReader.value && !request.signal.aborted) await disconnect();
+      throw error;
+    } finally {
+      if (reader === inspectionReader.value) maintenanceBusy.value = false;
+    }
+  };
+  return {
+    entries: partitionTable.value, target: chipDetails.value?.name ?? undefined,
+    flashBytes: flashSizeBytes.value ?? undefined, flashReadLimit: reader.flashReadLimit,
+    busy: connectionControlsBusy.value || filesystemDirty.value, readFlash,
+  };
+});
+
+async function openLocalFile(file: File) {
   if (deviceBackend.kind !== 'espstub') throw Error('Offline reader unavailable');
-  const image = await deviceBackend.openImage(file);
-  if (image.kind !== 'backup') throw Error('Expected a full flash backup');
-  return image;
+  const parts = await unpackImages([file]);
+  if (parts.length !== 1 || parts[0].offset != null) throw Error('bundle');
+  return deviceBackend.openImage(parts[0].file);
 }
 
 async function downloadComponent(file: File) {

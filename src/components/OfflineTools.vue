@@ -37,14 +37,14 @@
           <v-card-actions><v-btn :disabled="busy" @click="imageDialog = false">{{ t('dialogs.cancel') }}</v-btn></v-card-actions>
         </v-card>
       </v-dialog>
-      <CompareBackups :open-image="openBackup">
+      <CompareBackups :open-image="openBackup" @download="(name, bytes) => emit('download', name, bytes)">
         <template #activator="{ props }">
           <button v-bind="props" type="button" class="offline-card compare" :disabled="busy"
-            data-testid="compare-backups" :aria-label="t('labUx.compare')" aria-describedby="compare-description">
+            data-testid="compare-backups" :aria-label="t('compareUx.compare')" aria-describedby="compare-description">
             <v-icon icon="mdi-file-compare" size="27" />
             <span>
-              <strong>{{ t('labUx.compare') }}</strong>
-              <span id="compare-description">{{ t('homeUx.compare') }}</span>
+              <strong>{{ t('compareUx.compare') }}</strong>
+              <span id="compare-description">{{ t('imageLab.compare') }}</span>
             </span>
             <v-icon size="21" icon="mdi-chevron-right" />
           </button>
@@ -58,12 +58,12 @@
 import ImageHex from './ImageHex.vue';
 import { ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { OfflineImage } from '../services/deviceBackend';
+import type { LocalImage } from '../services/deviceBackend';
 import CompareBackups from './CompareBackups.vue';
 
 const { busy, openBackup, loadImage } = defineProps<{
   busy: boolean;
-  openBackup: (file: File) => Promise<OfflineImage>;
+  openBackup: (file: File) => Promise<LocalImage>;
   loadImage: (files: File[]) => Promise<string | undefined>;
 }>();
 const { t } = useI18n();

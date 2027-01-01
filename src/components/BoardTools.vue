@@ -34,7 +34,7 @@
             </v-card-actions>
           </v-card>
         </v-dialog>
-        <CompareBackups :open-image="openImage" />
+        <CompareBackups :open-image="openImage" :live="live" @download="(name, data) => emit('download', name, data)" />
       </div>
     </template>
   </div>
@@ -42,18 +42,20 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { OfflineImage } from '../services/deviceBackend';
+import type { LocalImage } from '../services/deviceBackend';
+import type { BoardLayout } from '../utils/backupDiff';
 import CompareBackups from './CompareBackups.vue';
 
 const { t } = useI18n();
 defineProps<{
   espstub: boolean;
   actions: { value: string; title: string; icon: string; disabled: boolean }[];
-  openImage: (file: File) => Promise<OfflineImage>;
+  openImage: (file: File) => Promise<LocalImage>;
+  live?: BoardLayout;
   blocked: boolean; running: boolean; progress: number;
   results: { link: string; rate: string; duration: string }[]; link: string;
 }>();
-const emit = defineEmits<{ visit: [tab: string]; run: []; stop: [] }>();
+const emit = defineEmits<{ visit: [tab: string]; download: [name: string, data: Uint8Array]; run: []; stop: [] }>();
 const expanded = ref(false);
 const benchmark = ref(false);
 </script>

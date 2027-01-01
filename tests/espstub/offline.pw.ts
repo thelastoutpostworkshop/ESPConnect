@@ -192,10 +192,15 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   second[0x8000 + 28] = 2; // Same NVS content, changed partition read-only flag.
   await page.getByTestId('backup-1').locator('input[type=file]').setInputFiles(file);
   await page.getByTestId('backup-2').locator('input[type=file]').setInputFiles({ ...file, name: 'new.bin', buffer: second });
-  await page.getByRole('dialog').getByRole('button', { name: 'Compare backups' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Compare images' }).click();
   const result = page.getByTestId('backup-diff');
   await expect(result).toContainText('Changed · /hello.txt');
   await expect(result).toContainText('Unchanged');
+  const report = page.waitForEvent('download');
+  await page.getByTestId('compare-export').click();
+  const json = readFileSync(await (await report).path(), 'utf8');
+  expect(JSON.parse(json)).toBeTruthy();
+  expect(json).not.toContain('hello.txt');
   await expect(result.locator('div.mt-3').filter({ hasText: '0x9000' })).toContainText('Changed');
   await expect(result).not.toContainText('Edited offline');
 });
@@ -207,7 +212,7 @@ test('Work offline opens multiple build components and keeps validation availabl
   await expect(page.getByTestId('welcome-connect')).toHaveCount(0);
   const offline = page.getByRole('region', { name: 'Work offline' });
   const open = offline.getByRole('button', { name: 'Open image' });
-  await expect(offline.getByRole('button', { name: 'Compare backups' })).toBeEnabled();
+  await expect(offline.getByRole('button', { name: 'Compare images' })).toBeEnabled();
   const file = { name: 'app.bin', mimeType: 'application/octet-stream', buffer: program() };
   await open.drop({ files: [file, { ...file, name: 'second.bin' }] });
   await expect(page.getByTestId('image-inventory')).toContainText('second.bin');
