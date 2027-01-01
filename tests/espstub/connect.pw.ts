@@ -5563,3 +5563,64 @@ test('Mobile board controls fit the dashboard and expose clipboard errors', asyn
     expect(await dashboard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
 });
+
+for (const scenario of ['usb', 'changed-board'] as const) {
+  test('Offline compatibility checks a board and revalidates before staging on ' + scenario, async ({ page }) => {
+    await page.addInitScript(installSerial, { scenario, target: 'ESP32-S3' });
+    await page.goto('/');
+    const buffer = Buffer.alloc(304);
+    buffer.set([0xe9, 1, 2, 0x2f]);
+    buffer.writeUInt32LE(0x40380000, 4);
+    buffer.writeUInt16LE(9, 12);
+    buffer.writeUInt32LE(0x3c000020, 24);
+    buffer.writeUInt32LE(256, 28);
+    buffer.writeUInt32LE(0xabcd5432, 32);
+    buffer[303] = buffer.subarray(32, 288).reduce((v, b) => v ^ b, 0xef);
+    await page.getByTestId('open-image').click();
+    await page.getByTestId('image-file').locator('input[type=file]').setInputFiles({
+      name: 'verify.bin', mimeType: 'application/octet-stream', buffer,
+    });
+    const activity = () => page.evaluate(() => [window.trial.requests, window.trial.mutations.length]);
+    await expect(page.getByTestId('image-check')).toBeEnabled();
+    expect(await activity()).toEqual([0, 0]);
+    await page.getByTestId('image-check').click();
+    await expect(page.getByTestId('image-check-result')).toContainText('passed the checks');
+    await expect(page.getByTestId('offline-notice')).toContainText('verify.bin');
+    expect(await activity()).toEqual([1, 0]);
+    await page.getByTestId('image-prepare-65536').click();
+    if (scenario === 'usb') {
+      await expect(page.getByTestId('flash-offset-input').locator('input')).toHaveValue('0x10000');
+      await expect(page.getByTestId('flash-program')).toBeEnabled();
+      await expect(page.getByTestId('flash-erase-first').getByRole('checkbox')).not.toBeChecked();
+    } else {
+      await expect(page.getByTestId('device-summary')).toBeVisible();
+      await page.getByText('Flash Tools', { exact: true }).click();
+      await expect(page.getByTestId('flash-program')).toBeDisabled();
+    }
+    expect(await activity()).toEqual([2, 0]);
+  });
+}
+
+test('Board comparison reads matching content only on request', async ({ page }) => {
+  const forbidden = await connect(page, 'flash-uart');
+  const summary = page.getByTestId('device-summary');
+  await summary.getByRole('button', { name: 'More tools' }).click();
+  await summary.getByTestId('compare-backups').click();
+  const buffer = flashImage();
+  buffer[0xd042] ^= 1;
+  await page.getByTestId('backup-1').locator('input[type=file]').setInputFiles({
+    name: 'installed.bin', mimeType: 'application/octet-stream', buffer,
+  });
+  const activity = () => page.evaluate(() => [window.trial.opens, window.trial.mutations.length]);
+  await page.getByTestId('compare-board').click();
+  const diff = page.getByTestId('backup-diff');
+  await expect(diff).toContainText('settings');
+  expect(await activity()).toEqual([1, 0]);
+  await page.getByTestId('compare-installed').click();
+  await page.waitForFunction(() => Boolean(window.trial.resume));
+  await resumeRead(page);
+  await expect(diff).toContainText('Contents differ');
+  await expect(diff).toContainText('Contents match');
+  expect(await activity()).toEqual([2, 0]);
+  expect(forbidden).toEqual([]);
+});

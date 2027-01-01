@@ -22,6 +22,7 @@ export const imageLab = {
     wrongRole: 'Unexpected image type at this offset',
     badLayout: 'Invalid partition table. Check for overlapping ranges, invalid offsets, missing records or a checksum error.',
     compare: 'Compare firmware, backups, layouts, files or NVS keys.',
+    boardChanged: 'Board identity or compatibility changed. The image was not staged.',
   },
   fr: {
     descriptor: 'Projet déclaré',
@@ -46,6 +47,7 @@ export const imageLab = {
     wrongRole: 'Type d’image inattendu à cette adresse',
     badLayout: 'Table de partitions incorrecte. Vérifiez les chevauchements, adresses, entrées manquantes et la somme de contrôle.',
     compare: 'Comparer firmwares, sauvegardes, plans, fichiers ou clés NVS.',
+    boardChanged: 'L’identité ou la compatibilité de la carte a changé. Image non préparée.',
   },
   zh: {
     descriptor: '声明的项目',
@@ -70,6 +72,7 @@ export const imageLab = {
     wrongRole: '此偏移处的镜像类型不符',
     badLayout: '分区表无效。请检查重叠区域、偏移、缺失记录和校验和。',
     compare: '对比固件、备份、布局、文件或 NVS 键。',
+    boardChanged: '开发板身份或兼容性已更改。未载入镜像。',
   },
   tr: {
     descriptor: 'Bildirilen proje',
@@ -94,6 +97,7 @@ export const imageLab = {
     wrongRole: 'Bu konumda beklenmeyen imaj türü',
     badLayout: 'Geçersiz bölüm tablosu. Çakışmaları, adresleri, eksik kayıtları ve sağlama toplamını denetleyin.',
     compare: 'Ürün yazılımlarını, yedekleri, düzenleri, dosyaları veya NVS anahtarlarını karşılaştırın.',
+    boardChanged: 'Kart kimliği veya uyumluluğu değişti. İmaj hazırlanmadı.',
   },
   de: {
     descriptor: 'Projektangabe',
@@ -118,6 +122,7 @@ export const imageLab = {
     wrongRole: 'Unerwarteter Abbildtyp an dieser Adresse',
     badLayout: 'Ungültige Partitionstabelle. Überlappungen, Adressen, fehlende Einträge und Prüfsumme prüfen.',
     compare: 'Firmware, Backups, Layouts, Dateien oder NVS-Schlüssel vergleichen.',
+    boardChanged: 'Board-Identität oder Kompatibilität geändert. Das Abbild wurde nicht geladen.',
   },
   cs: {
     descriptor: 'Uvedený projekt',
@@ -142,6 +147,7 @@ export const imageLab = {
     wrongRole: 'Neočekávaný typ obrazu na této adrese',
     badLayout: 'Neplatná tabulka oddílů. Zkontrolujte překryvy, adresy, chybějící záznamy a kontrolní součet.',
     compare: 'Porovnejte firmware, zálohy, rozložení, soubory nebo klíče NVS.',
+    boardChanged: 'Identita nebo kompatibilita desky se změnila. Obraz nebyl připraven.',
   },
   es: {
     descriptor: 'Proyecto declarado',
@@ -166,6 +172,7 @@ export const imageLab = {
     wrongRole: 'Tipo de imagen inesperado en esta dirección',
     badLayout: 'Tabla de particiones no válida. Revise solapamientos, direcciones, registros ausentes y suma de comprobación.',
     compare: 'Compare firmware, copias de seguridad, diseños, archivos o claves NVS.',
+    boardChanged: 'La identidad o compatibilidad de la placa cambió. No se preparó la imagen.',
   },
   vi: {
     descriptor: 'Dự án khai báo',
@@ -190,5 +197,6 @@ export const imageLab = {
     wrongRole: 'Loại ảnh không đúng tại vị trí này',
     badLayout: 'Bảng phân vùng không hợp lệ. Kiểm tra vùng chồng lấn, địa chỉ, bản ghi thiếu và tổng kiểm tra.',
     compare: 'So sánh firmware, bản sao lưu, bố cục, tệp hoặc khóa NVS.',
+    boardChanged: 'Danh tính hoặc khả năng tương thích của bo mạch đã thay đổi. Ảnh chưa được nạp.',
   },
 };

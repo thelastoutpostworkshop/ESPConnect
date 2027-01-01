@@ -47,7 +47,7 @@
           <v-icon start>mdi-usb-flash-drive</v-icon>
           {{ t('actions.connect') }}
         </v-btn>
-        <v-btn v-show="connected" color="error" variant="outlined" density="comfortable" :disabled="!connected || busy || filesystemSaving" @click="requestDisconnect"
+        <v-btn v-show="connected" color="error" variant="outlined" density="comfortable" :disabled="!connected || busy || checkingImage || filesystemSaving" @click="requestDisconnect"
           data-testid="disconnect-btn">
           <v-icon start>mdi-close-circle</v-icon>
           {{ t(offline ? 'imageUx.close' : 'actions.disconnect') }}
@@ -195,6 +195,9 @@
               </DeviceInfoTab>
               <v-btn v-if="offline?.kind === 'bundle'" class="my-3" prepend-icon="mdi-layers-outline" variant="tonal"
                 color="primary" data-testid="build-components" @click="visitSection('builder')">{{ t('builderUx.title') }}</v-btn>
+              <ImageCompatibility v-if="offline?.kind === 'executable' && serialSupported" class="my-3"
+                :image="offline" :enabled="!busy && !checkingImage" :can-prepare="!protectedMode" :check="checkBoard"
+                @busy="checkingImage = $event" @prepare="reviewOnBoard" />
               <CompareBackups v-if="offline && !['bundle', 'ota'].includes(offline.kind)" :initial="offline"
                 :open-image="openLocalFile" @download="saveBinaryFile" />
             </v-window-item>
@@ -887,6 +890,8 @@ import ImageRebuild from './components/ImageRebuild.vue';
 import type { ImageDraft } from './utils/imageRebuild';
 import type { ImageChange } from './utils/filesystemChanges';
 import ImageBuilder from './components/ImageBuilder.vue';
+import ImageCompatibility from './components/ImageCompatibility.vue';
+import { imageCompatibility, type ExecutableImage } from './utils/imageCompatibility';
 import ImageHealth from './components/ImageHealth.vue';
 import OfflineTools from './components/OfflineTools.vue';
 import ConnectionHelp from './components/ConnectionHelp.vue';
@@ -4390,6 +4395,55 @@ const liveComparison = computed(() => {
   };
 });
 
+const checkingImage = ref(false);
+let checkedBoard: { image: ExecutableImage; mac?: string; port: SerialPort } | undefined;
+
+async function checkBoard(signal: AbortSignal) {
+  const image = offline.value;
+  checkedBoard = undefined;
+  if (deviceBackend.kind !== 'espstub' || image?.kind !== 'executable') throw Error('No executable');
+  const port = await deviceBackend.requestPort();
+  signal.throwIfAborted();
+  // The compatibility panel disposes of this temporary reader even if cancelled.
+  // Never install the board snapshot over the user's local file during inspection.
+  const result = await deviceBackend.inspect(port, signal, appendLog, () => effectiveBaud.value, waitForBoardReset);
+  if (!signal.aborted && image === offline.value) checkedBoard = { image, mac: result.esp.macAddress, port };
+  return result;
+}
+
+async function reviewOnBoard(offset: number) {
+  const checked = checkedBoard;
+  if (!checked || checked.image !== offline.value || checkingImage.value || busy.value || protectedMode.value) return;
+  checkingImage.value = true;
+  try {
+    // Keep the image open if the user cancels the picker. After connection,
+    // recheck identity, layout, writer eligibility and every safety condition.
+    const port = await deviceBackend.requestPort();
+    if (checked.image !== offline.value || protectedMode.value) return;
+    await disconnect();
+    const device = await connectPort(port);
+    if (!device || device.reader !== inspectionReader.value || !connected.value) return;
+    const sameBoard = checked.mac ? checked.mac === device.esp.macAddress : checked.port === port;
+    if (!sameBoard || protectedMode.value || !imageCompatibility(checked.image, device).offsets.includes(offset)) {
+      showToast(t('imageLab.boardChanged'), { color: 'warning' });
+      return;
+    }
+    const { bytes, name } = checked.image;
+    const filename = /\.bin$/i.test(name) ? name : name + '.bin';
+    eraseFlash.value = false;
+    flashOffset.value = '0x' + offset.toString(16).toUpperCase();
+    selectedPreset.value = flashOffset.value;
+    await programming.selectFiles([new File([toArrayBuffer(bytes)], filename)]);
+    if (device.reader === inspectionReader.value && connected.value) visitSection('flash');
+  } catch (error) {
+    if (!(error instanceof DOMException && ['AbortError', 'NotFoundError'].includes(error.name))) {
+      showToast(t('compatUx.failed'), { color: 'error' });
+    }
+  } finally {
+    checkingImage.value = false;
+  }
+}
+
 async function openLocalFile(file: File) {
   if (deviceBackend.kind !== 'espstub') throw Error('Offline reader unavailable');
   const parts = await unpackImages([file]);
@@ -7165,6 +7219,7 @@ async function disconnectTransport() {
     loader.value = null;
     esptoolClient.value = null;
     connected.value = false;
+    checkedBoard = undefined;
     imageDrafts.value = [];
     offline.value = null;
     chipDetails.value = null;
@@ -7311,6 +7366,10 @@ async function readLegacyPartitions(client: EsptoolClient, chipName: string) {
 
 // Open a serial connection, handshake the bootloader, and load device metadata.
 async function connect() {
+  await connectPort();
+}
+
+async function connectPort(chosen?: SerialPort) {
   if (connected.value) return;
   if (!serialSupported) {
     appendLog('Web Serial API not available in this browser.');
@@ -7339,7 +7398,7 @@ async function connect() {
     busyDialogMessage.value = '';
     showBootDialog.value = false;
     showGeneralErrorDialog.value = false;
-    currentPort.value = await deviceBackend.requestPort();
+    currentPort.value = chosen ?? await deviceBackend.requestPort();
     // Start a new log only after port selection. Keep error context on manual retry.
     if (!connectionIssue.value) logBuffer.value = '';
     connectionIssue.value = null;
@@ -7630,6 +7689,7 @@ async function connect() {
     showBootDialog.value = false;
     showGeneralErrorDialog.value = false;
     if (client) appendLog('Connection established. Ready to flash.');
+    if (device.client === null) return device;
   } catch (error) {
     const errorName =
       error instanceof Error
