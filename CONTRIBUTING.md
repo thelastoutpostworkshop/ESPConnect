@@ -40,11 +40,11 @@ Choose **Open image** on the welcome screen to inspect a local file up to 64 MiB
 
 **Compare backups** requires two full backups. It pairs partitions by offset, compares the complete files and lists changed paths when both volumes can be read. Metadata or bytes outside partitions can change even if all files match. Both backups stay in this browser.
 
-#### Board settings and diagnostics
+#### Connection controls and diagnostics
 
-Enter a nickname in **Board settings** while connected to store a profile in this browser. A profile includes the chip, MAC address, UART preference and guided reset setting. Select it before connecting to reuse the settings. **Forget profile** removes the entry. The port picker and device identity checks still apply.
+Select **Show BOOT/RESET steps for UART** on the welcome screen to get guidance before the UART handshake. Leaving it unchecked allows automatic reset first and offers help if synchronization fails. Native USB uses its own reset sequence. Choose the UART baud rate in the toolbar.
 
-**Read-only mode** applies to the current window until turned off or reloaded. It blocks programming, erase, filesystem saves and initialization, register tests and serial commands. It still permits local edits and downloads. Reads and monitor startup may reset the board.
+Use the toolbar padlock to toggle **Read-only mode**. The setting applies to the current window until turned off or reloaded. It blocks programming, erase, filesystem saves and initialization, register tests and serial commands. It still permits local edits and downloads. Reads and monitor startup may reset the board.
 
 **Read speed** reads and discards 128 KiB from offset zero. The time includes connection, transfer and verification. Compare results using the same board, link and port state. The last five measurements remain visible during the connection. **Startup check** and failed connections offer recovery steps when a problem is detected. A guided retry always requires user action.
 

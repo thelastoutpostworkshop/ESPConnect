@@ -34,7 +34,7 @@
     </v-navigation-drawer>
     <v-app-bar app :elevation="8" :height="compactNav ? 106 : 64" class="app-toolbar">
       <v-app-bar-nav-icon v-if="compactNav" :aria-label="t('app.sectionsLabel')" @click="drawerOpen = !drawerOpen" />
-      <div class="status-actions">
+      <div class="status-actions" :class="{ 'with-lock': espstubTrial && !offline }">
         <v-btn v-show="!connected" color="primary" variant="outlined" density="comfortable"
           :disabled="!serialSupported || connected || busy" @click="connect" data-testid="connect-btn">
           <v-icon start>mdi-usb-flash-drive</v-icon>
@@ -77,7 +77,15 @@
           </v-tooltip>
         </span>
       </div>
-      <v-spacer />
+      <div v-if="espstubTrial && !offline" class="read-only-slot">
+        <v-btn size="small" :color="protectedMode ? 'info' : undefined" :variant="protectedMode ? 'tonal' : 'text'"
+          :aria-label="t('labUx.protect')" :aria-pressed="protectedMode" :title="t('labUx.protect')"
+          :disabled="connectionControlsBusy" data-testid="read-only-toggle" @click="protectedMode = !protectedMode">
+          <v-icon size="20">{{ protectedMode ? 'mdi-lock' : 'mdi-lock-open-outline' }}</v-icon>
+          <span class="read-only-label ms-2">{{ t('labUx.protect') }}</span>
+        </v-btn>
+      </div>
+      <v-spacer v-else />
       <v-btn :title="t('boardUx.theme')" variant="text" icon size="small"
         @click="toggleTheme">
         <v-icon>{{ themeIcon }}</v-icon>
@@ -164,11 +172,8 @@
               </v-card>
               <DeviceInfoTab v-else :chip-details="chipDetails">
                 <template #tools>
-                  <BoardTools v-if="espstubTrial" :open-image="openBackup" :id="currentBoardId" :profiles="profiles" @profiles="profiles = $event"
-                    :busy="busy || inspectionBusy || flashInProgress || monitorActive || baudChangeBusy || !!creationTarget"
-                    :connected="connected" :rates="profileRates" :baud="selectedBaud" :manual="manualReset"
-                    :protect="protectedMode" @settings="applySettings"
-                    :blocked="benchmarkBlocked" :running="!!benchmarkController" :progress="benchmarkProgress"
+                  <BoardTools v-if="espstubTrial" :open-image="openBackup" :connected="connected"
+                    :blocked="benchmarkBlocked || connectionControlsBusy" :running="!!benchmarkController" :progress="benchmarkProgress"
                     :results="benchmarks" :link="activeLink" @run="measureRead" @stop="benchmarkController?.abort()" />
                 </template>
                 <template #after-summary>
@@ -177,6 +182,9 @@
                     :checking="startupChecking" :findings="startupResults" @check="checkStartup" />
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
+                <v-checkbox v-if="espstubTrial && serialSupported && !connected" v-model="manualReset"
+                  :label="t('labUx.manual')" :disabled="busy" color="primary" hide-details density="compact"
+                  class="reset-help d-inline-flex mt-3 text-start" data-testid="guided-reset" />
                 <v-btn v-if="serialSupported" class="mt-4" color="primary" prepend-icon="mdi-usb"
                   :disabled="busy" @click="connect" data-testid="welcome-connect">{{ t('actions.connect') }}</v-btn>
                 <v-btn v-if="espstubTrial" class="mt-4 ms-2" variant="outlined" color="primary" prepend-icon="mdi-folder-open-outline"
@@ -854,7 +862,6 @@ import BinaryDetails from './components/BinaryDetails.vue';
 import BoardTools from './components/BoardTools.vue';
 import CompareBackups from './components/CompareBackups.vue';
 import RecoveryGuide from './components/RecoveryGuide.vue';
-import { boardId, profilesFor } from './utils/boardProfiles';
 import FlashImpactMap from './components/FlashImpactMap.vue';
 import type { FlashRange } from './services/deviceBackend';
 import { extractAppDescriptor } from './utils/firmware';
@@ -4389,18 +4396,7 @@ const inspectionBaud = computed(() => trialNativeUsb.value ? null : effectiveBau
 const baudrateOptions = computed(() => deviceBackend.kind === 'espstub'
   ? deviceBackend.uartBaudRates.filter(rate => rate <= (trialBaudLimit.value ?? Infinity))
   : SUPPORTED_BAUDRATES);
-const profileRates = deviceBackend.kind === 'espstub' ? deviceBackend.uartBaudRates : [];
-const profiles = ref(espstubTrial ? profilesFor(profileRates) : []);
 const protectedMode = ref(false);
-const currentBoardId = computed(() => chipDetails.value ? boardId(chipDetails.value.name, chipDetails.value.mac) : '');
-
-function applySettings(rate: number, manual: boolean, protect: boolean) {
-  if (!espstubTrial || busy.value || inspectionBusy.value || flashInProgress.value ||
-      monitorActive.value || baudChangeBusy.value || creationTarget.value || !profileRates.includes(rate)) return;
-  manualReset.value = manual;
-  protectedMode.value = protect;
-  selectedBaud.value = rate as BaudRate;
-}
 
 const flashOffset = ref('0x0');
 const partitionTableOffset = ref(0x8000);
@@ -4753,6 +4749,10 @@ const partitionActionBlocked = computed(() => !connected.value || !inspectionRea
   inspectionBusy.value || maintenanceNavigationLocked.value || baudChangeBusy.value || flashInProgress.value);
 
 const creationTarget = shallowRef<PartitionTableEntry | null>(null);
+
+const connectionControlsBusy = computed(() => busy.value || inspectionBusy.value || flashInProgress.value ||
+  maintenanceNavigationLocked.value || monitorStarting.value || monitorReconnecting.value || baudChangeBusy.value ||
+  filesystemSaving.value || !!creationTarget.value || confirmationDialog.visible);
 
 function openFilesystemCreator(offset: number) {
   if (partitionActionBlocked.value || offline.value || protectedMode.value) return;
@@ -8943,6 +8943,27 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.reset-help :deep(.v-label) { font-size: .875rem; opacity: 1; }
+.read-only-slot {
+  container-type: inline-size;
+  flex: 1 0 36px;
+  display: flex;
+  justify-content: flex-end;
+}
+@container (max-width: 196px) {
+  .read-only-slot .v-btn { min-width: 36px; padding-inline: 6px; }
+  .read-only-label { display: none; }
+}
+
+@media (min-width: 960px) and (max-width: 1100px) {
+  .status-actions.with-lock { gap: 4px; }
+  .status-actions.with-lock .v-btn { padding-inline: 6px; min-width: 40px; }
+  .status-actions.with-lock .status-select { min-width: 150px; }
+}
+@media (max-width: 350px) {
+  .status-actions.with-lock > .v-btn :deep(.v-icon--start) { display: none; }
 }
 
 @media (max-width: 959px) {

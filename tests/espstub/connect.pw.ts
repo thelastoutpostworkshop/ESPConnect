@@ -5034,15 +5034,29 @@ for (const scenario of ['changed-board', 'changed-flash', 'changed-table', 'apps
   });
 }
 
-test('Board settings preserve a nickname and benchmark a guarded connection without writes', async ({ page }) => {
+test('welcome reset guidance prompts before UART sync without a URL flag', async ({ page }) => {
+  await page.addInitScript(installSerial, { scenario: 'classic-manual-uart', target: 'ESP32' });
+  await page.goto('/');
+  const guide = page.getByTestId('guided-reset').getByRole('checkbox');
+  await expect(guide).not.toBeChecked();
+  await guide.check();
+  await page.getByTestId('welcome-connect').click();
+  const prompt = await waitForUartReset(page, []);
+  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await expect(guide).toBeChecked();
+  await guide.uncheck();
+  expect(await page.evaluate(() => window.trial.commands)).toEqual([]);
+});
+
+test('toolbar read-only mode protects a benchmark and blocks device writes across disconnect', async ({ page }) => {
   const forbidden = await connect(page, 'flash-erase');
   await expect(page.getByTestId('device-summary')).toBeVisible();
-  const settings = page.getByTestId('board-settings');
-  await settings.click();
-  await page.getByTestId('profile-name').locator('input').fill('Lab unit');
-  await page.getByTestId('profile-protect').getByRole('checkbox').check();
-  await page.getByTestId('profile-apply').click();
-  await expect(settings).toContainText('Lab unit');
+  await expect(page.getByTestId('guided-reset')).toHaveCount(0);
+  const lock = page.getByRole('button', { name: 'Read-only mode', exact: true });
+  await expect(lock).toHaveAttribute('aria-pressed', 'false');
+  await lock.click();
+  await expect(lock).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('protected-mode')).toBeVisible();
   await page.getByTestId('benchmark-open').click();
   await page.getByTestId('benchmark-run').click();
@@ -5057,10 +5071,11 @@ test('Board settings preserve a nickname and benchmark a guarded connection with
   expect(snapshot.mutations).toEqual([]);
   expect(forbidden).toEqual([]);
   await page.getByTestId('disconnect-btn').click();
-  await settings.click();
-  await page.getByTestId('profile-picker').click();
-  await page.getByRole('option', { name: /Lab unit/ }).click();
-  await page.getByRole('button', { name: 'Forget profile' }).click();
+  await expect(page.getByTestId('guided-reset')).toBeVisible();
+  await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  await lock.click();
+  await expect(page.getByTestId('protected-mode')).toHaveCount(0);
+  await expect(lock).toHaveAttribute('aria-pressed', 'false');
   expect(await page.evaluate(() => localStorage.getItem('espconnect.board-profiles.v1'))).toBeNull();
 });
 
