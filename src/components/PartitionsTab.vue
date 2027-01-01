@@ -131,6 +131,11 @@
                   }"></span>
                 <span>{{ entry.label || t('partitions.unnamed') }}</span>
                 </div>
+                <v-chip v-if="availableBytes" class="ms-1" size="small" data-testid="coverage"
+                  :color="entry.offset + entry.size <= availableBytes ? 'success' : 'warning'">
+                  {{ t(entry.offset >= availableBytes ? 'imageLab.missing' :
+                    entry.offset + entry.size > availableBytes ? 'imageLab.partial' : 'imageLab.complete') }}
+                </v-chip>
                 <div class="partition-mobile-meta text-caption">{{ entry.offsetHex }} · {{ entry.sizeText }}</div>
                 <div class="partition-mobile-meta text-caption">{{ entry.subtypeLabel }}</div>
               </td>
@@ -163,7 +168,7 @@
               <td>{{ entry.offsetHex }}</td>
               <td>{{ entry.sizeText }}</td>
               <td class="text-end">
-                <div class="d-flex flex-wrap justify-end align-center">
+                <div v-if="!availableBytes || entry.offset + entry.size <= availableBytes" class="d-flex flex-wrap justify-end align-center">
                   <v-btn v-if="targets?.has(entry.offset)" color="primary" variant="text" size="small"
                     class="partition-open" :disabled="actionsDisabled" @click="emit('open', entry.offset)">
                     {{ actionLabel(entry.offset) }}
@@ -219,6 +224,7 @@ const emit = defineEmits<{
 
 const props = withDefaults(
   defineProps<{
+    availableBytes?: number;
     partitionSegments?: PartitionSegment[];
     formattedPartitions?: FormattedPartitionRow[];
     showDetectedFilesystem?: boolean;

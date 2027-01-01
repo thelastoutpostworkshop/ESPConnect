@@ -99,7 +99,14 @@ it('finds C5 backup metadata and a valid later table after incidental partition 
   expect(image.table.tableOffset).toBe(0x9000);
   expect(image.boot).toMatchObject({ target: 'ESP32-C5', offset: 0x2000 });
   expect((await image.reader.readApplications()).apps[0]).toMatchObject({ valid: true, idfVersion: '5.5.5' });
-  await expect(inspect(backup.subarray(0, 0x11000))).rejects.toThrow('Invalid partition table');
+  const cut = await inspect(backup.subarray(0, 0x11000));
+  if (cut.kind !== 'backup') throw Error('Expected partial backup');
+  expect(cut.partial).toBe(true);
+  expect((await cut.reader.readApplications()).apps).toEqual([]);
+  await expect(cut.reader.readFlash({ mode: 'regions', ranges: [{ offset: 0x10000, length: 65536 }],
+    signal: new AbortController().signal, fromTable: true, onProgress: () => {} })).rejects.toThrow('Invalid range');
+  backup.set(row, 0x9020);
+  await expect(inspect(backup)).rejects.toThrow('Invalid partition table');
 });
 
 it('does not confuse file data inside FAT with a broken backup', async () => {

@@ -16,18 +16,22 @@ import { nvsDetails } from './espstubNvs';
 
 function tableIn(bytes: Uint8Array) {
   let invalid = false;
+  let partial: { status: 'ok'; entries: Partition[]; checksum: 'valid' | 'absent'; tableOffset: number } | undefined;
   for (const tableOffset of defaultPartitionOffsets) {
     if (bytes[tableOffset] !== 0xaa || bytes[tableOffset + 1] !== 0x50) continue;
     try {
-      const { entries, checksum } = readTable(bytes.subarray(tableOffset, tableOffset + tableLength), bytes.length);
+      const { entries, checksum } = readTable(bytes.subarray(tableOffset, tableOffset + tableLength), 64 * 1024 * 1024);
       if (entries.every(entry => entry.offset >= tableOffset + blockSize)) {
-        return { status: 'ok' as const, entries, tableOffset, checksum };
+        const table = { status: 'ok' as const, entries, tableOffset, checksum };
+        if (entries.every(p => p.offset + p.size <= bytes.length)) return table;
+        partial ??= table;
       }
     } catch {
       // A marker inside a file is not evidence of a valid partition table.
     }
     invalid = true;
   }
+  if (partial) return partial;
   if (invalid) return 'invalid' as const;
 }
 
@@ -95,7 +99,8 @@ export async function openImage(file: File): Promise<LocalImage> {
     p.fatBits = volume.fatBits;
   }
   return {
-    ...base, kind: 'backup', table, reader: createReader(bytes, entries, tableOffset, boot?.id),
+    ...base, kind: 'backup', table, partial: entries.some(p => p.offset + p.size > bytes.length),
+    reader: createReader(bytes, entries, tableOffset, boot?.id),
     readNvsKeys(offset) {
       const entry = entries.find(p => p.offset === offset);
       if (!entry || !isReadableNvsPartition(entry, tableOffset, bytes.length)) return;
@@ -107,6 +112,7 @@ export async function openImage(file: File): Promise<LocalImage> {
 }
 
 function createReader(bytes: Uint8Array, entries: Partition[], tableOffset: number, bootId?: number): InspectionReader {
+  const partial = entries.some(p => p.offset + p.size > bytes.length);
   const data = ({ offset, size }: Partition) => bytes.subarray(offset, offset + size);
   const find = (offset: number) => entries.find(p => p.offset === offset);
   const unavailable = async (): Promise<never> => { throw Error('Unavailable offline'); };
@@ -125,7 +131,7 @@ function createReader(bytes: Uint8Array, entries: Partition[], tableOffset: numb
       });
     },
     async readApplications() {
-      const apps = entries.filter(p => p.type === 0).map(p => {
+      const apps = entries.filter(p => p.type === 0 && p.offset + p.size <= bytes.length).map(p => {
         const app = createAppPartition(p);
         if (p.encrypted || p.size < 176) return app;
         const image = data(p);
@@ -164,6 +170,7 @@ function createReader(bytes: Uint8Array, entries: Partition[], tableOffset: numb
       onProgress(p.size, p.size);
       const view = filesystemView(volume, p.size);
       // Work on an independent partition copy. The original image always stays pristine.
+      if (partial || p.readOnly) return { status: 'ok', ...view };
       const editor = filesystemEditor(expectedFormat, offset, image.slice(), view, unavailable);
       return { status: 'ok', ...view, editor };
     },

@@ -10,6 +10,9 @@ export const imageLab = {
     formats: 'Also accepts ESP8266, NVS, OTA, partition BIN or CSV, gzip, ZIP and multiple files with optional flasher_args.json.',
     bundle: 'Check the archive, filenames and manifest. Only local files are supported.',
     table: 'Invalid partition layout',
+    partial: 'Partial',
+    complete: 'Complete',
+    partialNotice: 'Partial image. Only complete partitions can be opened or downloaded. Editing is disabled.',
   },
   fr: {
     descriptor: 'Projet déclaré',
@@ -22,6 +25,9 @@ export const imageLab = {
     formats: 'Accepte aussi ESP8266, NVS, OTA, partitions BIN ou CSV, gzip, ZIP et plusieurs fichiers avec ou sans flasher_args.json.',
     bundle: 'Vérifiez l’archive, les noms et le manifeste. Fichiers locaux uniquement.',
     table: 'Table de partitions non valide',
+    partial: 'Partielle',
+    complete: 'Complète',
+    partialNotice: 'Image partielle. Seules les partitions complètes peuvent être ouvertes ou téléchargées. Modification désactivée.',
   },
   zh: {
     descriptor: '声明的项目',
@@ -34,6 +40,9 @@ export const imageLab = {
     formats: '也支持 ESP8266、NVS、OTA、分区 BIN 或 CSV、gzip、ZIP 和多个文件，可附加 flasher_args.json。',
     bundle: '检查压缩包、文件名和清单。仅支持本地文件。',
     table: '分区布局无效',
+    partial: '不完整',
+    complete: '完整',
+    partialNotice: '镜像不完整。只能打开或下载完整的分区，已禁用编辑。',
   },
   tr: {
     descriptor: 'Bildirilen proje',
@@ -46,6 +55,9 @@ export const imageLab = {
     formats: 'ESP8266, NVS, OTA, bölüm BIN veya CSV, gzip, ZIP ve isteğe bağlı flasher_args.json ile birden çok dosya.',
     bundle: 'Arşivi, dosya adlarını ve bildirimi denetleyin. Yalnızca yerel dosyalar.',
     table: 'Geçersiz bölüm düzeni',
+    partial: 'Kısmi',
+    complete: 'Tam',
+    partialNotice: 'Kısmi imaj. Yalnız tam bölümler açılabilir veya indirilebilir. Düzenleme kapalı.',
   },
   de: {
     descriptor: 'Projektangabe',
@@ -58,6 +70,9 @@ export const imageLab = {
     formats: 'Auch ESP8266, NVS, OTA, Partitionen als BIN oder CSV, gzip, ZIP und mehrere Dateien mit optionaler flasher_args.json.',
     bundle: 'Archiv, Dateinamen und Manifest prüfen. Nur lokale Dateien.',
     table: 'Ungültiges Partitionslayout',
+    partial: 'Teilweise',
+    complete: 'Vollständig',
+    partialNotice: 'Teilabbild. Nur vollständige Partitionen lassen sich öffnen oder herunterladen. Bearbeiten deaktiviert.',
   },
   cs: {
     descriptor: 'Uvedený projekt',
@@ -70,6 +85,9 @@ export const imageLab = {
     formats: 'Také ESP8266, NVS, OTA, oddíly BIN či CSV, gzip, ZIP a více souborů s volitelným flasher_args.json.',
     bundle: 'Zkontrolujte archiv, názvy a manifest. Jen místní soubory.',
     table: 'Neplatné rozložení oddílů',
+    partial: 'Částečný',
+    complete: 'Úplný',
+    partialNotice: 'Částečný obraz. Otevřít či stáhnout lze jen úplné oddíly. Úpravy jsou vypnuty.',
   },
   es: {
     descriptor: 'Proyecto declarado',
@@ -82,6 +100,9 @@ export const imageLab = {
     formats: 'También admite ESP8266, NVS, OTA, particiones BIN o CSV, gzip, ZIP y varios archivos con flasher_args.json opcional.',
     bundle: 'Revisa el archivo comprimido, los nombres y el manifiesto. Solo archivos locales.',
     table: 'Esquema de particiones no válido',
+    partial: 'Parcial',
+    complete: 'Completa',
+    partialNotice: 'Imagen parcial. Solo se pueden abrir o descargar particiones completas. Edición desactivada.',
   },
   vi: {
     descriptor: 'Dự án khai báo',
@@ -94,5 +115,8 @@ export const imageLab = {
     formats: 'Hỗ trợ ESP8266, NVS, OTA, bảng phân vùng BIN hoặc CSV, gzip, ZIP và nhiều tệp kèm flasher_args.json tùy chọn.',
     bundle: 'Kiểm tra tệp nén, tên và bản kê. Chỉ hỗ trợ tệp cục bộ.',
     table: 'Bố cục phân vùng không hợp lệ',
+    partial: 'Một phần',
+    complete: 'Đầy đủ',
+    partialNotice: 'Ảnh không đầy đủ. Chỉ có thể mở hoặc tải phân vùng đầy đủ. Đã tắt chỉnh sửa.',
   },
 };

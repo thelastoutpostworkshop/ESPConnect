@@ -143,6 +143,9 @@
           <v-alert v-if="offline" variant="tonal" color="info" class="mb-3 text-break" icon="mdi-file-outline"
             data-testid="offline-notice">
             <bdi>{{ offline.name }}</bdi> · {{ formatBytes(offline.flashBytes) }} · {{ t('imageUx.local') }}
+            <div v-if="offline.kind === 'backup' && offline.partial" class="font-weight-bold" data-testid="partial-image">
+              {{ t('imageLab.partialNotice') }}
+            </div>
           </v-alert>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
@@ -192,7 +195,8 @@
             </v-window-item>
 
             <v-window-item value="partitions">
-              <PartitionsTab :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
+              <PartitionsTab :available-bytes="offline?.kind === 'backup' && offline.partial ? offline.flashBytes : undefined"
+                :partition-segments="partitionSegments" :formatted-partitions="formattedPartitions"
                 :unused-summary="unusedFlashSummary" :flash-size-label="partitionFlashSizeLabel"
                 :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial"
                 :hide-create="!!offline || protectedMode" :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
@@ -5016,7 +5020,7 @@ function downloadFromMap(offset: number) {
     if (offline.value.kind !== 'backup') return;
     const source = offline.value;
     const row = formattedPartitions.value.find(p => p.offset === offset);
-    if (!row) return;
+    if (!row || offset + row.size > source.bytes.length) return;
     void source.reader.readFlash({ mode: 'regions', ranges: [{ offset, length: row.size }], fromTable: true,
       signal: new AbortController().signal, onProgress: () => {} }).then(([data]) => {
       if (source === offline.value) saveBinaryFile('partition-' + row.offsetHex + '.bin', data);

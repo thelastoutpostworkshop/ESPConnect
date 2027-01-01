@@ -141,7 +141,13 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   const input = page.getByTestId('image-file').locator('input[type=file]');
   const file = { name: 'local.bin', mimeType: 'application/octet-stream', buffer: backup() };
   await input.setInputFiles({ ...file, buffer: file.buffer.subarray(0, 0x22000) });
-  await expect(page.getByText(/Cannot open this backup/)).toBeVisible();
+  await expect(page.getByTestId('partial-image')).toBeVisible();
+  const cut = page.locator('.partition-table-row').filter({ hasText: 'data' }).last();
+  await expect(cut.getByTestId('coverage')).toHaveText('Partial');
+  await expect(cut.locator('button[aria-label*="ownload"]')).toHaveCount(0);
+  await expect(page.locator('.partition-table-row').filter({ hasText: 'factory' }).getByTestId('coverage')).toHaveText('Complete');
+  await page.getByTestId('disconnect-btn').click();
+  await page.getByTestId('open-image').click();
   await input.setInputFiles(file);
   await expect(page.getByTestId('offline-notice')).toContainText('local.bin');
   const row = page.locator('.partition-table-row').filter({ hasText: 'LittleFS' });
