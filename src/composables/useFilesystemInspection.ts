@@ -42,6 +42,9 @@ interface FilesystemActions {
   confirmSwitch(format: 'spiffs' | 'littlefs' | 'fatfs', offset: number): Promise<boolean>;
   confirm(options: { title: string; message: string; confirmText: string; cancelText: string; destructive: boolean }): Promise<boolean>;
   canSave(): boolean;
+  keepDrafts?(): boolean;
+  draft?(offset: number): { bytes: Uint8Array; change?: ImageChange } | undefined;
+  updateDraft?(offset: number, bytes?: Uint8Array, change?: ImageChange): void;
   maintenance: Ref<boolean>;
   download(name: string, bytes: Uint8Array): void;
   saved(message: string): void;
@@ -138,8 +141,12 @@ export function useFilesystemInspection(
       else if (restore) imageChange = 'restore';
       else if (!(changes instanceof Uint8Array) && changes.some(edit => edit.kind === 'format')) imageChange = 'format';
       pending.value = state.dirty ? filesystemChanges(original!, staged!, imageChange) : [];
+      const bytes = draft.download();
       if (replay) replay.accept();
-      else if (previous) history.record(previous, draft.download(), previousKind, imageChange);
+      else if (previous) history.record(previous, bytes, previousKind, imageChange);
+      if (actions.keepDrafts?.() && state.selectedId !== null) {
+        actions.updateDraft?.(state.selectedId, state.dirty ? bytes : undefined, imageChange);
+      }
       return true;
     } catch {
       if (editor === draft) state.error = t(restore ? 'filesystem.edit.incompatible' : 'filesystem.edit.invalid');
@@ -363,7 +370,7 @@ export function useFilesystemInspection(
     if (offset === null || offset === state.selectedId || blocked.value || state.busy) return;
     const device = reader.value;
     const draft = staged;
-    if (state.dirty && !await actions.confirmSwitch(expectedFormat, offset)) return;
+    if (state.dirty && !actions.keepDrafts?.() && !await actions.confirmSwitch(expectedFormat, offset)) return;
     if (device !== reader.value || draft !== staged || blocked.value || state.busy) return;
     clear();
     state.selectedId = offset;
@@ -413,6 +420,7 @@ export function useFilesystemInspection(
     if (!device || offset === null || active || blocked.value || !device.canReadFilesystem(offset, expectedFormat)) return;
     if (state.dirty && !await confirmDiscard()) return;
     if (reader.value !== device || offset !== state.selectedId || blocked.value || state.busy) return;
+    if (state.dirty && actions.keepDrafts?.()) actions.updateDraft?.(offset);
     clear();
     const controller = new AbortController();
     const { signal } = controller;
@@ -448,6 +456,19 @@ export function useFilesystemInspection(
       state.backupDone = !!editor && backedUpPartitions.get(offset) === editor.size;
       applyView(result);
       acceptSnapshot();
+      // A different volume of the same format may have been visited. Replay
+      // its draft against the pristine volume so per-file undo still works.
+      const saved = actions.draft?.(offset);
+      if (saved && editor) {
+        const view = await editor.stage(saved.bytes);
+        if (!current()) return;
+        signal.throwIfAborted();
+        applyView(view);
+        imageChange = saved.change;
+        state.dirty = true;
+        pending.value = filesystemChanges(original!, staged!, imageChange);
+        history.record(editor.backup(), saved.bytes, undefined, imageChange);
+      }
       state.lastReadAt = Date.now();
     } catch (cause) {
       if (!current()) return;

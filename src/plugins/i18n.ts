@@ -13,6 +13,7 @@ import { homeUx } from '../locales/homeUx';
 import { imageLab } from '../locales/imageLab';
 import { hexUx } from '../locales/hexUx';
 import { compareUx } from '../locales/compareUx';
+import { rebuildUx } from '../locales/rebuildUx';
 import { boardUx } from '../locales/boardUx';
 import { flashUx } from '../locales/flashUx';
 import { backupUx } from '../locales/backupUx';
@@ -85,6 +86,7 @@ export const i18n = createI18n({
       imageLab: imageLab.en,
       hexUx: hexUx.en,
       compareUx: compareUx.en,
+      rebuildUx: rebuildUx.en,
       boardUx: boardUx.en,
       flashUx: flashUx.en,
       backupUx: backupUx.en,
@@ -109,6 +111,7 @@ export const i18n = createI18n({
       imageLab: imageLab.fr,
       hexUx: hexUx.fr,
       compareUx: compareUx.fr,
+      rebuildUx: rebuildUx.fr,
       boardUx: boardUx.fr,
       flashUx: flashUx.fr,
       backupUx: backupUx.fr,
@@ -133,6 +136,7 @@ export const i18n = createI18n({
       imageLab: imageLab.zh,
       hexUx: hexUx.zh,
       compareUx: compareUx.zh,
+      rebuildUx: rebuildUx.zh,
       boardUx: boardUx.zh,
       flashUx: flashUx.zh,
       backupUx: backupUx.zh,
@@ -157,6 +161,7 @@ export const i18n = createI18n({
       imageLab: imageLab.tr,
       hexUx: hexUx.tr,
       compareUx: compareUx.tr,
+      rebuildUx: rebuildUx.tr,
       boardUx: boardUx.tr,
       flashUx: flashUx.tr,
       backupUx: backupUx.tr,
@@ -181,6 +186,7 @@ export const i18n = createI18n({
       imageLab: imageLab.de,
       hexUx: hexUx.de,
       compareUx: compareUx.de,
+      rebuildUx: rebuildUx.de,
       boardUx: boardUx.de,
       flashUx: flashUx.de,
       backupUx: backupUx.de,
@@ -205,6 +211,7 @@ export const i18n = createI18n({
       imageLab: imageLab.cs,
       hexUx: hexUx.cs,
       compareUx: compareUx.cs,
+      rebuildUx: rebuildUx.cs,
       boardUx: boardUx.cs,
       flashUx: flashUx.cs,
       backupUx: backupUx.cs,
@@ -229,6 +236,7 @@ export const i18n = createI18n({
       imageLab: imageLab.es,
       hexUx: hexUx.es,
       compareUx: compareUx.es,
+      rebuildUx: rebuildUx.es,
       boardUx: boardUx.es,
       flashUx: flashUx.es,
       backupUx: backupUx.es,
@@ -253,6 +261,7 @@ export const i18n = createI18n({
       imageLab: imageLab.vi,
       hexUx: hexUx.vi,
       compareUx: compareUx.vi,
+      rebuildUx: rebuildUx.vi,
       boardUx: boardUx.vi,
       flashUx: flashUx.vi,
       backupUx: backupUx.vi,

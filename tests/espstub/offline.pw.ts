@@ -175,6 +175,15 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   const exported = readFileSync(await (await modified).path());
   expect(exported.length).toBe(volume.length);
   expect(exported.equals(volume)).toBe(false);
+  await page.getByTestId('rebuild-link').click();
+  await expect(page.getByTestId('rebuild-export')).toBeDisabled();
+  await page.getByTestId('rebuild-select-0').getByRole('checkbox').check();
+  const rebuilt = page.waitForEvent('download');
+  await page.getByTestId('rebuild-export').click();
+  const expected = Buffer.from(file.buffer);
+  exported.copy(expected, 0x20000);
+  expect(readFileSync(await (await rebuilt).path()).equals(expected)).toBe(true);
+  await page.locator('.app-drawer__list-item').filter({ hasText: 'LittleFS' }).click();
   await page.getByRole('button', { name: 'Review changes (1)' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Undo /hello.txt' }).click();
   await page.getByText('Image details', { exact: true }).first().click();
@@ -271,4 +280,39 @@ test('Home supports keyboard navigation, light mode and narrow screens', async (
   await expect(start).toHaveText('Connecter');
   await expect(page.getByRole('heading', { name: 'Travailler hors ligne' })).toBeVisible();
   expect(await page.locator('.device-info-empty').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('Offline image keeps separate drafts when switching between two LittleFS partitions', async ({ page }) => {
+  const buffer = backup();
+  buffer.copy(buffer, 0x8060, 0x8040, 0x8060);
+  buffer.writeUInt32LE(0x30000, 0x8064);
+  buffer.write('more', 0x806c);
+  volume.copy(buffer, 0x30000);
+  await page.goto('/');
+  await page.getByTestId('open-image').click();
+  await page.getByTestId('image-file').locator('input[type=file]').setInputFiles({
+    name: 'two.bin', mimeType: 'application/octet-stream', buffer,
+  });
+  const rows = page.locator('.partition-table-row').filter({ hasText: 'LittleFS' });
+  const map = page.locator('.app-drawer__list-item').filter({ hasText: 'Partitions' });
+  for (const i of [0, 1]) {
+    await rows.nth(i).locator('.partition-open').click();
+    await page.getByRole('button', { name: 'Actions for hello.txt' }).click();
+    await page.getByTestId('fs-edit').click();
+    const editor = page.getByRole('dialog');
+    await editor.getByRole('textbox').fill('Draft ' + i);
+    await editor.getByRole('button', { name: 'Stage changes' }).click();
+    await expect(page.getByTestId('rebuild-link')).toContainText('(' + (i + 1) + ')');
+    await map.click();
+  }
+  await rows.first().locator('.partition-open').click();
+  await expect(page.getByRole('button', { name: 'Review changes (1)' })).toBeVisible();
+  await page.getByTestId('rebuild-link').click();
+  await expect(page.getByTestId('rebuild-draft')).toHaveCount(2);
+  await page.getByTestId('rebuild-discard-0').click();
+  await page.getByTestId('rebuild-confirm').click();
+  await expect(page.getByTestId('rebuild-draft')).toHaveCount(1);
+  await expect(page.getByTestId('rebuild-draft')).toContainText('more');
+  await page.getByTestId('disconnect-btn').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });

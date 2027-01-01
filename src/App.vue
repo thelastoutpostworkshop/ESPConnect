@@ -143,6 +143,8 @@
           <v-alert v-if="offline" variant="tonal" color="info" class="mb-3 text-break" icon="mdi-file-outline"
             data-testid="offline-notice">
             <bdi>{{ offline.name }}</bdi> · {{ formatBytes(offline.flashBytes) }} · {{ t('imageUx.local') }}
+            <v-btn v-if="imageDrafts.length" class="ms-2" size="small" variant="tonal" :disabled="inspectionBusy"
+              data-testid="rebuild-link" @click="visitSection('rebuild')">{{ t('rebuildUx.title') }} ({{ imageDrafts.length }})</v-btn>
             <div v-if="offline.kind === 'backup' && offline.partial" class="font-weight-bold" data-testid="partial-image">
               {{ t('imageLab.partialNotice') }}
             </div>
@@ -198,6 +200,10 @@
             <v-window-item value="hex">
               <ImageHex v-if="activeTab === 'hex' && offline?.bytes.length" :bytes="offline.bytes" :regions="imageRegions"
                 :initial-offset="hexOffset" @download="saveBinaryFile" />
+            </v-window-item>
+            <v-window-item value="rebuild">
+              <ImageRebuild v-if="offline?.kind === 'backup' && activeTab === 'rebuild'" :image="offline"
+                :drafts="imageDrafts" :reopen="openLocalFile" @download="saveBinaryFile" @discard="discardImageDraft" />
             </v-window-item>
             <v-window-item value="health">
               <ImageHealth v-if="offline?.kind === 'backup' && activeTab === 'health'" :image="offline" />
@@ -871,6 +877,9 @@ import { useDisplay, useTheme } from 'vuetify';
 import { unpackImages } from './utils/imageBundle';
 import ImageInventory from './components/ImageInventory.vue';
 import ImageHex from './components/ImageHex.vue';
+import ImageRebuild from './components/ImageRebuild.vue';
+import type { ImageDraft } from './utils/imageRebuild';
+import type { ImageChange } from './utils/filesystemChanges';
 import ImageHealth from './components/ImageHealth.vue';
 import OfflineTools from './components/OfflineTools.vue';
 import ConnectionHelp from './components/ConnectionHelp.vue';
@@ -4577,11 +4586,35 @@ async function onFilesystemConnectionFailure(expected: string) {
   showToast(t('filesystem.inspection.connection', { expected }), { color: 'error' });
 }
 
-const filesystemDirty = computed(() => espstubTrial && (spiffsState.dirty || littlefsState.dirty || fatfsState.dirty));
+// Store only edited partitions for this open image, never for a device.
+// The original bytes back all inspection, comparison and export views.
+type OfflineDraft = ImageDraft & { change?: ImageChange };
+const imageDrafts = shallowRef<OfflineDraft[]>([]);
+const canRebuild = computed(() => offline.value?.kind === 'backup' && !offline.value.partial &&
+  offline.value.table.entries.some(p => !p.encrypted && !p.readOnly &&
+    ['fatfs', 'littlefs', 'spiffs'].includes(p.detectedFilesystem ?? '')));
+function updateImageDraft(offset: number, bytes?: Uint8Array, change?: ImageChange) {
+  if (!canRebuild.value) return;
+  const others = imageDrafts.value.filter(d => d.offset !== offset);
+  imageDrafts.value = bytes ? [...others, { offset, bytes, change }].sort((a, b) => a.offset - b.offset) : others;
+}
+
+function discardImageDraft(offset: number) {
+  if (!canRebuild.value || inspectionBusy.value) return;
+  if (littlefsState.selectedId === offset) clearInspectedLittlefs();
+  if (spiffsState.selectedId === offset) clearInspectedSpiffs();
+  if (fatfsState.selectedId === offset) clearInspectedFatfs();
+  updateImageDraft(offset);
+}
+
+const filesystemDirty = computed(() => espstubTrial && (imageDrafts.value.length > 0 || spiffsState.dirty || littlefsState.dirty || fatfsState.dirty));
 const creatingFilesystem = ref(false);
 const filesystemSaving = computed(() => espstubTrial && (creatingFilesystem.value || spiffsState.saving || littlefsState.saving || fatfsState.saving));
 const filesystemActions = {
   confirmSwitch: confirmPartitionSwitch,
+  keepDrafts: () => canRebuild.value,
+  draft: (offset: number) => imageDrafts.value.find(d => d.offset === offset),
+  updateDraft: updateImageDraft,
   canSave: () => !offline.value && !protectedMode.value,
   confirm: showConfirmation,
   maintenance: maintenanceBusy,
@@ -4916,6 +4949,7 @@ const pendingCounts = computed<Record<string, number>>(() => ({
 }));
 const navigationItems = computed(() => [
   { title: t(offline.value ? 'imageUx.info' : 'navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
+  ...(canRebuild.value ? [{ title: t('rebuildUx.title'), value: 'rebuild', icon: 'mdi-file-refresh-outline', disabled: inspectionBusy.value }] : []),
   ...(offline.value?.bytes.length ? [{ title: t('hexUx.title'), value: 'hex', icon: 'mdi-code-brackets', disabled: false }] : []),
   ...(offline.value?.kind === 'backup' ? [{ title: t('imageLab.health'), value: 'health', icon: 'mdi-heart-pulse', disabled: false }] : []),
   { title: t('navigation.partitions'), value: 'partitions', icon: 'mdi-table', disabled: !connected.value || noIdfLayout.value },
@@ -7119,6 +7153,7 @@ async function disconnectTransport() {
     loader.value = null;
     esptoolClient.value = null;
     connected.value = false;
+    imageDrafts.value = [];
     offline.value = null;
     chipDetails.value = null;
     partitionTable.value = [];
