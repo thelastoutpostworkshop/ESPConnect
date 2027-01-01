@@ -165,7 +165,11 @@
                 </div>
                 <template v-else>{{ filesystemLabel(entry) }}</template>
               </td>
-              <td>{{ entry.offsetHex }}</td>
+              <td>
+                <v-btn v-if="showHex && (!availableBytes || entry.offset < availableBytes)" size="small" variant="text"
+                  color="primary" :title="t('hexUx.title')" @click="emit('hex', entry.offset)">{{ entry.offsetHex }}</v-btn>
+                <template v-else>{{ entry.offsetHex }}</template>
+              </td>
               <td>{{ entry.sizeText }}</td>
               <td class="text-end">
                 <div v-if="!availableBytes || entry.offset + entry.size <= availableBytes" class="d-flex flex-wrap justify-end align-center">
@@ -216,6 +220,7 @@ import {
 
 const emit = defineEmits<{
   open: [offset: number];
+  hex: [offset: number];
   download: [offset: number];
   'check-erased': [offset: number];
   'cancel-check': [];
@@ -224,6 +229,7 @@ const emit = defineEmits<{
 
 const props = withDefaults(
   defineProps<{
+    showHex?: boolean;
     availableBytes?: number;
     partitionSegments?: PartitionSegment[];
     formattedPartitions?: FormattedPartitionRow[];

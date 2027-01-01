@@ -58,7 +58,8 @@
         <tbody>
           <tr v-for="(segment, i) in binary.segments" :key="segment.offset">
             <td><span class="dot" :style="{ background: segmentColor(i) }" />{{ i }}</td>
-            <td><code>{{ hex(segment.offset) }}</code></td>
+            <td><v-btn size="small" variant="text" color="primary" data-testid="segment-jump" :title="t('hexUx.title')"
+              @click="emit('hex', segment.offset)"><code>{{ hex(segment.offset) }}</code></v-btn></td>
             <td><code>{{ hex(segment.address) }}</code></td>
             <td class="text-end">{{ segment.length.toLocaleString(locale) }} B</td>
           </tr>
@@ -74,6 +75,7 @@ import { useI18n } from 'vue-i18n';
 import type { EspBinary } from '../utils/espBinary';
 import { hex } from '../utils/firmware';
 
+const emit = defineEmits<{ hex: [offset: number] }>();
 const props = defineProps<{ binary: EspBinary; size: number }>();
 const { t, locale } = useI18n();
 const byteHex = (value: number) => '0x' + value.toString(16).toUpperCase().padStart(2, '0');

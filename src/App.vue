@@ -149,7 +149,7 @@
           </v-alert>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
-              <BinaryDetails v-if="offline?.kind === 'executable'" :binary="offline.binary" :size="offline.flashBytes" />
+              <BinaryDetails v-if="offline?.kind === 'executable'" @hex="jumpImage" :binary="offline.binary" :size="offline.flashBytes" />
               <v-card v-else-if="offline?.kind === 'filesystem'" variant="outlined" :title="t('imageUx.info')">
                 <v-card-text>
                   {{ t('binaryUx.volume') }} · {{ offline.entry.label }} · {{ formatBytes(offline.flashBytes) }}
@@ -189,11 +189,15 @@
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
                 <DeviceWelcome v-if="serialSupported" :busy="busy" @connect="connect" />
-                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openBackup" :load-image="loadImage" />
+                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openBackup" :load-image="loadImage" @download="saveBinaryFile" />
                 <ConnectionHelp />
               </DeviceInfoTab>
             </v-window-item>
 
+            <v-window-item value="hex">
+              <ImageHex v-if="activeTab === 'hex' && offline?.bytes.length" :bytes="offline.bytes" :regions="imageRegions"
+                :initial-offset="hexOffset" @download="saveBinaryFile" />
+            </v-window-item>
             <v-window-item value="health">
               <ImageHealth v-if="offline?.kind === 'backup' && activeTab === 'health'" :image="offline" />
             </v-window-item>
@@ -204,6 +208,7 @@
                 :connected="connected" :read-error="partitionTableReadError" :show-detected-filesystem="espstubTrial"
                 :hide-create="!!offline || protectedMode" :check-disabled="partitionActionBlocked" :checking-offset="erasedCheck?.offset"
                 :targets="partitionTargets" :actions-disabled="rowActionBlocked"
+                :show-hex="offline?.kind === 'backup'" @hex="jumpImage"
                 @open="openPartitionTool" @download="downloadFromMap"
                 @check-erased="checkErasedPartition" @cancel-check="erasedCheck?.controller.abort()"
                 @create-filesystem="openFilesystemCreator" />
@@ -864,6 +869,7 @@ import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import { unpackImages } from './utils/imageBundle';
 import ImageInventory from './components/ImageInventory.vue';
+import ImageHex from './components/ImageHex.vue';
 import ImageHealth from './components/ImageHealth.vue';
 import OfflineTools from './components/OfflineTools.vue';
 import ConnectionHelp from './components/ConnectionHelp.vue';
@@ -4320,6 +4326,28 @@ const isE2E =
 const serialSupported = isE2E || typeof navigator.serial?.requestPort === 'function';
 const offline = shallowRef<LocalImage | null>(null);
 
+const hexOffset = ref(0);
+const imageRegions = computed(() => {
+  const image = offline.value;
+  if (image?.kind === 'backup') return formattedPartitions.value;
+  if (image?.kind === 'executable') {
+    const { segments } = image.binary;
+    return [
+      { label: t('binaryUx.' + image.binary.role), offset: 0, size: segments[0]?.offset ?? 0 },
+      ...segments.map(({ offset, length }, index) => ({ label: '#' + index, offset, size: length })),
+    ];
+  }
+  if (image?.kind === 'ota') return image.records.map((_, i) => ({
+    offset: i * 4096, label: t('imageLab.ota') + ' #' + i, size: 32,
+  }));
+  return [];
+});
+
+function jumpImage(offset: number) {
+  hexOffset.value = offset;
+  visitSection('hex');
+}
+
 async function openBackup(file: File) {
   if (deviceBackend.kind !== 'espstub') throw Error('Offline reader unavailable');
   const image = await deviceBackend.openImage(file);
@@ -4340,6 +4368,7 @@ async function loadImage(files: File[]) {
       ? await deviceBackend.openImage(parts[0].file)
       : { kind: 'bundle', name: files[0].name, parts, bytes: new Uint8Array(),
           flashBytes: parts.reduce((n, part) => n + part.file.size, 0) };
+    hexOffset.value = 0;
     offline.value = image;
     connectionIssue.value = null;
     resetAppMetadata();
@@ -4861,6 +4890,7 @@ const pendingCounts = computed<Record<string, number>>(() => ({
 }));
 const navigationItems = computed(() => [
   { title: t(offline.value ? 'imageUx.info' : 'navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
+  ...(offline.value?.bytes.length ? [{ title: t('hexUx.title'), value: 'hex', icon: 'mdi-code-brackets', disabled: false }] : []),
   ...(offline.value?.kind === 'backup' ? [{ title: t('imageLab.health'), value: 'health', icon: 'mdi-heart-pulse', disabled: false }] : []),
   { title: t('navigation.partitions'), value: 'partitions', icon: 'mdi-table', disabled: !connected.value || noIdfLayout.value },
   {

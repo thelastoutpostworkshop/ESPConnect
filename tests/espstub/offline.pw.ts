@@ -79,6 +79,14 @@ test('Offline image identifies C5 applications and bootloaders by content withou
   for (const title of ['Flash Tools', 'Serial Monitor', 'Partitions', 'Apps']) {
     await expect(page.locator('.app-drawer__list-item').filter({ hasText: title })).toHaveClass(/v-list-item--disabled/);
   }
+  await details.getByTestId('segment-jump').click();
+  await expect(page.getByTestId('hex-offset').locator('input')).toHaveValue('0x20');
+  await page.getByTestId('hex-query').locator('input').fill('5.5.5');
+  await page.getByTestId('hex-find').click();
+  await expect(page.getByTestId('hex-offset').locator('input')).toHaveValue('0x90');
+  const extract = page.waitForEvent('download');
+  await page.getByTestId('hex-extract').click();
+  expect(readFileSync(await (await extract).path()).toString()).toBe('5.5.5');
   await page.getByTestId('disconnect-btn').click();
   await open(program(true));
   await expect(details).toContainText('Bootloader');

@@ -26,6 +26,13 @@
             <v-file-input multiple accept=".zip,.gz,.json,.csv,.bin,.img,.app,.littlefs,.spiffs,.fat,.fatfs,application/octet-stream" :label="t('imageUx.open')" variant="outlined"
               :disabled="busy" :loading="busy" data-testid="image-file" @update:model-value="select" />
             <v-alert v-if="imageError" type="error" variant="tonal">{{ t(imageError) }}</v-alert>
+            <v-btn v-if="failed && imageError" class="mt-2" variant="tonal" @click="viewBytes">{{ t('hexUx.title') }}</v-btn>
+            <v-dialog :model-value="!!raw" max-width="1100" @update:model-value="raw = undefined">
+              <v-card :title="failed?.name">
+                <v-card-text><ImageHex v-if="raw" :bytes="raw" :regions="[]" @download="(name, data) => emit('download', name, data)" /></v-card-text>
+                <v-card-actions><v-btn @click="raw = undefined">{{ t('filesystem.preview.close') }}</v-btn></v-card-actions>
+              </v-card>
+            </v-dialog>
           </v-card-text>
           <v-card-actions><v-btn :disabled="busy" @click="imageDialog = false">{{ t('dialogs.cancel') }}</v-btn></v-card-actions>
         </v-card>
@@ -48,7 +55,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import ImageHex from './ImageHex.vue';
+import { ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { OfflineImage } from '../services/deviceBackend';
 import CompareBackups from './CompareBackups.vue';
@@ -59,6 +67,15 @@ const { busy, openBackup, loadImage } = defineProps<{
   loadImage: (files: File[]) => Promise<string | undefined>;
 }>();
 const { t } = useI18n();
+const emit = defineEmits<{ download: [name: string, bytes: Uint8Array] }>();
+const failed = shallowRef<File>();
+const raw = shallowRef<Uint8Array>();
+async function viewBytes() {
+  const file = failed.value;
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (file === failed.value && imageDialog.value) raw.value = bytes;
+}
 const dragging = ref(false);
 const imageDialog = ref(false);
 const imageError = ref('');
@@ -66,7 +83,9 @@ const imageError = ref('');
 async function select(input: File | File[] | null) {
   const files = Array.isArray(input) ? input : input ? [input] : [];
   imageError.value = '';
+  failed.value = undefined;
   if (files.length && !busy) imageError.value = await loadImage(files) ?? '';
+  if (imageError.value && files.length === 1 && files[0].size <= 64 * 1024 * 1024) failed.value = files[0];
 }
 
 function drop(event: DragEvent) {

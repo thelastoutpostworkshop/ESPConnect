@@ -11,6 +11,7 @@ import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetif
 
 import { homeUx } from '../locales/homeUx';
 import { imageLab } from '../locales/imageLab';
+import { hexUx } from '../locales/hexUx';
 import { boardUx } from '../locales/boardUx';
 import { flashUx } from '../locales/flashUx';
 import { backupUx } from '../locales/backupUx';
@@ -81,6 +82,7 @@ export const i18n = createI18n({
     en: {
       homeUx: homeUx.en,
       imageLab: imageLab.en,
+      hexUx: hexUx.en,
       boardUx: boardUx.en,
       flashUx: flashUx.en,
       backupUx: backupUx.en,
@@ -103,6 +105,7 @@ export const i18n = createI18n({
     fr: {
       homeUx: homeUx.fr,
       imageLab: imageLab.fr,
+      hexUx: hexUx.fr,
       boardUx: boardUx.fr,
       flashUx: flashUx.fr,
       backupUx: backupUx.fr,
@@ -125,6 +128,7 @@ export const i18n = createI18n({
     zh: {
       homeUx: homeUx.zh,
       imageLab: imageLab.zh,
+      hexUx: hexUx.zh,
       boardUx: boardUx.zh,
       flashUx: flashUx.zh,
       backupUx: backupUx.zh,
@@ -147,6 +151,7 @@ export const i18n = createI18n({
     tr: {
       homeUx: homeUx.tr,
       imageLab: imageLab.tr,
+      hexUx: hexUx.tr,
       boardUx: boardUx.tr,
       flashUx: flashUx.tr,
       backupUx: backupUx.tr,
@@ -169,6 +174,7 @@ export const i18n = createI18n({
     de: {
       homeUx: homeUx.de,
       imageLab: imageLab.de,
+      hexUx: hexUx.de,
       boardUx: boardUx.de,
       flashUx: flashUx.de,
       backupUx: backupUx.de,
@@ -191,6 +197,7 @@ export const i18n = createI18n({
     cs: {
       homeUx: homeUx.cs,
       imageLab: imageLab.cs,
+      hexUx: hexUx.cs,
       boardUx: boardUx.cs,
       flashUx: flashUx.cs,
       backupUx: backupUx.cs,
@@ -213,6 +220,7 @@ export const i18n = createI18n({
     es: {
       homeUx: homeUx.es,
       imageLab: imageLab.es,
+      hexUx: hexUx.es,
       boardUx: boardUx.es,
       flashUx: flashUx.es,
       backupUx: backupUx.es,
@@ -235,6 +243,7 @@ export const i18n = createI18n({
     vi: {
       homeUx: homeUx.vi,
       imageLab: imageLab.vi,
+      hexUx: hexUx.vi,
       boardUx: boardUx.vi,
       flashUx: flashUx.vi,
       backupUx: backupUx.vi,
