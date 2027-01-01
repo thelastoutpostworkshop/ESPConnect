@@ -5,6 +5,7 @@ import type { LittlefsDetails, LittlefsEntry, LittlefsUploadPayload } from '../t
 import type { InspectionReader, FilesystemReadResult, FilesystemEditor, FilesystemEdit, FilesystemView } from '../services/deviceBackend';
 import { SPIFFS_VIEWER_MAX_BYTES } from '../constants/filesystems';
 import { connectionLabel } from '../utils/connectionLabel';
+import { planVolumeOperation, type VolumeOperation } from '../utils/volumeTools';
 import { sectorSize } from '../utils/flashProgram';
 import { formatBytes } from '../utils/formatBytes';
 import { folderArchive, maxTextSize, selectedEntries, type Replacement } from '../utils/filesystemTools';
@@ -155,6 +156,13 @@ export function useFilesystemInspection(
     canRedo: history.canRedo,
     undoLast: () => stage('undo'),
     redoLast: () => stage('redo'),
+    allEntries: () => tree.files,
+    stageOperation(operation: VolumeOperation) {
+      return stage(async () => {
+        if (!cached || (operation.kind === 'newFile' && operation.folder !== tree.currentPath)) return;
+        return planVolumeOperation(tree.files, cached, expectedFormat, operation);
+      });
+    },
     exportImage() {
       const offset = state.selectedId;
       if (!editor || offset === null || !state.dirty || blocked.value || state.busy || state.saving) return;
@@ -164,11 +172,11 @@ export function useFilesystemInspection(
         state.error = t('filesystem.inspection.downloadFailed');
       }
     },
-    archive(paths?: string[]) {
+    archive(paths?: string[], parent = tree.currentPath) {
       if (!cached || blocked.value || state.busy || state.saving) return;
       try {
-        const bytes = folderArchive(tree.files, cached, tree.currentPath, paths);
-        const folder = tree.currentPath.split('/').at(-1)?.replace(/[^a-z0-9_-]+/gi, '_');
+        const bytes = folderArchive(tree.files, cached, parent, paths);
+        const folder = parent.split('/').at(-1)?.replace(/[^a-z0-9_-]+/gi, '_');
         actions.download(expected + (folder ? '-' + folder : '') + '.zip', bytes);
         state.error = null;
       } catch {
@@ -272,7 +280,8 @@ export function useFilesystemInspection(
     rename(path: string, name: string) {
       return stage(async () => {
         if (!validName(name)) throw new RangeError();
-        return [{ kind: 'rename', path, newPath: absolute(name) }];
+        const parent = path.slice(0, path.lastIndexOf('/') + 1);
+        return [{ kind: 'rename', path, newPath: parent + name }];
       });
     },
     remove(path: string) {

@@ -3908,6 +3908,50 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
   });
 }
 
+test('creates, copies, finds and moves a file within the local partition', async ({ page }) => {
+  await connect(page, 'lfs-usb');
+  const { panel, table } = await openFilesystem(page, 'LittleFS');
+  await expect(table).toContainText('hello.txt');
+  const dialog = page.getByRole('dialog');
+  await fsButton(panel, 'New file').click();
+  await dialog.getByRole('textbox', { name: 'File name' }).fill('demo.json');
+  const content = dialog.getByRole('textbox', { name: 'File contents' });
+  await content.fill('{');
+  await expect(fsButton(dialog, 'Create')).toBeDisabled();
+  await content.fill('{"ok":true}');
+  await fsButton(dialog, 'Create').click();
+  await expect(table).toContainText('demo.json');
+  await table.getByText('demo.json', { exact: true }).click({ button: 'right' });
+  await page.getByTestId('fs-copy').click();
+  const choose = async (folder: string) => {
+    await dialog.locator('.v-select').click();
+    await page.getByRole('option', { name: folder, exact: true }).click();
+  };
+  await choose('/assets');
+  await fsButton(dialog, 'Copy').click();
+  await expect(dialog).toHaveCount(0);
+  await fsButton(panel, 'File type').click();
+  await page.getByTestId('search-all-folders').click();
+  await panel.getByRole('textbox', { name: 'Filter files' }).fill('demo.json');
+  await expect(table.getByText('demo.json', { exact: true })).toHaveCount(2);
+  const nested = table.getByRole('row').filter({ hasText: '/assets' });
+  await nested.getByTestId('file-actions').click();
+  await page.getByTestId('fs-move').click();
+  await choose('/');
+  await expect(fsButton(dialog, 'Move')).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'New name' }).fill('demo2.json');
+  await fsButton(dialog, 'Move').click();
+  await expect(dialog).toHaveCount(0);
+  await panel.getByRole('textbox', { name: 'Filter files' }).fill('demo2');
+  expect(await downloadBytes(page, table, 'demo2.json')).toEqual(Buffer.from('{"ok":true}'));
+  await panel.getByTestId('partition-actions').click();
+  await page.getByTestId('volume-storage').click();
+  await expect(dialog).toContainText('/demo2.json');
+  await expect(dialog).toContainText('/assets/data.bin');
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+});
+
 test('previews adjacent files and compares a text draft with the original without a flash write', async ({ page }) => {
   await connect(page, 'lfs-usb');
   const { panel, table } = await openFilesystem(page, 'LittleFS');

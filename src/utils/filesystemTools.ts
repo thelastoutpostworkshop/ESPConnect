@@ -1,3 +1,4 @@
+import type { VolumeOperation } from './volumeTools';
 import { SPIFFS_TEXT_EXTENSIONS } from '../constants/filesystems';
 import type { LittlefsEntry, LittlefsUploadPayload } from '../types/littlefs';
 import { storeZip } from './partitionArchive';
@@ -13,7 +14,9 @@ export interface FileTools {
   upload(batch: LittlefsUploadPayload[], compare: (files: Replacement[]) => Promise<boolean>): Promise<unknown>;
   writeText(path: string, original: Uint8Array, bytes: Uint8Array): Promise<boolean | undefined>;
   removeMany(paths: string[]): void;
-  archive(paths?: string[]): void;
+  archive(paths?: string[], folder?: string): void;
+  allEntries(): LittlefsEntry[];
+  stageOperation(operation: VolumeOperation): Promise<boolean | undefined>;
   exportImage(): void;
 }
 

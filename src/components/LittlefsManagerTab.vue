@@ -33,6 +33,8 @@
             </v-btn>
           </template>
           <v-list density="compact">
+            <v-list-item v-if="fileTools" prepend-icon="mdi-chart-donut" data-testid="volume-storage" :title="t('volumeTools.storage')"
+              :disabled="locked || !inspectionDetails" @click="volumeToolsDialog?.storage()" />
             <v-list-item v-if="fileTools" prepend-icon="mdi-folder-zip-outline" :title="t('editorUx.folder')"
                 :disabled="locked || !files.length" @click="fileTools.archive()" />
             <v-list-item prepend-icon="mdi-upload" :title="t('filesystem.controls.restore')"
@@ -191,11 +193,16 @@
                   :variant="fileTypeFilter === 'all' ? 'text' : 'tonal'" />
               </template>
               <v-list density="compact">
+                <v-list-item :title="t('volumeTools.recursive')" :active="recursive" data-testid="search-all-folders"
+                  :prepend-icon="recursive ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'" @click="recursive = !recursive" />
+                <v-divider />
                 <v-list-item v-for="opt in fileFilterOptions" :key="opt.value" :active="opt.value === fileTypeFilter"
                   :title="opt.label" @click="fileTypeFilter = opt.value" />
               </v-list>
             </v-menu>
           </template>
+          <v-btn v-if="fileTools" variant="outlined" size="small" class="new-file" prepend-icon="mdi-file-plus-outline"
+            :disabled="!canEdit" @click="volumeToolsDialog?.newFile()">{{ t('volumeTools.newFile') }}</v-btn>
           <v-btn v-if="!flat" variant="outlined" size="small" class="new-folder" prepend-icon="mdi-folder-plus-outline"
             :disabled="readOnly || !hasClient || locked" @click="promptNewFolder">
             {{ t('filesystem.controls.newFolder') }}
@@ -206,6 +213,9 @@
             <input :key="pickerKey" type="file" multiple :disabled="readOnly || !hasClient || locked" @change="pickFiles" />
           </label>
         </div>
+        <v-chip v-if="recursive" class="mb-2 me-2" closable size="small" color="primary" @click:close="recursive = false">
+          {{ t('volumeTools.recursive') }}
+        </v-chip>
         <v-chip v-if="fileTools && fileTypeFilter !== 'all'" class="mb-2" closable size="small" @click:close="fileTypeFilter = 'all'">
           {{ getCategoryLabel(fileTypeFilter) }}
         </v-chip>
@@ -271,7 +281,7 @@
         </div>
         <v-data-table :fixed-header="!!fileTools" :headers="headers" :items="filteredFiles" :items-per-page-options="filesPerPageOptions"
            @contextmenu:row="contextMenu"
-          v-model="selected" :show-select="!!fileTools && !!files.length" item-value="path" select-strategy="all"
+          v-model="selected" :show-select="!!fileTools && !recursive && !!files.length" item-value="path" select-strategy="all"
           v-model:items-per-page="filesPerPage" v-model:page="filesPage" density="compact" class="filesystem-table mt-2">
           <template v-if="inspectionMode" #no-data>{{ emptyMessage }}</template>
           <template #item.name="{ item }">
@@ -281,6 +291,7 @@
                 :aria-label="item.type === 'dir' ? item.name : previewLabel(item.name) + ' ' + item.name"
                 :disabled="locked || (item.type === 'file' && !isViewable(item.name))" @click="openEntry(item)">
                 <bdi>{{ item.name }}</bdi>
+                <small v-if="recursive" class="d-block text-medium-emphasis"><bdi>{{ parentFolder(item.path) }}</bdi></small>
               </button>
               <v-chip v-if="rowChanges.has(item.path)" :color="rowChanges.get(item.path) === 'added' ? 'success' : 'warning'"
                 variant="tonal" size="x-small" label>
@@ -303,7 +314,7 @@
                 :aria-label="t('filesystem.actions.download', { file: item.name })" @click="emit('download-file', item.path)" />
               <v-btn v-else-if="fileTools" icon="mdi-folder-zip-outline" variant="text" size="small"
                 :disabled="locked" :aria-label="t('editorUx.zipFolder', { file: item.name })"
-                :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path])" />
+                :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path], parentFolder(item.path))" />
               <v-menu v-if="fileTools" :model-value="menuPath === item.path" :target="menuPath === item.path ? menuPoint : undefined"
                 location="bottom end" @update:model-value="setMenu(item.path, $event)">
                 <template #activator="{ props: toggle }">
@@ -319,7 +330,13 @@
                   <v-list-item v-if="item.type === 'file'" prepend-icon="mdi-download-outline"
                     :title="t('filesystem.actions.download', { file: item.name })" @click="emit('download-file', item.path)" />
                   <v-list-item v-else prepend-icon="mdi-folder-zip-outline"
-                    :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path])" />
+                    :title="t('editorUx.zipFolder', { file: item.name })" @click="fileTools.archive([item.path], parentFolder(item.path))" />
+                  <template v-if="hasClient">
+                    <v-list-item prepend-icon="mdi-content-copy" data-testid="fs-copy"
+                      :title="t('volumeTools.copyItem', { file: item.name })" :disabled="!canEdit" @click="volumeToolsDialog?.transfer(item.path, false)" />
+                    <v-list-item prepend-icon="mdi-folder-move-outline" data-testid="fs-move"
+                      :title="t('volumeTools.moveItem', { file: item.name })" :disabled="!canEdit" @click="volumeToolsDialog?.transfer(item.path, true)" />
+                  </template>
                   <template v-if="hasClient && (!flat || item.type === 'file')">
                     <v-list-item prepend-icon="mdi-rename-box-outline" data-testid="fs-rename"
                       :title="t('filesystem.edit.renameItem', { file: item.name })" :disabled="readOnly || locked" @click="promptRename(item)" />
@@ -387,6 +404,8 @@
     </div>
 
     <input ref="restoreInput" type="file" class="d-none" @change="handleRestoreFile" />
+    <VolumeToolsDialog v-if="fileTools" ref="volumeToolsDialog" :tools="fileTools" :current-path="currentPath"
+      :busy="locked" :read-only="readOnly || !hasClient" :error="error" :fs-label="fsLabel" :selected-partition-id="selectedPartitionId" />
     <FilesystemPreviewPanel v-if="fileTools" ref="previewPanel" :tools="fileTools" :busy="locked"
       :files="filteredFiles" :resolve-preview="getPreviewInfo" :editable="hasClient && !readOnly"
       @download="path => emit('download-file', path)" @edit="path => editorDialog?.edit(path)" />
@@ -462,6 +481,7 @@ import { useI18n } from 'vue-i18n';
 import type { DataTableHeader } from 'vuetify';
 import type { PendingChange } from '../utils/filesystemChanges';
 import { textFile, type FileTools } from '../utils/filesystemTools';
+import VolumeToolsDialog from './VolumeToolsDialog.vue';
 import FilesystemPreviewPanel from './FilesystemPreviewPanel.vue';
 import FilesystemEditorDialog from './FilesystemEditorDialog.vue';
 import type {
@@ -579,6 +599,7 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const detailsOpen = ref(false);
 const reviewOpen = ref(false);
+const volumeToolsDialog = ref<InstanceType<typeof VolumeToolsDialog> | null>(null);
 const previewPanel = ref<InstanceType<typeof FilesystemPreviewPanel> | null>(null);
 const editorDialog = ref<InstanceType<typeof FilesystemEditorDialog> | null>(null);
 const selected = ref<string[]>([]);
@@ -624,9 +645,12 @@ const FALLBACK_IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg'];
 const FALLBACK_AUDIO_EXT = ['mp3', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac', 'weba', 'webm'];
 const FILE_FILTER_CATEGORIES: Array<Exclude<FileCategory, 'all'>> = ['text', 'image', 'audio', 'other'];
 const getCategoryLabel = (category: FileCategory): string => t(`filesystem.fileCategory.${category}`);
+const recursive = ref(false);
+const searchEntries = computed(() => recursive.value && props.fileTools ? props.fileTools.allEntries() : props.files);
+const parentFolder = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/';
 const fileFilterOptions = computed<FileFilterOption[]>(() => {
   const counts: Partial<Record<Exclude<FileCategory, 'all'>, number>> = {};
-  for (const file of props.files) {
+  for (const file of searchEntries.value) {
     const category = getFileCategory(file.name);
     counts[category] = (counts[category] ?? 0) + 1;
   }
@@ -634,7 +658,7 @@ const fileFilterOptions = computed<FileFilterOption[]>(() => {
   const options: FileFilterOption[] = [
     {
       value: 'all',
-      label: `${getCategoryLabel('all')} (${props.files.length})`,
+      label: `${getCategoryLabel('all')} (${searchEntries.value.length})`,
     },
   ];
 
@@ -696,18 +720,18 @@ const loadCancelledMessageText = computed(() =>
 
 const filteredFiles = computed(() => {
   const term = fileSearch.value?.trim().toLowerCase();
-  return props.files.filter(file => {
+  return searchEntries.value.filter(file => {
     if (fileTypeFilter.value !== 'all' && getFileCategory(file.name) !== fileTypeFilter.value) return false;
-    if (term && !file.name.toLowerCase().includes(term)) return false;
+    if (term && !(recursive.value ? file.path : file.name).toLowerCase().includes(term)) return false;
     return true;
   });
 });
 
 const fileCountLabel = computed(() => {
-  const total = props.files.length;
+  const total = searchEntries.value.length;
   const filtered = filteredFiles.value.length;
   if (!total) return t('filesystem.filterCount.noFiles');
-  if (filtered === total) return t(props.files.some(item => item.type === 'dir') ? 'filesUx.items' : 'filesystem.filterCount.all', { count: total });
+  if (filtered === total) return t(searchEntries.value.some(item => item.type === 'dir') ? 'filesUx.items' : 'filesystem.filterCount.all', { count: total });
   return t('filesystem.filterCount.partial', { filtered, total });
 });
 
@@ -726,11 +750,12 @@ watch([() => props.selectedPartitionId, () => props.currentPath, inspectionForma
   uploadFile.value = null;
   newFolderDialog.value = false;
   fileSearch.value = '';
+  recursive.value = false;
   fileTypeFilter.value = 'all';
   filesPage.value = 1;
 });
 
-watch([fileSearch, fileTypeFilter, () => props.files, () => props.currentPath], () => {
+watch([fileSearch, fileTypeFilter, recursive, () => props.files, () => props.currentPath], () => {
   selected.value = [];
   filesPage.value = 1;
 });
@@ -763,8 +788,11 @@ watch([locked, filteredFiles, filesPage], () => setMenu(menuPath.value, false));
 
 function openEntry(item: LittlefsEntry) {
   if (locked.value) return;
-  if (item.type === 'dir') emit('navigate', item.path);
-  else if (props.fileTools) previewPanel.value?.open(item.path, getPreviewInfo(item.name));
+  if (item.type === 'dir') {
+    recursive.value = false;
+    fileSearch.value = '';
+    emit('navigate', item.path);
+  } else if (props.fileTools) previewPanel.value?.open(item.path, getPreviewInfo(item.name));
   else if (isViewable(item.name)) emit('view-file', item.path);
 }
 
@@ -783,7 +811,7 @@ const error = computed(() => props.error || null);
 const flat = computed(() => props.inspectionMode && props.fsLabel === 'SPIFFS');
 const readOnly = computed(() => props.readOnly);
 const emptyMessage = computed(() => {
-  if (props.files.length) return t('filesystem.noMatches');
+  if (searchEntries.value.length) return t('filesystem.noMatches');
   if (props.inspectionDetails) return t('filesystem.filterCount.noFiles');
   if (props.fsLabel === 'SPIFFS') return t('filesystemStatus.spiffs');
   return t(props.fsLabel === 'FATFS' ? 'filesystemStatus.fatfs' : 'filesystemStatus.littlefs');

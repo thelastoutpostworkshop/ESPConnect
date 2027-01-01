@@ -24,6 +24,7 @@ import { recoveryUx } from '../locales/recoveryUx';
 import { serialUx } from '../locales/serialUx';
 import { binaryUx } from '../locales/binaryUx';
 import { previewUx } from '../locales/previewUx';
+import { volumeTools } from '../locales/volumeTools';
 const STORAGE_KEY = 'espconnect-language';
 export const supportedLocales = ['en', 'fr', 'zh', 'tr', 'de', 'cs', 'es', 'vi'] as const;
 export type SupportedLocale = (typeof supportedLocales)[number];
@@ -91,6 +92,7 @@ export const i18n = createI18n({
       serialUx: serialUx.en,
       binaryUx: binaryUx.en,
       previewUx: previewUx.en,
+      volumeTools: volumeTools.en,
       ...en,
       $vuetify: vuetifyEn,
     },
@@ -110,6 +112,7 @@ export const i18n = createI18n({
       serialUx: serialUx.fr,
       binaryUx: binaryUx.fr,
       previewUx: previewUx.fr,
+      volumeTools: volumeTools.fr,
       ...fr,
       $vuetify: vuetifyFr,
     },
@@ -129,6 +132,7 @@ export const i18n = createI18n({
       serialUx: serialUx.zh,
       binaryUx: binaryUx.zh,
       previewUx: previewUx.zh,
+      volumeTools: volumeTools.zh,
       ...zh,
       $vuetify: vuetifyZhHans,
     },
@@ -148,6 +152,7 @@ export const i18n = createI18n({
       serialUx: serialUx.tr,
       binaryUx: binaryUx.tr,
       previewUx: previewUx.tr,
+      volumeTools: volumeTools.tr,
       ...tr,
       $vuetify: vuetifyTr,
     },
@@ -167,6 +172,7 @@ export const i18n = createI18n({
       serialUx: serialUx.de,
       binaryUx: binaryUx.de,
       previewUx: previewUx.de,
+      volumeTools: volumeTools.de,
       ...de,
       $vuetify: vuetifyDe,
     },
@@ -186,6 +192,7 @@ export const i18n = createI18n({
       serialUx: serialUx.cs,
       binaryUx: binaryUx.cs,
       previewUx: previewUx.cs,
+      volumeTools: volumeTools.cs,
       ...cs,
       $vuetify: vuetifyCs,
     },
@@ -205,6 +212,7 @@ export const i18n = createI18n({
       serialUx: serialUx.es,
       binaryUx: binaryUx.es,
       previewUx: previewUx.es,
+      volumeTools: volumeTools.es,
       ...es,
       $vuetify: vuetifyEs,
     },
@@ -224,6 +232,7 @@ export const i18n = createI18n({
       serialUx: serialUx.vi,
       binaryUx: binaryUx.vi,
       previewUx: previewUx.vi,
+      volumeTools: volumeTools.vi,
       ...vi,
       $vuetify: vuetifyVi,
     },
