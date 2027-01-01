@@ -8,13 +8,8 @@
     </v-alert>
 
     <div class="volume-header">
-      <div class="filesystem-manager__controls">
-        <h2>{{ compact ? fsLabel : partitionHeading }}</h2>
-        <v-select :items="partitions" item-title="label" item-value="id" density="compact" hide-details
-          class="filesystem-partition-select" :label="compact ? undefined : t('filesystem.partitionSelectLabel')"
-          :aria-label="t('filesystem.partitionSelectLabel')"
-          :model-value="selectedPartitionId" :disabled="loading || busy || saving || !partitions.length"
-          @update:model-value="value => emit('select-partition', value)" />
+      <FilesystemPartitionHeader :fs="fsLabel" :partitions="partitions" :selected-id="selectedPartitionId"
+        :disabled="locked" :dirty="dirty" :compact="compact" @select="emit('select-partition', $event)">
         <v-btn color="primary" variant="tonal" :disabled="!hasPartition || loading || busy || saving"
           :title="localOnly ? undefined : t('filesUx.refresh')" @click="emit('refresh')">
           <v-icon :start="!compact">mdi-refresh</v-icon>
@@ -56,7 +51,7 @@
           <v-icon start>mdi-content-save-outline</v-icon>
           {{ t('filesystem.controls.save') }}
         </v-btn>
-      </div>
+      </FilesystemPartitionHeader>
       <v-alert v-if="!fileTools && !backupDone" type="warning" variant="tonal" density="compact" border="start">
         {{ t('filesystem.backupReminder', {
           backup: t('filesystem.controls.backup'),
@@ -498,6 +493,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { useDisplay } from 'vuetify';
 import { useI18n } from 'vue-i18n';
+import FilesystemPartitionHeader from './FilesystemPartitionHeader.vue';
 import type { DataTableHeader } from 'vuetify';
 import type { PendingChange } from '../utils/filesystemChanges';
 import { textFile, type FileTools } from '../utils/filesystemTools';
@@ -551,7 +547,6 @@ const props = withDefaults(
     isFileViewable?: FilePreviewInfoResolver;
     getFilePreviewInfo?: FilePreviewInfoResolver | null;
     fsLabel?: string;
-    partitionTitle?: string;
     loadCancelled?: boolean;
     loadCancelledMessage?: string;
     readOnlyMessage?: string;
@@ -588,7 +583,6 @@ const props = withDefaults(
     isFileViewable: () => false,
     getFilePreviewInfo: null,
     fsLabel: 'LittleFS',
-    partitionTitle: '',
     loadCancelled: false,
     loadCancelledMessage: '',
     readOnlyMessage: '',
@@ -659,6 +653,7 @@ function handleShortcut(event: KeyboardEvent) {
 
 const detailsOpen = ref(false);
 const reviewOpen = ref(false);
+defineExpose({ reviewChanges() { if (props.pending.length) reviewOpen.value = true; } });
 const volumeToolsDialog = ref<InstanceType<typeof VolumeToolsDialog> | null>(null);
 const fileTable = ref<{ sortedItems: LittlefsEntry[] } | null>(null);
 const previewPanel = ref<InstanceType<typeof FilesystemPreviewPanel> | null>(null);
@@ -738,13 +733,6 @@ const fileFilterOptions = computed<FileFilterOption[]>(() => {
   return options;
 });
 
-const partitionHeading = computed(() => {
-  const sizeLabel = props.partitionTitle?.trim();
-  const base = props.partitionTitle?.trim() || t('filesystem.partitionTitle', { fs: props.fsLabel });
-  return sizeLabel
-    ? t('filesystem.partitionTitleWithSize', { base, size: sizeLabel })
-    : base;
-});
 const hasPartition = computed(() => props.hasPartition);
 const hasClient = computed(() => props.hasClient);
 const atRoot = computed(() => props.currentPath === '/' || props.currentPath === '');
@@ -1228,19 +1216,6 @@ function confirmNewFolder(): void {
   }
 }
 
-.filesystem-partition-select {
-  flex: 0 1 190px;
-  margin-inline-end: auto;
-  min-width: min(165px, 100%);
-}
-
-.filesystem-manager__controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .filesystem-load-cancelled {
   margin-bottom: 0;
 }
@@ -1326,8 +1301,6 @@ function confirmNewFolder(): void {
 @container (max-width: 650px) {
   .volume-header { padding: 10px; }
   .filesystem-manager h2 { font-size: 1rem; }
-  .filesystem-partition-select { flex: 1 1 130px; min-width: 115px; }
-  .filesystem-manager__controls .v-btn { min-width: 36px; padding-inline: 8px; }
   .volume-summary { gap: 4px 8px; font-size: .8rem; }
   .volume-summary > .v-progress-linear { max-width: none; }
   .filesystem-usage > .v-progress-linear { flex-basis: 100%; max-width: none; }
@@ -1450,14 +1423,10 @@ function confirmNewFolder(): void {
   .explorer .filesystem-pathbar { gap: 4px; }
   .explorer .file-search { flex: 1 1 calc(100% - 50px); order: 1; }
   .explorer .file-filter { order: 2; }
-  .explorer .filesystem-manager__controls { gap: 4px; }
   .explorer .filesystem-pathbar > .v-btn { min-height: 36px; }
   .explorer .browser-body .file-name, .explorer .path-part { min-height: 36px; }
   .filesystem-manager:not(.explorer) .filesystem-table :deep(tr > :is(th, td)) { padding-inline: 4px; }
   .filesystem-manager:not(.explorer) .filesystem-table__actions { flex-wrap: wrap; gap: 0; max-width: 88px; }
-  .explorer .filesystem-manager__controls .v-btn { min-width: 36px; padding-inline: 4px; }
-  .explorer .filesystem-partition-select { flex: 1 1 96px; min-width: 92px; }
-  .explorer .filesystem-manager__controls h2 { margin-right: 4px; }
   .explorer .volume-summary { gap: 5px 8px; }
   .explorer .filesystem-usage { font-size: .75rem; flex: 1 1 190px; }
   .explorer .browser-body { padding: 7px 9px; }

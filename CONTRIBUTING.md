@@ -128,6 +128,8 @@ Opening **LittleFS Tools**, **FATFS Tools** or **SPIFFS Tools** automatically lo
 
 Each filesystem tab offers only matching volumes detected at connection time. A LittleFS volume under a SPIFFS subtype still appears in LittleFS Tools. Each tab remembers its own selection. A recognized mismatch on a later read clears the old listing. Disconnect and reconnect to refresh the detected formats after reformatting a volume.
 
+When a tool can open more than one partition, its grey sidebar badge shows the count. The header lists the partitions by name. Hover over a tab to see its format, size and flash offset. On a narrow screen, open **+N more** to see the remaining partitions. The selected tab stays visible. If there is only one partition, its name appears in the heading.
+
 Opening folders, previewing files, downloading and returning to a loaded tab use the snapshot without further resets. Choose **Read** to refresh it or retry after cancellation or a format error. Starting a refresh or selecting another partition clears that tab’s snapshot. A cancelled or failed read leaves no partial results. Disconnecting clears all snapshots. Use synthetic files in screenshots and tests.
 
 **Editing a filesystem**
@@ -140,7 +142,9 @@ Use **Add files** to stage one or more files, drop a folder anywhere in the expl
 
 Open the filter menu beside search and choose **Search all folders** to match paths throughout the partition. Results show the parent folder. Multi-select is available when browsing one folder. On a phone, open search first.
 
-The sidebar badge counts pending changes for each loaded volume. The change bar offers **Review changes**, export and the next backup or save step. Each undo or redo operates on one local action, including a batch upload. Review also supports individual file undo and discarding the whole draft. History holds up to 32 steps or 16 MiB of changed sectors per loaded volume. Reading a new snapshot, disconnecting or saving successfully clears its history.
+An orange dot marks the partition with unsaved edits. The orange sidebar badge counts pending changes. When switching partitions from the explorer or the partition table, **Cancel** keeps your current view and **Review changes** opens the existing draft. **Discard and switch** drops the local edits and reads the selected partition without writing to flash.
+
+The change bar offers **Review changes**, export and the next backup or save step. Each undo or redo operates on one local action, including a batch upload. Review also supports individual file undo and discarding the whole draft. History holds up to 32 steps or 16 MiB of changed sectors per loaded volume. Reading a new snapshot, disconnecting or saving successfully clears its history.
 
 With focus in the explorer, press **/** or **Ctrl+F** to search, **Ctrl+Z** to undo and **Ctrl+Shift+Z** to redo. On macOS use Command in place of Ctrl. Text fields keep native undo and redo. In the editor press **Ctrl+Enter** or **Command+Enter** to stage a valid change.
 

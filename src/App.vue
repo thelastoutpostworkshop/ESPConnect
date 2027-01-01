@@ -14,8 +14,15 @@
           :active="activeTab === item.value" :disabled="item.disabled" class="app-drawer__list-item" rounded="lg"
           @click="!item.disabled && visitSection(item.value)">
           <v-list-item-title>{{ item.title }}</v-list-item-title>
-          <template v-if="pendingCounts[item.value]" #append>
-            <v-chip size="x-small" color="warning" :aria-label="t('filesUx.review', { count: pendingCounts[item.value] })">
+          <template v-if="partitionCounts[item.value] > 1 || pendingCounts[item.value]" #append>
+            <v-chip v-if="partitionCounts[item.value] > 1" size="x-small" data-testid="partition-count"
+              :aria-label="t('filesUx.partitionCount', { count: partitionCounts[item.value] })"
+              :title="t('filesUx.partitionCount', { count: partitionCounts[item.value] })">
+              {{ partitionCounts[item.value] }}
+            </v-chip>
+            <v-chip v-if="pendingCounts[item.value]" class="ms-1" size="x-small" color="warning"
+              :title="t('filesUx.review', { count: pendingCounts[item.value] })"
+              :aria-label="t('filesUx.review', { count: pendingCounts[item.value] })">
               {{ pendingCounts[item.value] }}
             </v-chip>
           </template>
@@ -215,7 +222,7 @@
             </v-window-item>
 
             <v-window-item value="spiffs">
-              <LittlefsManagerTab v-if="espstubTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
+              <LittlefsManagerTab ref="spiffsPanel" v-if="espstubTrial && connected && spiffsAvailable" :partitions="spiffsPartitions"
                 :selected-partition-id="spiffsState.selectedId" :files="spiffsVisibleFiles" :current-path="spiffsTree.currentPath"
                 :last-read-at="spiffsState.lastReadAt" :pending="spiffsPending" @undo="spiffsEdits.undo"
                 :loading="spiffsState.loading" :busy="inspectionBusy || spiffsState.busy" inspection-mode fs-label="SPIFFS"
@@ -228,7 +235,7 @@
                 :inspection-details="spiffsInspectionDetails" :has-partition="hasSpiffsPartitionSelected"
                 :error="spiffsInspectionError || spiffsState.error" :load-cancelled="spiffsState.loadCancelled"
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
-                @select-partition="id => selectInspectedSpiffs(normalizePartitionId(id))"
+                @select-partition="handleSelectSpiffsPartition"
                 @refresh="readInspectedSpiffs(inspectionBaud, spiffsSelectedPartition?.label)"
                 @navigate="navigateInspectedSpiffs" @navigate-up="navigateInspectedSpiffsUp"
                 @download-file="handleSpiffsDownloadFile" @view-file="handleSpiffsView" />
@@ -252,7 +259,7 @@
             </v-window-item>
 
             <v-window-item value="littlefs">
-              <LittlefsManagerTab v-if="connected && littleFsAvailable" :partitions="littleFsPartitions"
+              <LittlefsManagerTab ref="littlefsPanel" v-if="connected && littleFsAvailable" :partitions="littleFsPartitions"
                 :selected-partition-id="littlefsState.selectedId" :files="littlefsVisibleFiles"
                 :last-read-at="littlefsState.lastReadAt" :pending="littlefsPending" @undo="littlefsEdits.undo"
                 :current-path="littlefsState.currentPath" :status="littlefsState.status"
@@ -265,7 +272,6 @@
                 :disk-version="littlefsState.diskVersion" :format-disk-version="littlefsFormatDiskVersion"
                 :upload-blocked="littlefsState.uploadBlocked" :upload-blocked-reason="littlefsState.uploadBlockedReason"
                 fs-label="LittleFS" :load-cancelled="littlefsState.loadCancelled"
-                :partition-title="espstubTrial ? undefined : 'LittleFS Partition'"
                 empty-state-message="No LittleFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="handleSelectLittlefsPartition" @refresh="handleRefreshLittlefs"
@@ -284,7 +290,7 @@
             </v-window-item>
 
             <v-window-item value="fatfs">
-              <LittlefsManagerTab v-if="connected && fatfsAvailable" :partitions="fatfsPartitions"
+              <LittlefsManagerTab ref="fatfsPanel" v-if="connected && fatfsAvailable" :partitions="fatfsPartitions"
                 :selected-partition-id="fatfsState.selectedId" :files="fatfsVisibleFiles"
                 :last-read-at="fatfsState.lastReadAt" :pending="fatfsPending" @undo="fatfsEdits.undo"
                 :current-path="fatfsState.currentPath" :status="fatfsState.status" :loading="fatfsState.loading"
@@ -299,7 +305,7 @@
                 :load-cancelled-message="t('filesystem.loadCancelled', {
                   fs: 'FATFS',
                   action: t('filesystem.controls.read'),
-                })" fs-label="FATFS" :partition-title="espstubTrial ? undefined : 'FATFS Partition'"
+                })" fs-label="FATFS"
                 empty-state-message="No FATFS files found. Read the partition or upload to begin."
                 :is-file-viewable="isViewableSpiffsFile" :get-file-preview-info="resolveSpiffsViewInfo"
                 @select-partition="handleSelectFatfsPartition" @refresh="handleRefreshFatfs" @backup="espstubTrial ? fatfsEdits.backup() : handleFatfsBackup()"
@@ -396,7 +402,7 @@
           :confirm="showConfirmation" :download="saveBinaryFile" @close="creationTarget = null"
           @saving="setCreationBusy" @saved="filesystemCreated" @changed="creationTargetChanged"
           @failed="filesystemActions.failed" />
-        <v-dialog :model-value="confirmationDialog.visible" max-width="420" @update:model-value="value => {
+        <v-dialog :model-value="confirmationDialog.visible" :max-width="confirmationDialog.onReview ? 540 : 420" @update:model-value="value => {
           if (!value) resolveConfirmation(false);
         }">
           <v-card>
@@ -412,10 +418,12 @@
                 {{ confirmationDialog.message }}
               </div>
             </v-card-text>
-            <v-card-actions>
-              <v-spacer />
+            <v-card-actions class="flex-wrap justify-end">
               <v-btn variant="text" @click="resolveConfirmation(false)">
                 {{ confirmationDialog.cancelText || t('dialogs.cancel') }}
+              </v-btn>
+              <v-btn v-if="confirmationDialog.onReview" color="primary" variant="text" @click="reviewBeforeSwitch">
+                {{ t('filesUx.reviewChanges') }}
               </v-btn>
               <v-btn :color="confirmationDialog.destructive ? 'error' : 'primary'" variant="tonal"
                 @click="resolveConfirmation(true)">
@@ -853,7 +861,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import DeviceInfoTab from './components/DeviceInfoTab.vue';
@@ -931,7 +939,7 @@ import { PWM_TABLE } from './utils/pwm-capabilities-table';
 import { parseNvsPartition, type NvsViewResult } from './lib/nvs/nvsParser';
 import type { AppPartitionMetadata, RecordedOta } from './types/app-partitions';
 import type { DeviceDetails, DeviceFact, DeviceFactGroup } from './types/device-details';
-import type { FilePreviewInfo } from './types/filesystem';
+import type { FilePreviewInfo, FilesystemPartitionOption } from './types/filesystem';
 import type { LittlefsDiskVersionFormatter, LittlefsEntry, LittlefsEntryType, LittlefsUploadPayload } from './types/littlefs';
 import type { FormattedPartitionRow, PartitionSegment, PartitionTableEntry, UnusedFlashSummary } from './types/partitions';
 import type { SerialMonitorError } from './types/serial-monitor';
@@ -950,7 +958,7 @@ import type {
 
 type LittlefsWasmModule = typeof import('./wasm/littlefs/index.js');
 type FatfsWasmModule = typeof import('./wasm/fatfs/index.js');
-type FilesystemPartition = { id: number; label: string; offset: number; size: number; sizeText: string };
+type FilesystemPartition = FilesystemPartitionOption & { id: number; sizeText: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -1403,16 +1411,14 @@ async function refreshLittlefsListing() {
 }
 
 // Select a LittleFS partition and trigger a load.
-function handleSelectLittlefsPartition(partitionId: string | number | null) {
+async function handleSelectLittlefsPartition(partitionId: string | number | null) {
   if (littlefsState.loading || littlefsState.busy || littlefsState.saving) {
     return;
   }
   const id = normalizePartitionId(partitionId);
-  if (espstubTrial) {
-    selectInspectedLittlefs(id);
-    return;
-  }
-  if (id === littlefsState.selectedId) return;
+  if (id === null || id === littlefsState.selectedId) return;
+  if (espstubTrial) return selectInspectedLittlefs(id);
+  if (littlefsState.dirty && !await confirmPartitionSwitch('littlefs', id)) return;
   resetLittlefsState();
   littlefsState.selectedId = id;
   littlefsState.currentPath = '/';
@@ -2226,16 +2232,14 @@ async function refreshFatfsListing() {
 }
 
 // Select a FATFS partition and trigger a load.
-function handleSelectFatfsPartition(partitionId: string | number | null) {
+async function handleSelectFatfsPartition(partitionId: string | number | null) {
   if (fatfsState.loading || fatfsState.busy || fatfsState.saving) {
     return;
   }
   const id = normalizePartitionId(partitionId);
-  if (espstubTrial) {
-    selectInspectedFatfs(id);
-    return;
-  }
-  if (id === fatfsState.selectedId) return;
+  if (id === null || id === fatfsState.selectedId) return;
+  if (espstubTrial) return selectInspectedFatfs(id);
+  if (fatfsState.dirty && !await confirmPartitionSwitch('fatfs', id)) return;
   resetFatfsState();
   fatfsState.selectedId = id;
   fatfsState.currentPath = '/';
@@ -3500,12 +3504,14 @@ async function handleReadNvs() {
 }
 
 // Select a SPIFFS partition and trigger a load.
-function handleSelectSpiffsPartition(partitionId: string | number | null) {
+async function handleSelectSpiffsPartition(partitionId: string | number | null) {
   if (spiffsState.loading || spiffsState.busy || spiffsState.saving) {
     return;
   }
   const id = normalizePartitionId(partitionId);
-  if (id === spiffsState.selectedId) return;
+  if (id === null || id === spiffsState.selectedId) return;
+  if (espstubTrial) return selectInspectedSpiffs(id);
+  if (spiffsState.dirty && !await confirmPartitionSwitch('spiffs', id)) return;
   resetSpiffsState();
   spiffsState.selectedId = id;
   spiffsState.status = 'Loading SPIFFS...';
@@ -4032,6 +4038,7 @@ type SetBaudOptions = {
 };
 
 type ConfirmationOptions = {
+  onReview?: () => void;
   ranges?: FlashRange[];
   title?: string;
   message?: string;
@@ -4509,6 +4516,7 @@ const filesystemDirty = computed(() => espstubTrial && (spiffsState.dirty || lit
 const creatingFilesystem = ref(false);
 const filesystemSaving = computed(() => espstubTrial && (creatingFilesystem.value || spiffsState.saving || littlefsState.saving || fatfsState.saving));
 const filesystemActions = {
+  confirmSwitch: confirmPartitionSwitch,
   canSave: () => !offline.value && !protectedMode.value,
   confirm: showConfirmation,
   maintenance: maintenanceBusy,
@@ -4597,7 +4605,7 @@ const nvsSelectedPartition = computed(() =>
 const hasNvsPartitionSelected = computed(() =>
   Boolean(nvsSelectedPartition.value) && (!espstubTrial || (!appMetadataLoading.value && !filesystemLoading.value)),
 );
-const spiffsPartitions = computed(() =>
+const spiffsPartitions = computed<FilesystemPartition[]>(() =>
   partitionTable.value
     .filter(entry => espstubTrial
       ? entry.detectedFilesystem === 'spiffs' && inspectionReader.value?.canReadFilesystem(entry.offset, 'spiffs')
@@ -4624,7 +4632,7 @@ const spiffsSelectedPartition = computed(() =>
 );
 const hasSpiffsPartitionSelected = computed(() => Boolean(spiffsSelectedPartition.value));
 
-const littleFsPartitions = computed(() =>
+const littleFsPartitions = computed<FilesystemPartition[]>(() =>
   partitionTable.value
     .filter(entry => {
       // ESP-IDF projects often store LittleFS under the SPIFFS subtype.
@@ -4643,6 +4651,7 @@ const littleFsPartitions = computed(() =>
     .map(entry => ({
       id: entry.offset,
       label: entry.label?.trim() || 'LittleFS',
+      diskVersion: entry.diskVersion,
       offset: entry.offset,
       size: entry.size,
       sizeText: formatBytes(entry.size) ?? `${entry.size} bytes`,
@@ -4657,7 +4666,7 @@ const fatfsVisibleFiles = computed(() => {
   const base = normalizeFsPath(fatfsState.currentPath || '/');
   return fatfsState.files.filter(entry => isDirectChildPath(entry.path, base));
 });
-const fatfsPartitions = computed(() =>
+const fatfsPartitions = computed<FilesystemPartition[]>(() =>
   partitionTable.value
     .filter(entry => {
       if (espstubTrial) return entry.detectedFilesystem === 'fatfs' && inspectionReader.value?.canReadFilesystem(entry.offset, 'fatfs');
@@ -4677,6 +4686,7 @@ const fatfsPartitions = computed(() =>
     .map(entry => ({
       id: entry.offset,
       label: entry.label?.trim() || 'FATFS',
+      fatBits: entry.fatBits,
       offset: entry.offset,
       size: entry.size,
       sizeText: formatBytes(entry.size) ?? `${entry.size} bytes`,
@@ -4715,6 +4725,7 @@ const monitorBuffer = new MonitorBuffer(20000);
 let monitorFlushHandle: ReturnType<typeof setTimeout> | number | null = null;
 let monitorFlushUsingAnimationFrame = false;
 const confirmationDialog = reactive({
+  onReview: undefined as ConfirmationOptions['onReview'],
   ranges: [] as FlashRange[],
   visible: false,
   title: '',
@@ -4828,6 +4839,11 @@ const sessionLogRef = ref<SessionLogTabRef | null>(null);
 // ESP8266 has no ESP-IDF table. A blank ESP32 still has a Partitions view.
 const noIdfLayout = computed(() => offline.value ? offline.value.kind !== 'backup' :
   espstubTrial && chipDetails.value?.name === 'ESP8266');
+const partitionCounts = computed<Record<string, number>>(() => ({
+  spiffs: spiffsPartitions.value.length,
+  littlefs: littleFsPartitions.value.length,
+  fatfs: fatfsPartitions.value.length,
+}));
 const pendingCounts = computed<Record<string, number>>(() => ({
   spiffs: spiffsPending.value.length,
   littlefs: littlefsPending.value.length,
@@ -4923,27 +4939,55 @@ const rowActionBlocked = computed(() => !connected.value || busy.value || inspec
   flashInProgress.value || appMetadataLoading.value || filesystemLoading.value || filesystemSaving.value || nvsState.loading ||
   spiffsState.busy || littlefsState.busy || fatfsState.busy);
 
+const filesystemPanels = {
+  spiffs: useTemplateRef('spiffsPanel'),
+  littlefs: useTemplateRef('littlefsPanel'),
+  fatfs: useTemplateRef('fatfsPanel'),
+};
+
+function reviewBeforeSwitch() {
+  const review = confirmationDialog.onReview;
+  resolveConfirmation(false);
+  review?.();
+}
+
+// Both the partition table and the explorer must leave the draft intact on Review or Cancel.
+async function confirmPartitionSwitch(tab: keyof typeof filesystemPanels, offset: number) {
+  const [state, parts] = ({
+    spiffs: [spiffsState, spiffsPartitions],
+    littlefs: [littlefsState, littleFsPartitions],
+    fatfs: [fatfsState, fatfsPartitions],
+  } as const)[tab];
+  const current = parts.value.find(part => part.id === state.selectedId);
+  const target = parts.value.find(part => part.id === offset);
+  if (!current || !target || confirmationDialog.visible) return false;
+  const stillCurrent = () => !rowActionBlocked.value && state.selectedId === current.id
+    && parts.value.includes(current) && parts.value.includes(target);
+  const discard = await showConfirmation({
+    title: t('filesystem.unsavedChanges'),
+    message: t('filesUx.switchWarning', { from: current.label, to: target.label }),
+    confirmText: t('filesUx.discardSwitch'), cancelText: t('dialogs.cancel'), destructive: true,
+    onReview() {
+      if (!stillCurrent()) return;
+      visitSection(tab);
+      nextTick(() => filesystemPanels[tab].value?.reviewChanges());
+    },
+  });
+  return discard && stillCurrent();
+}
+
 async function openPartitionTool(offset: number) {
   const tab = partitionTargets.value.get(offset);
   if (!tab || rowActionBlocked.value || navigationItems.value.find(item => item.value === tab)?.disabled) return;
   if (tab === 'apps') focusedApp.value = offset;
   else if (tab === 'nvs') handleSelectNvsPartition(offset);
   else {
-    const [state, inspect, legacy] = ({
-      spiffs: [spiffsState, selectInspectedSpiffs, handleSelectSpiffsPartition],
-      littlefs: [littlefsState, selectInspectedLittlefs, handleSelectLittlefsPartition],
-      fatfs: [fatfsState, selectInspectedFatfs, handleSelectFatfsPartition],
+    const [state, select] = ({
+      spiffs: [spiffsState, handleSelectSpiffsPartition],
+      littlefs: [littlefsState, handleSelectLittlefsPartition],
+      fatfs: [fatfsState, handleSelectFatfsPartition],
     } as const)[tab];
-    if (espstubTrial) {
-      await inspect(offset);
-    } else if (state.selectedId !== offset) {
-      if (state.dirty && !await showConfirmation({
-        title: t('filesystem.unsavedChanges'), message: t('filesystem.edit.discard'),
-        confirmText: t('dialogs.confirm'), cancelText: t('dialogs.cancel'), destructive: true,
-      })) return;
-      if (rowActionBlocked.value) return;
-      legacy(offset);
-    }
+    await select(offset);
     // A declined discard or a changed connection must leave the current selection intact.
     if (state.selectedId !== offset || !connected.value) return;
   }
@@ -5769,6 +5813,7 @@ async function waitForBoardReset(signal?: AbortSignal) {
 function showConfirmation(options: ConfirmationOptions = {}) {
   return new Promise<boolean>(resolve => {
     confirmationResolver = resolve;
+    confirmationDialog.onReview = options.onReview;
     confirmationDialog.title = options.title || 'Please confirm';
     confirmationDialog.ranges = options.ranges ?? [];
     confirmationDialog.message = options.message || '';
@@ -5789,6 +5834,7 @@ function resolveConfirmation(result: boolean) {
     return;
   }
   confirmationDialog.visible = false;
+  confirmationDialog.onReview = undefined;
   const resolver = confirmationResolver;
   confirmationResolver = null;
   if (resolver) {

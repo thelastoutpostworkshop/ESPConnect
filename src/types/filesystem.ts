@@ -6,6 +6,8 @@ export type FilesystemPartitionOption = {
   offset: number;
   size: number;
   sizeText?: string;
+  diskVersion?: string;
+  fatBits?: number;
 };
 
 export type FilesystemUsage = {

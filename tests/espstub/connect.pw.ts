@@ -69,7 +69,7 @@ type Scenario =
   | 'nvs-format' | 'nvs-pause'
   | 'spi-usb' | 'spi-uart' | 'spi-table-changed' | 'spi-format' | 'spi-pause' | 'spi-changed' | 'spi-unplug'
   | 'lfs-32-usb' | 'erased-mxic-usb' | 'create-32-usb' | 'flash-32-uart' | 'flash-32-legacy-uart'
-  | 'create-usb' | 'create-uart' | 'spi-readonly'
+  | 'create-usb' | 'create-uart' | 'spi-readonly' | 'spi-many'
   | 'lfs-usb' | 'lfs-uart' | 'lfs-baud-uart' | 'lfs-protected' | 'lfs-format' | 'lfs-pause' | 'lfs-v21'
   | 'lfs-missing' | 'lfs-changed' | 'lfs-unplug' | 'lfs-split' | 'lfs-cancel-refresh'
   | 'fat-usb' | 'fat-uart' | 'fat-format' | 'fat-pause' | 'fat-missing' | 'fat-changed' | 'fat-unplug';
@@ -285,6 +285,9 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetB
     { offset: 0x340000, subtype: 0x82, label: 'spiffs', image: new Uint8Array(0x10000) },
     { offset: 0x350000, subtype: 0x82, label: 'scratch', image: spiffsImage() },
     ...(scenario === 'spi-uart' ? [{ offset: 0x360000, subtype: 0x81, label: 'fat12', image: demo }] : []),
+    ...(scenario === 'spi-many' ? Array.from({ length: 6 }, (_, i) => ({
+      offset: 0x360000 + i * 0x10000, subtype: 0x82, label: 'application-' + (i + 1), image: spiffsImage(),
+    })) : []),
   ] : scenario.startsWith('fat-') ? [
     { offset: 0x320000, subtype: 0x81, label: 'fat12', image: demo },
     // A FAT16 volume in a LittleFS slot and a LittleFS volume in a FAT slot.
@@ -2783,11 +2786,12 @@ async function openFilesystem(page: Page, fs: BrowserFs, target: TrialChip = 'ES
   await expect.poll(() => page.evaluate(() => window.trial.opens)).toBe(opensBeforeRead + 1);
   // Both panels can be visible during Vuetify's transition between filesystem tools.
   const panel = page.locator('.v-window-item--active .filesystem-manager');
-  const selector = panel.locator('.v-select').first();
+  const tabs = panel.getByTestId('partition-tab');
   const read = panel.getByRole('button', { name: 'Read', exact: true });
-  await expect(selector).toContainText({ LittleFS: 'spiffs', FATFS: 'fat12', SPIFFS: 'littlefs' }[fs]);
-  await expect(panel).toContainText(fs + ' Partition');
-  return { panel, selector, read, table: panel.locator('.filesystem-table') };
+  await expect(tabs.first()).toHaveText({ LittleFS: 'spiffs', FATFS: 'fat12', SPIFFS: 'littlefs' }[fs]);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(panel).toContainText(fs + ' Partitions');
+  return { panel, tabs, read, table: panel.locator('.filesystem-table') };
 }
 
 // Compare the covered ranges independent of command ordering or transfer chunk size.
@@ -3884,7 +3888,8 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
     });
     await expect(table).toContainText('review.txt');
     await confirmMutation(page, (await fileAction(table, 'hello.txt', 'delete')), 'Confirm');
-    await expect(filesystemMenu(page, fs).locator('.v-chip')).toHaveText('2');
+    await expect(filesystemMenu(page, fs).getByTestId('partition-count')).toHaveText('2');
+    await expect(filesystemMenu(page, fs).locator('.v-chip:not([data-testid="partition-count"])')).toHaveText('2');
     await page.getByText('Device Info', { exact: true }).click();
     await expect(page.getByTestId('startup-check')).toContainText('Save or undo');
     await expect(page.getByRole('button', { name: 'Check startup' })).toBeDisabled();
@@ -4192,7 +4197,7 @@ for (const [fs, scenario, target] of [
 
 test('remembers a backup per filesystem partition until disconnect', async ({ page }) => {
   await connect(page, 'lfs-usb');
-  const { panel, selector, table } = await openFilesystem(page, 'LittleFS');
+  const { panel, tabs, table } = await openFilesystem(page, 'LittleFS');
   await expect(table).toContainText('hello.txt');
   await checkFormat(panel, false);
   await backupVolume(page, panel, 'LittleFS', await volumeBytes(page));
@@ -4200,11 +4205,11 @@ test('remembers a backup per filesystem partition until disconnect', async ({ pa
   await page.getByText('Partitions', { exact: true }).click();
   await filesystemMenu(page, 'LittleFS').click();
   await checkFormat(panel, true);
-  await selectVolume(page, selector, 'scratch');
+  await selectVolume(tabs, 'scratch');
   await expect(table).toContainText('No files');
   await expect(fsButton(panel, 'Backup')).toBeEnabled();
   await checkFormat(panel, false);
-  await selectVolume(page, selector, 'spiffs');
+  await selectVolume(tabs, 'spiffs');
   await expect(table).toContainText('hello.txt');
   await checkFormat(panel, true);
 
@@ -4214,7 +4219,8 @@ test('remembers a backup per filesystem partition until disconnect', async ({ pa
   await page.getByTestId('connect-btn').click();
   await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
   await filesystemMenu(page, 'LittleFS').click();
-  await expect(selector).toContainText('spiffs');
+  await expect(tabs.first()).toHaveText('spiffs');
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
   await expect(table).toContainText('hello.txt');
   await checkEditControls(panel, 'LittleFS');
   expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
@@ -4726,7 +4732,7 @@ for (const transport of ['usb', 'uart'] as const) {
 
 test('clears LittleFS details on selection and distinguishes an empty volume from damaged, erased or SPIFFS data', async ({ page }) => {
   await connect(page, 'lfs-format');
-  const { panel, table, read, selector } = await openFilesystem(page, 'LittleFS');
+  const { panel, table, read, tabs } = await openFilesystem(page, 'LittleFS');
   await expect(table).toContainText('hello.txt');
   for (const error of ['LittleFS integrity checks failed', 'No supported LittleFS volume', 'Detected SPIFFS on this partition']) {
     await read.click();
@@ -4739,10 +4745,8 @@ test('clears LittleFS details on selection and distinguishes an empty volume fro
   await read.click();
   await expect(table).toContainText('hello.txt');
   await pauseReadAt(page, 0x330000);
-  await selector.click();
-  const choices = page.getByRole('listbox', { name: 'Partition name' });
-  await expect(choices.getByRole('option')).toHaveCount(2);
-  await choices.getByRole('option', { name: 'scratch' }).click();
+  await expect(tabs).toHaveText(['spiffs', 'scratch']);
+  await selectVolume(tabs, 'scratch');
   await page.waitForFunction(() => Boolean(window.trial.resume));
   await expect(panel).not.toContainText('hello.txt');
   await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
@@ -4757,16 +4761,16 @@ test('clears LittleFS details on selection and distinguishes an empty volume fro
   await checkFilesystemReads(page, 4, 0x330000);
 });
 
-async function selectVolume(page: Page, selector: Locator, label: string) {
-  await selector.click();
-  await page.getByRole('listbox', { name: 'Partition name' }).getByRole('option', { name: label, exact: true }).click();
-  await expect(selector).toContainText(label);
+async function selectVolume(tabs: Locator, label: string) {
+  const tab = tabs.filter({ hasText: label });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 for (const transport of ['usb', 'uart'] as const) {
   test('reads FAT12 and FAT16 once each for local previews and exact downloads over ' + transport, async ({ page }) => {
     const forbidden = await connect(page, `fat-${transport}`);
-    const { panel, selector, table } = await openFilesystem(page, 'FATFS');
+    const { panel, tabs, table } = await openFilesystem(page, 'FATFS');
     // Alternate the two formats so both raw and ESP-IDF wear-levelled volumes are covered.
     const wl12 = transport === 'uart';
     await expect(table).toContainText('hello.txt');
@@ -4803,7 +4807,7 @@ for (const transport of ['usb', 'uart'] as const) {
     await checkFilesystemReads(page, wl12 ? 20 : 16);
 
     await pauseReadAt(page, 0x340000);
-    await selectVolume(page, selector, 'fat16');
+    await selectVolume(tabs, 'fat16');
     await page.waitForFunction(() => Boolean(window.trial.resume));
     await expect(panel).not.toContainText('hello.txt');
     await expect(panel.locator('.littlefs-details, .filesystem-usage')).toHaveCount(0);
@@ -4830,7 +4834,7 @@ for (const transport of ['usb', 'uart'] as const) {
 
 test('distinguishes an empty FATFS volume from damaged, erased or LittleFS data', async ({ page }) => {
   await connect(page, 'fat-format');
-  const { panel, read, table, selector } = await openFilesystem(page, 'FATFS');
+  const { panel, read, table, tabs } = await openFilesystem(page, 'FATFS');
   await expect(table).toContainText('hello.txt');
   for (const error of ['FATFS integrity checks failed', 'No supported FATFS volume', 'Detected LittleFS on this partition']) {
     await read.click();
@@ -4840,7 +4844,7 @@ test('distinguishes an empty FATFS volume from damaged, erased or LittleFS data'
     await expect(page.getByTestId('connection-status')).toContainText('ESP32-S3');
   }
   await checkFilesystemReads(page, 2);
-  await selectVolume(page, selector, 'scratch');
+  await selectVolume(tabs, 'scratch');
   await expect(table).toContainText('No files');
   await checkDetails(panel, 'FATFS', ['scratch', 'FAT12', 'None', '4,096 B', '4,096 B', '1'],
     'Used 0% (0 B / 4 KB)', 'Free 4 KB');
@@ -4857,23 +4861,26 @@ test('identifies all four formats on Connect and lists only matching volumes in 
   });
   // FAT12 has two wear levelling journals and a configuration. Raw FAT16 has only a configuration probe.
   await checkDiscovery(page, [0x320000, 0x340000, 0x600000, 0x610000], [[0x331000, 8192 + 36], [0x5bf000, 36]]);
-  const { table, panel, selector } = await openFilesystem(page, 'FATFS');
+  const { table, panel, tabs } = await openFilesystem(page, 'FATFS');
   await expect(table).toContainText('hello.txt');
-  await selector.click();
-  const choices = page.getByRole('listbox', { name: 'Partition name' });
-  await expect(choices.getByRole('option')).toHaveText(['fat12', 'fat16']);
-  await choices.getByRole('option', { name: 'fat12' }).click();
+  await expect(panel).toContainText('FATFS Partitions (2)');
+  await expect(tabs).toHaveText(['fat12', 'fat16']);
+  await tabs.last().hover();
+  await expect(page.getByRole('tooltip', { name: 'FAT16 · 2.5 MB · 0x340000', exact: true })).toBeVisible();
+  await selectVolume(tabs, 'fat12');
   await table.getByRole('button', { name: 'assets', exact: true }).click();
   expect(await page.evaluate(() => window.trial.opens)).toBe(2);
   await checkFilesystemReads(page, 20);
   await filesystemMenu(page, 'LittleFS').click();
   await expect(panel.locator('.littlefs-details')).toContainText('LittleFS v2.0');
-  await selector.click();
-  await expect(choices.getByRole('option')).toHaveText(['little20', 'little21']);
-  await choices.getByRole('option', { name: 'little20' }).click();
+  await expect(tabs).toHaveText(['little20', 'little21']);
+  await selectVolume(tabs, 'little20');
   expect(await page.evaluate(() => window.trial.opens)).toBe(3);
   await checkFilesystemReads(page, 16, 0x600000);
-  await selectVolume(page, selector, 'little21');
+  await tabs.first().press('ArrowRight');
+  await expect(tabs.last()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
   await expect(panel.locator('.littlefs-details')).toContainText('LittleFS v2.1');
   await expect(table).toContainText('info.txt');
   await checkFilesystemReads(page, 35, 0x610000);
@@ -4907,7 +4914,7 @@ for (const fs of ['LittleFS', 'FATFS'] as const) {
 for (const [fs, scenario] of [['LittleFS', 'lfs-pause'], ['FATFS', 'fat-pause'], ['SPIFFS', 'spi-pause']] as const) {
   test('shows ' + fs + ' read progress, cancels and retries without competing with Apps', async ({ page }) => {
     await connect(page, scenario);
-    const { selector, table, read } = await openFilesystem(page, fs);
+    const { tabs, table, read } = await openFilesystem(page, fs);
     await page.waitForFunction(() => Boolean(window.trial.resume));
     const dialog = page.getByRole('dialog');
     const label = dialog.locator('.progress-dialog__label');
@@ -4923,7 +4930,7 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-pause'], ['FATFS', 'fat-pause'],
     await expect(label).toHaveText(`${reading} - 4,096 of ${total} bytes`);
     await expect(bar).toHaveAttribute('aria-valuenow', fs === 'SPIFFS' ? '25' : '6');
     await expect(read).toBeDisabled();
-    await expect(selector.locator('.v-field')).toHaveClass(/v-field--disabled/);
+    await expect(tabs.last()).toBeDisabled();
     await expect(page.locator('.app-drawer__list-item').filter({ hasText: 'Apps' }))
       .toHaveClass(/v-list-item--disabled/);
     const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
@@ -5044,6 +5051,63 @@ test('keeps the partition table usable in a narrow window', async ({ page }) => 
   await expect.poll(() => table.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
 });
 
+test('keeps every SPIFFS partition reachable and the selected tab visible on a phone', async ({ page }) => {
+  await connect(page, 'spi-many');
+  const { panel, tabs, table } = await openFilesystem(page, 'SPIFFS');
+  await expect(table).toContainText('hello.txt');
+  await expect(filesystemMenu(page, 'SPIFFS').getByTestId('partition-count')).toHaveText('8');
+  await expect(panel).toContainText('SPIFFS Partitions (8)');
+  await page.setViewportSize({ width: 320, height: 700 });
+  const more = panel.getByTestId('partition-more');
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await more.click();
+  const options = page.getByTestId('partition-option');
+  const last = options.filter({ hasText: 'application-6' });
+  await expect(last).toContainText(/0x3b0000/i);
+  await expect(last).toContainText('16 KB');
+  await expect(last).toContainText('SPIFFS');
+  const hidden = await options.count();
+  expect(hidden + await tabs.count()).toBe(8);
+  await expect(more).toContainText('+' + hidden);
+  await last.click();
+  await expect(table).toContainText('No files');
+  const selected = tabs.filter({ hasText: 'application-6' });
+  await expect(selected).toHaveAttribute('aria-selected', 'true');
+  await expect(selected).toBeInViewport({ ratio: 1 });
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await checkFilesystemReads(page, 4, 0x3b0000);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(3);
+});
+
+test('reviews a draft from the partition table and switches tabs only after explicit discard', async ({ page }) => {
+  await connect(page, 'lfs-usb');
+  const { panel, tabs, table } = await openFilesystem(page, 'LittleFS');
+  await expect(table).toContainText('hello.txt');
+  await panel.locator('.upload-picker input').setInputFiles({
+    name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('local'),
+  });
+  await expect(tabs.first().getByTestId('partition-dirty')).toBeVisible();
+  await page.getByText('Partitions', { exact: true }).click();
+  await page.locator('#partition-' + 0x330000).getByRole('button', { name: 'Open files' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('spiffs');
+  await expect(dialog).toContainText('scratch');
+  await dialog.getByRole('button', { name: /Review changes/ }).click();
+  const review = dialog.filter({ hasText: 'draft.txt' });
+  await fsButton(review, 'Close').click();
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(table).toContainText('draft.txt');
+  expect(await page.evaluate(() => window.trial.opens)).toBe(2);
+  const scratch = tabs.filter({ hasText: 'scratch' });
+  await confirmMutation(page, scratch, 'Discard and switch');
+  await expect(scratch).toHaveAttribute('aria-selected', 'true');
+  await expect(table).toContainText('No files');
+  await expect(panel.getByTestId('partition-dirty')).toHaveCount(0);
+  await expect(panel.getByTestId('draft-bar')).toHaveCount(0);
+  expect(await page.evaluate(() => window.trial.opens)).toBe(3);
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});
+
 test('reads a SPIFFS volume once for inferred folders, previews and exact downloads', async ({ page }) => {
   const forbidden = await connect(page, 'spi-usb');
   await checkDetectedFilesystems(page, {
@@ -5054,12 +5118,10 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   }
   await expect(page.getByRole('button', { name: 'Check if erased' })).toHaveCount(1);
   await checkDiscovery(page, [0x320000, 0x330000, 0x340000, 0x350000], [[0x33f000, 36], [0x34f000, 36]]);
-  const { table, panel, selector } = await openFilesystem(page, 'SPIFFS');
+  const { table, panel, tabs } = await openFilesystem(page, 'SPIFFS');
   await checkSpiffsDetails(panel, 'littlefs', 7);
-  await selector.click();
-  const choices = page.getByRole('listbox', { name: 'Partition name' });
-  await expect(choices.getByRole('option')).toHaveText(['littlefs', 'scratch']);
-  await choices.getByRole('option', { name: 'littlefs' }).click();
+  await expect(tabs).toHaveText(['littlefs', 'scratch']);
+  await selectVolume(tabs, 'littlefs');
   await checkFilesystemReads(page, 4);
   await checkEditControls(panel, 'SPIFFS');
   await table.getByRole('button', { name: 'View hello.txt' }).click();
@@ -5080,7 +5142,7 @@ test('reads a SPIFFS volume once for inferred folders, previews and exact downlo
   expect(forbidden).toEqual([]);
 
   await pauseReadAt(page, 0x350000);
-  await selectVolume(page, selector, 'scratch');
+  await selectVolume(tabs, 'scratch');
   await page.waitForFunction(() => Boolean(window.trial.resume));
   await expect(panel.locator('.littlefs-details')).toHaveCount(0);
   await expect(table).not.toContainText('data.bin');
@@ -5102,6 +5164,9 @@ for (const target of ['ESP32', 'ESP32-S3', 'ESP32-H2', 'ESP32-C3', 'ESP32-C6'] a
     expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('First snapshot\n'));
     await filesystemMenu(page, 'FATFS').click();
     await expect(panel.locator('.littlefs-details')).toContainText('FAT12');
+    await expect(panel.getByTestId('partition-name')).toHaveText('fat12');
+    await expect(panel.getByTestId('partition-tab')).toHaveCount(0);
+    await expect(panel.getByTestId('partition-more')).toHaveCount(0);
     expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Hello, ESPStub!\n'));
     await checkFilesystemReads(page, 16, 0x360000);
     await filesystemMenu(page, 'SPIFFS').click();
@@ -5346,7 +5411,7 @@ for (const scenario of ['wrong-chip', 'lost'] as const) {
 
 test('protects a staged overwrite through failed edits, cancelled refresh, partition changes and disconnect', async ({ page }) => {
   await connect(page, 'lfs-usb', undefined, 'ESP32-C6');
-  const { panel, table, read, selector } = await openFilesystem(page, 'LittleFS', 'ESP32-C6');
+  const { panel, table, read, tabs } = await openFilesystem(page, 'LittleFS', 'ESP32-C6');
   await expect(table).toContainText('hello.txt');
   const original = await volumeBytes(page);
   const changed = Buffer.from('Local changes');
@@ -5365,10 +5430,10 @@ test('protects a staged overwrite through failed edits, cancelled refresh, parti
   await expect(panel).toContainText('Could not apply this edit');
   await expect(table).not.toContainText('oversize.txt');
   await confirmMutation(page, read, 'Cancel');
-  await selector.click();
-  const scratch = page.getByRole('listbox', { name: 'Partition name' }).getByRole('option', { name: 'scratch' });
+  const scratch = tabs.filter({ hasText: 'scratch' });
   await confirmMutation(page, scratch, 'Cancel');
-  await expect(selector).toContainText('spiffs');
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.first().getByTestId('partition-dirty')).toBeVisible();
   await confirmMutation(page, page.getByTestId('disconnect-btn'), 'Cancel');
   expect(await downloadBytes(page, table, 'hello.txt')).toEqual(changed);
   expect((await volumeBytes(page)).equals(original)).toBe(true);

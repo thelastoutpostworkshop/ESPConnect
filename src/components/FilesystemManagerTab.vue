@@ -9,20 +9,14 @@
     </v-alert>
 
     <v-card variant="tonal">
-      <div class="d-flex align-center flex-wrap ga-2 px-4 py-2">
-        <v-icon>mdi-folder-wrench</v-icon>
-        <h2 class="font-weight-black">{{ partitionHeading }}</h2>
-        <v-spacer />
-        <span v-if="lastReadAt" class="text-caption text-medium-emphasis">
-          {{ t('filesUx.lastRead', { time: new Date(lastReadAt).toLocaleTimeString(locale) }) }}
-        </span>
-      </div>
-      <v-card-text class="d-flex flex-column ga-2 pt-0">
+      <v-card-text class="d-flex flex-column ga-2">
+        <FilesystemPartitionHeader :fs="fsLabel" :partitions="partitions" :selected-id="selectedPartitionId"
+          :disabled="loading || busy || saving" :dirty="dirty" @select="emit('select-partition', $event)">
+          <span v-if="lastReadAt" class="text-caption text-medium-emphasis">
+            {{ t('filesUx.lastRead', { time: new Date(lastReadAt).toLocaleTimeString(locale) }) }}
+          </span>
+        </FilesystemPartitionHeader>
         <div class="filesystem-manager__controls">
-          <v-select :items="partitions" item-title="label" item-value="id" density="compact" hide-details
-            class="filesystem-partition-select" :label="t('filesystem.partitionSelectLabel')"
-            :model-value="selectedPartitionId" :disabled="loading || busy || saving || !partitions.length"
-            @update:model-value="value => emit('select-partition', value)" />
           <v-btn color="primary" variant="tonal" :disabled="!hasPartition || loading || busy || saving"
             :title="t('filesUx.refresh')" @click="emit('refresh')">
             <v-icon start>mdi-refresh</v-icon>
@@ -187,6 +181,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import FilesystemPartitionHeader from './FilesystemPartitionHeader.vue';
 import type { DataTableHeader } from 'vuetify';
 import type {
   FilePreviewInfo,
@@ -227,7 +222,6 @@ const props = withDefaults(
     isFileViewable?: FilePreviewInfoResolver;
     getFilePreviewInfo?: FilePreviewInfoResolver | null;
     fsLabel?: string;
-    partitionTitle?: string;
     emptyStateMessage?: string;
     enablePreview?: boolean;
     enableDownload?: boolean;
@@ -258,7 +252,6 @@ const props = withDefaults(
     isFileViewable: () => false,
     getFilePreviewInfo: null,
     fsLabel: 'SPIFFS',
-    partitionTitle: '',
     emptyStateMessage: '',
     enablePreview: true,
     enableDownload: true,
@@ -308,16 +301,6 @@ const filesPerPage = ref(25);
 const filesPage = ref(1);
 const fileTypeFilter = ref<FileCategory>('all');
 const fsLabel = computed(() => (props.fsLabel && props.fsLabel.trim()) || 'SPIFFS');
-const selectedPartition = computed<FilesystemPartitionOption | null>(() =>
-  props.partitions.find(partition => partition.id === props.selectedPartitionId) ?? null,
-);
-const partitionHeading = computed(() => {
-  const sizeLabel = selectedPartition.value?.sizeText?.trim();
-  const base = props.partitionTitle?.trim() || t('filesystem.partitionTitle', { fs: fsLabel.value });
-  return sizeLabel
-    ? t('filesystem.partitionTitleWithSize', { base, size: sizeLabel })
-    : base;
-});
 const emptyMessage = computed(
   () => props.emptyStateMessage?.trim() || t('filesystem.emptyState', { fs: fsLabel.value }),
 );
@@ -679,11 +662,6 @@ function previewLabel(name?: string): string {
   .filesystem-manager .filesystem-tools-collapsed {
     display: none;
   }
-}
-
-.filesystem-partition-select {
-  flex: 1 1 165px;
-  min-width: min(165px, 100%);
 }
 
 .filesystem-manager__controls {

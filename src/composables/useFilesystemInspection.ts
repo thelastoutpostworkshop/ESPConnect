@@ -39,6 +39,7 @@ function inspectionTarget(manager: Manager) {
 }
 
 interface FilesystemActions {
+  confirmSwitch(format: 'spiffs' | 'littlefs' | 'fatfs', offset: number): Promise<boolean>;
   confirm(options: { title: string; message: string; confirmText: string; cancelText: string; destructive: boolean }): Promise<boolean>;
   canSave(): boolean;
   maintenance: Ref<boolean>;
@@ -359,10 +360,11 @@ export function useFilesystemInspection(
   }
 
   async function select(offset: number | null) {
-    if (offset === state.selectedId || blocked.value || state.busy) return;
+    if (offset === null || offset === state.selectedId || blocked.value || state.busy) return;
     const device = reader.value;
-    if (state.dirty && !await confirmDiscard()) return;
-    if (device !== reader.value || blocked.value || state.busy) return;
+    const draft = staged;
+    if (state.dirty && !await actions.confirmSwitch(expectedFormat, offset)) return;
+    if (device !== reader.value || draft !== staged || blocked.value || state.busy) return;
     clear();
     state.selectedId = offset;
   }
