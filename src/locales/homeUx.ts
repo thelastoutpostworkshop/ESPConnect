@@ -20,6 +20,9 @@ export const homeUx = {
     copyMac: 'Copy MAC address',
     copied: 'MAC address copied',
     copyFailed: 'Couldn’t copy the MAC address.',
+    partitions: 'View partitions',
+    backup: 'Back up flash…',
+    more: 'More tools',
   },
   fr: {
     title: 'Connectez votre carte',
@@ -42,6 +45,9 @@ export const homeUx = {
     copyMac: 'Copier l’adresse MAC',
     copied: 'Adresse MAC copiée',
     copyFailed: 'Impossible de copier l’adresse MAC.',
+    partitions: 'Voir les partitions',
+    backup: 'Sauvegarder la flash…',
+    more: 'Autres outils',
   },
   zh: {
     title: '连接开发板',
@@ -64,6 +70,9 @@ export const homeUx = {
     copyMac: '复制 MAC 地址',
     copied: '已复制 MAC 地址',
     copyFailed: '无法复制 MAC 地址。',
+    partitions: '查看分区',
+    backup: '备份闪存…',
+    more: '更多工具',
   },
   tr: {
     title: 'Kartınızı bağlayın',
@@ -86,6 +95,9 @@ export const homeUx = {
     copyMac: 'MAC adresini kopyala',
     copied: 'MAC adresi kopyalandı',
     copyFailed: 'MAC adresi kopyalanamadı.',
+    partitions: 'Bölümleri görüntüle',
+    backup: 'Flash belleği yedekle…',
+    more: 'Diğer araçlar',
   },
   de: {
     title: 'Board verbinden',
@@ -108,6 +120,9 @@ export const homeUx = {
     copyMac: 'MAC-Adresse kopieren',
     copied: 'MAC-Adresse kopiert',
     copyFailed: 'Die MAC-Adresse konnte nicht kopiert werden.',
+    partitions: 'Partitionen anzeigen',
+    backup: 'Flash sichern…',
+    more: 'Weitere Werkzeuge',
   },
   cs: {
     title: 'Připojte desku',
@@ -130,6 +145,9 @@ export const homeUx = {
     copyMac: 'Kopírovat MAC adresu',
     copied: 'MAC adresa zkopírována',
     copyFailed: 'MAC adresu se nepodařilo zkopírovat.',
+    partitions: 'Zobrazit oddíly',
+    backup: 'Zálohovat flash…',
+    more: 'Další nástroje',
   },
   es: {
     title: 'Conecta tu placa',
@@ -152,6 +170,9 @@ export const homeUx = {
     copyMac: 'Copiar dirección MAC',
     copied: 'Dirección MAC copiada',
     copyFailed: 'No se pudo copiar la dirección MAC.',
+    partitions: 'Ver particiones',
+    backup: 'Crear copia de la flash…',
+    more: 'Más herramientas',
   },
   vi: {
     title: 'Kết nối bo mạch',
@@ -174,5 +195,8 @@ export const homeUx = {
     copyMac: 'Sao chép địa chỉ MAC',
     copied: 'Đã sao chép địa chỉ MAC',
     copyFailed: 'Không thể sao chép địa chỉ MAC.',
+    partitions: 'Xem phân vùng',
+    backup: 'Sao lưu flash…',
+    more: 'Công cụ khác',
   },
 };

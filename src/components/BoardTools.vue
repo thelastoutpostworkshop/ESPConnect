@@ -1,10 +1,24 @@
 <template>
-  <div class="d-flex flex-wrap align-center ga-2 mt-3">
-    <v-btn variant="text" size="small" prepend-icon="mdi-speedometer"
-      :disabled="blocked" @click="benchmark = true" data-testid="benchmark-open">
-      {{ t('labUx.speed') }}
+  <div class="board-tools">
+    <v-btn v-for="action in actions" :key="action.value" :data-testid="'quick-' + action.value"
+      :color="action.value === 'partitions' ? 'primary' : undefined"
+      :variant="action.value === 'partitions' ? 'tonal' : 'outlined'"
+      :prepend-icon="action.icon" :disabled="action.disabled" @click="emit('visit', action.value)">
+      {{ action.title }}
     </v-btn>
-    <CompareBackups :open-image="openImage" />
+    <template v-if="espstub">
+      <v-btn variant="text" class="more" :append-icon="expanded ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+        :aria-expanded="expanded" aria-controls="more-board-tools" data-testid="more-tools" @click="expanded = !expanded">
+        {{ t('homeUx.more') }}
+      </v-btn>
+      <div v-show="expanded" id="more-board-tools">
+        <v-btn variant="text" prepend-icon="mdi-speedometer" :disabled="blocked" data-testid="benchmark-open"
+          @click="benchmark = true">
+          {{ t('labUx.speed') }}
+        </v-btn>
+        <CompareBackups :open-image="openImage" />
+      </div>
+    </template>
     <v-dialog v-model="benchmark" max-width="480" :persistent="running">
       <v-card :title="t('labUx.speed')">
         <v-card-text>
@@ -32,10 +46,26 @@ import CompareBackups from './CompareBackups.vue';
 
 const { t } = useI18n();
 defineProps<{
+  espstub: boolean;
+  actions: { value: string; title: string; icon: string; disabled: boolean }[];
   openImage: (file: File) => Promise<OfflineImage>;
   blocked: boolean; running: boolean; progress: number;
   results: { link: string; rate: string; duration: string }[]; link: string;
 }>();
-const emit = defineEmits<{ run: []; stop: [] }>();
+const emit = defineEmits<{ visit: [tab: string]; run: []; stop: [] }>();
+const expanded = ref(false);
 const benchmark = ref(false);
 </script>
+
+<style scoped>
+.board-tools, #more-board-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.board-tools .v-btn--outlined { border-color: rgba(var(--v-theme-on-surface), .3); }
+.more { margin-inline-start: auto; }
+#more-board-tools {
+  width: 100%;
+  justify-content: flex-end;
+  padding: 6px;
+  background: rgba(var(--v-theme-on-surface), .045);
+  border-radius: 8px;
+}
+</style>

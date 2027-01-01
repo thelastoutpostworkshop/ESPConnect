@@ -1238,6 +1238,8 @@ for (const embedded of [false, true]) {
       embedded ? 115200 : undefined, 'ESP8266', { jedec: embedded ? 0x144085 : 0x162085 });
     const summary = page.getByTestId('device-summary');
     await expect(summary).toContainText(embedded ? 'ESP8285' : 'ESP8266EX');
+    await expect(summary.getByTestId('quick-partitions')).toHaveCount(0);
+    await expect(summary.getByTestId('quick-flash')).toBeEnabled();
     await expect(summary).toContainText(embedded ? '40 MHz' : '26 MHz');
     await expect(summary).toContainText(embedded ? '1MB' : '4MB');
     await expect(summary).toContainText(/aa:bb:cc:dd:ee:ff/i);
@@ -5314,6 +5316,7 @@ test('toolbar read-only mode protects a benchmark and blocks device writes acros
   await expect(lock.getByText('On', { exact: true })).toBeVisible();
   await expect(lock).toHaveAttribute('title', 'Turn off read-only mode');
   await expect(page.getByTestId('protected-mode')).toBeVisible();
+  await page.getByTestId('more-tools').click();
   await page.getByTestId('benchmark-open').click();
   await page.getByTestId('benchmark-run').click();
   await expect(page.getByTestId('benchmark-result')).toContainText('KiB/s', { timeout: 15000 });
@@ -5469,4 +5472,36 @@ test('Device dashboard copies the detected MAC and discloses hardware details on
   await expect(memory.locator('dl')).toBeVisible();
   await expect(memory.locator('dl')).toContainText('Flash ID');
   expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+});
+
+test('Dashboard shortcuts only navigate and leave the selected port alone', async ({ page }) => {
+  const forbidden = await connect(page, 'usb');
+  const summary = page.getByTestId('device-summary');
+  await expect(summary).toBeVisible();
+  const activity = () => page.evaluate(() => {
+    const { reads, opens, mutations } = window.trial;
+    return { reads, opens, mutations };
+  });
+  const initial = await activity();
+  const home = page.getByRole('navigation').getByText('Device Info', { exact: true });
+  await summary.getByRole('button', { name: 'View partitions' }).click();
+  await expect(page.getByRole('row', { name: /trial_factory/ })).toBeVisible();
+  await home.click();
+  await summary.getByRole('button', { name: 'Back up flash' }).click();
+  await expect(page.getByTestId('tool-backup-full')).toBeEnabled();
+  await home.click();
+  await summary.getByRole('button', { name: 'Serial Monitor' }).click();
+  await expect(page.locator('.monitor-shell')).toBeVisible();
+  await home.click();
+  const more = summary.getByRole('button', { name: 'More tools' });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.press('Enter');
+  await expect(summary.getByTestId('benchmark-open')).toBeVisible();
+  await summary.getByTestId('compare-backups').click();
+  await expect(page.getByTestId('backup-1')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await more.click();
+  await expect(summary.getByTestId('compare-backups')).toBeHidden();
+  expect(await activity()).toEqual(initial);
+  expect(forbidden).toEqual([]);
 });

@@ -183,7 +183,8 @@
               </v-card>
               <DeviceInfoTab v-else :chip-details="chipDetails" :link="activeLink">
                 <template #tools>
-                  <BoardTools v-if="espstubTrial && connected" :open-image="openBackup"
+                  <BoardTools v-if="connected" :espstub="espstubTrial" :actions="dashboardActions" @visit="visitSection"
+                    :open-image="openBackup"
                     :blocked="benchmarkBlocked || connectionControlsBusy" :running="!!benchmarkController" :progress="benchmarkProgress"
                     :results="benchmarks" :link="activeLink" @run="measureRead" @stop="benchmarkController?.abort()" />
                 </template>
@@ -4914,6 +4915,19 @@ const navigationItems = computed(() => [
     disabled: false,
   },
 ]);
+
+// Use the same availability rules and destinations as the drawer. Opening a tool never starts a transfer.
+const dashboardActions = computed(() => navigationItems.value
+  .filter(item => {
+    if (item.value === 'partitions') return !noIdfLayout.value;
+    if (item.value === 'flash') return espstubTrial || partitionDownloadOptions.value.length > 0;
+    return item.value === 'console';
+  })
+  .map(item => {
+    if (item.value === 'partitions') return { ...item, title: t('homeUx.partitions') };
+    if (item.value === 'flash') return { ...item, title: t('homeUx.backup'), icon: 'mdi-tray-arrow-down' };
+    return item;
+  }));
 
 watch(
   activeTab,

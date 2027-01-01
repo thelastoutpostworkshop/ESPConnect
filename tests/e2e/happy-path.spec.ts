@@ -123,7 +123,7 @@ test('Security facts render', async ({ page }) => {
 test('Serial monitor start/stop', async ({ page }) => {
   await connectHappyPath(page);
 
-  await page.getByText('Serial Monitor', { exact: true }).click();
+  await page.getByRole('navigation').getByText('Serial Monitor', { exact: true }).click();
 
   const startButton = page.getByRole('button', { name: 'Start', exact: true });
   await expect(startButton).toBeEnabled();
