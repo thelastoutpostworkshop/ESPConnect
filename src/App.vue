@@ -181,7 +181,7 @@
                   <v-btn color="primary" @click="visitSection('partitions')">{{ t('navigation.partitions') }}</v-btn>
                 </v-card-actions>
               </v-card>
-              <DeviceInfoTab v-else :chip-details="chipDetails">
+              <DeviceInfoTab v-else :chip-details="chipDetails" :link="activeLink">
                 <template #tools>
                   <BoardTools v-if="espstubTrial && connected" :open-image="openBackup"
                     :blocked="benchmarkBlocked || connectionControlsBusy" :running="!!benchmarkController" :progress="benchmarkProgress"

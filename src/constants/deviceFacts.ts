@@ -18,17 +18,6 @@ export const FACT_ICONS: Record<string, string> = {
   'Max CPU Frequency': 'mdi-speedometer',
 };
 
-export const PRIMARY_FACTS = [
-  'CPU Cores',
-  'Max CPU Frequency',
-  'Embedded PSRAM',
-  'Flash Device',
-  'USB Bridge',
-  'Interface',
-  'Connection Baud',
-  'Embedded Flash',
-];
-
 type FactLabelConfig = { label: string; key: string };
 
 type FactGroupConfig = {

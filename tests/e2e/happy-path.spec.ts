@@ -112,8 +112,12 @@ test('Security facts render', async ({ page }) => {
   await connectHappyPath(page);
 
   const summary = page.getByTestId('device-summary');
-  await expect(summary).toContainText('Flash Encryption');
-  await expect(summary).toContainText('Secure Boot');
+  const warning = summary.getByTestId('device-restrictions');
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText('Flash Encryption');
+  await expect(warning).toContainText('Secure Boot');
+  await expect(warning).toContainText('HARD disabled');
+  await expect(summary.locator('details[open]')).toHaveCount(0);
 });
 
 test('Serial monitor start/stop', async ({ page }) => {

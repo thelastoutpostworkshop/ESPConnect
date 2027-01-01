@@ -5445,3 +5445,28 @@ test('protects a staged overwrite through failed edits, cancelled refresh, parti
   expect(await downloadBytes(page, table, 'hello.txt')).toEqual(Buffer.from('Hello, ESPStub!\n'));
   expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
 });
+
+test('Device dashboard copies the detected MAC and discloses hardware details on demand', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => { (window as Window & { copiedMac?: string }).copiedMac = text; },
+      },
+    });
+  });
+  await connect(page, 'usb', undefined, 'ESP32-C3');
+  const summary = page.getByTestId('device-summary');
+  await expect(summary.getByRole('heading', { level: 1 })).toHaveText('ESP32-C3');
+  const metrics = summary.locator('header');
+  for (const value of ['Wi-Fi', 'BLE', 'USB Serial/JTAG', '40 MHz']) await expect(metrics).toContainText(value);
+  const copy = summary.getByRole('button', { name: 'Copy MAC address' });
+  await copy.press('Enter');
+  await expect(page.getByText('MAC address copied')).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { copiedMac?: string }).copiedMac)).toMatch(/^aa:bb:cc:dd:ee:ff$/i);
+  const memory = summary.locator('details').filter({ hasText: 'Embedded Memory' });
+  await expect(memory.locator('dl')).toBeHidden();
+  await memory.locator('summary').press('Enter');
+  await expect(memory.locator('dl')).toBeVisible();
+  await expect(memory.locator('dl')).toContainText('Flash ID');
+  expect(await page.evaluate(() => window.trial.opens)).toBe(1);
+});
