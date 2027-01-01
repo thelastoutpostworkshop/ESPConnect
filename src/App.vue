@@ -79,10 +79,14 @@
       </div>
       <div v-if="espstubTrial && !offline" class="read-only-slot">
         <v-btn size="small" :color="protectedMode ? 'info' : undefined" :variant="protectedMode ? 'tonal' : 'text'"
-          :aria-label="t('labUx.protect')" :aria-pressed="protectedMode" :title="t('labUx.protect')"
+          :aria-label="t('labUx.protect')" :aria-pressed="protectedMode"
+          :title="t(protectedMode ? 'labUx.disableProtection' : 'labUx.enableProtection')"
           :disabled="connectionControlsBusy" data-testid="read-only-toggle" @click="protectedMode = !protectedMode">
           <v-icon size="20">{{ protectedMode ? 'mdi-lock' : 'mdi-lock-open-outline' }}</v-icon>
-          <span class="read-only-label ms-2">{{ t('labUx.protect') }}</span>
+          <span class="read-only-label">{{ t('labUx.protect') }}</span>
+          <span class="read-only-state" :class="{ 'bg-blue-darken-3': protectedMode }">
+            {{ t(protectedMode ? 'labUx.protectOn' : 'labUx.protectOff') }}
+          </span>
         </v-btn>
       </div>
       <v-spacer v-else />
@@ -8946,9 +8950,27 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: flex-end;
 }
-@container (max-width: 196px) {
+.read-only-slot :deep(.v-btn__content) { gap: 6px; }
+.read-only-state {
+  min-width: 34px;
+  padding-inline: 7px;
+  border-radius: 10px;
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 20px;
+}
+[aria-pressed="false"] .read-only-state { background: rgba(var(--v-theme-on-surface), .14); }
+@container (max-width: 250px) {
   .read-only-slot .v-btn { min-width: 36px; padding-inline: 6px; }
+  .read-only-label { font-size: .875rem; }
+}
+@container (max-width: 218px) {
   .read-only-label { display: none; }
+}
+@container (max-width: 94px) {
+  .read-only-slot .v-btn { height: 42px; padding-inline: 0; }
+  .read-only-slot :deep(.v-btn__content) { flex-direction: column; gap: 1px; }
+  .read-only-state { padding-inline: 2px; font-size: .6875rem; line-height: 16px; }
 }
 
 @media (min-width: 960px) and (max-width: 1100px) {

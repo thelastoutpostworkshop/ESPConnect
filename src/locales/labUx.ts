@@ -1,6 +1,10 @@
 export const labUx = {
   en: {
     protect: 'Read-only mode',
+    protectOff: 'Off',
+    protectOn: 'On',
+    enableProtection: 'Turn on read-only mode',
+    disableProtection: 'Turn off read-only mode',
     protection: 'Blocks flash and register writes and serial commands in this window. Reads may reset the board. Local edits can still be exported.',
     speed: 'Read speed',
     method: 'Read 128 KiB from offset 0 and discard the data. Timing includes connection and verification. The board may reset.',
@@ -18,6 +22,10 @@ export const labUx = {
   },
   fr: {
     protect: 'Mode lecture seule',
+    protectOff: 'Non',
+    protectOn: 'Oui',
+    enableProtection: 'Activer le mode lecture seule',
+    disableProtection: 'Désactiver le mode lecture seule',
     protection: 'Bloque les écritures flash et registres et les commandes série dans cette fenêtre. La lecture peut redémarrer la carte. Export local possible.',
     speed: 'Vitesse de lecture',
     method: 'Lire 128 Kio à partir de 0 sans conserver les données. Le temps inclut connexion et vérification. La carte peut redémarrer.',
@@ -35,6 +43,10 @@ export const labUx = {
   },
   zh: {
     protect: '只读模式',
+    protectOff: '关',
+    protectOn: '开',
+    enableProtection: '开启只读模式',
+    disableProtection: '关闭只读模式',
     protection: '本窗口内禁止写入闪存、寄存器及发送串口命令。读取可能重置开发板。仍可导出本地修改。',
     speed: '读取速度',
     method: '从偏移 0 读取 128 KiB 后丢弃数据。计时包括连接和校验。开发板可能重置。',
@@ -52,6 +64,10 @@ export const labUx = {
   },
   tr: {
     protect: 'Salt okunur mod',
+    protectOff: 'Kapalı',
+    protectOn: 'Açık',
+    enableProtection: 'Salt okunur modu aç',
+    disableProtection: 'Salt okunur modu kapat',
     protection: 'Bu pencerede flash ve yazmaç yazmalarıyla seri komutları engeller. Okuma kartı sıfırlayabilir. Yerel değişiklikler dışa aktarılabilir.',
     speed: 'Okuma hızı',
     method: '0 konumundan 128 KiB okur ve verileri silmeden bellekten bırakır. Süre bağlantı ve doğrulamayı içerir. Kart sıfırlanabilir.',
@@ -69,6 +85,10 @@ export const labUx = {
   },
   de: {
     protect: 'Schreibschutz',
+    protectOff: 'Aus',
+    protectOn: 'Ein',
+    enableProtection: 'Schreibschutz einschalten',
+    disableProtection: 'Schreibschutz ausschalten',
     protection: 'Sperrt Flash- und Registerzugriffe zum Schreiben sowie serielle Befehle in diesem Fenster. Lesen kann das Board zurücksetzen. Lokaler Export bleibt möglich.',
     speed: 'Lesegeschwindigkeit',
     method: '128 KiB ab Adresse 0 lesen und verwerfen. Die Dauer enthält Verbindung und Prüfung. Das Board kann neu starten.',
@@ -86,6 +106,10 @@ export const labUx = {
   },
   cs: {
     protect: 'Režim jen pro čtení',
+    protectOff: 'Vyp.',
+    protectOn: 'Zap.',
+    enableProtection: 'Zapnout režim jen pro čtení',
+    disableProtection: 'Vypnout režim jen pro čtení',
     protection: 'V tomto okně blokuje zápis do flash a registrů i sériové příkazy. Čtení může desku resetovat. Místní změny lze exportovat.',
     speed: 'Rychlost čtení',
     method: 'Přečte 128 KiB od adresy 0 bez uložení. Čas zahrnuje připojení a kontrolu. Deska se může resetovat.',
@@ -103,6 +127,10 @@ export const labUx = {
   },
   es: {
     protect: 'Modo de solo lectura',
+    protectOff: 'No',
+    protectOn: 'Sí',
+    enableProtection: 'Activar el modo de solo lectura',
+    disableProtection: 'Desactivar el modo de solo lectura',
     protection: 'Bloquea escrituras en flash y registros y comandos serie en esta ventana. Leer puede reiniciar la placa. Permite exportar cambios locales.',
     speed: 'Velocidad de lectura',
     method: 'Lee 128 KiB desde 0 y descarta los datos. El tiempo incluye conexión y verificación. La placa podría reiniciarse.',
@@ -120,6 +148,10 @@ export const labUx = {
   },
   vi: {
     protect: 'Chế độ chỉ đọc',
+    protectOff: 'Tắt',
+    protectOn: 'Bật',
+    enableProtection: 'Bật chế độ chỉ đọc',
+    disableProtection: 'Tắt chế độ chỉ đọc',
     protection: 'Chặn ghi flash, thanh ghi và lệnh nối tiếp trong cửa sổ này. Đọc có thể đặt lại bo mạch. Vẫn có thể xuất thay đổi cục bộ.',
     speed: 'Tốc độ đọc',
     method: 'Đọc 128 KiB từ địa chỉ 0 rồi bỏ dữ liệu. Thời gian bao gồm kết nối và xác minh. Bo mạch có thể đặt lại.',

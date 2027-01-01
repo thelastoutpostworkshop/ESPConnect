@@ -5078,8 +5078,12 @@ test('toolbar read-only mode protects a benchmark and blocks device writes acros
   await expect(page.getByTestId('guided-reset')).toHaveCount(0);
   const lock = page.getByRole('button', { name: 'Read-only mode', exact: true });
   await expect(lock).toHaveAttribute('aria-pressed', 'false');
+  await expect(lock.getByText('Off', { exact: true })).toBeVisible();
+  await expect(lock).toHaveAttribute('title', 'Turn on read-only mode');
   await lock.click();
   await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  await expect(lock.getByText('On', { exact: true })).toBeVisible();
+  await expect(lock).toHaveAttribute('title', 'Turn off read-only mode');
   await expect(page.getByTestId('protected-mode')).toBeVisible();
   await page.getByTestId('benchmark-open').click();
   await page.getByTestId('benchmark-run').click();
@@ -5096,9 +5100,12 @@ test('toolbar read-only mode protects a benchmark and blocks device writes acros
   await page.getByTestId('disconnect-btn').click();
   await expect(page.getByTestId('guided-reset')).toHaveCount(0);
   await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(lock.getByText('On', { exact: true })).toBeInViewport({ ratio: 1 });
   await lock.click();
   await expect(page.getByTestId('protected-mode')).toHaveCount(0);
   await expect(lock).toHaveAttribute('aria-pressed', 'false');
+  await expect(lock.getByText('Off', { exact: true })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => localStorage.getItem('espconnect.board-profiles.v1'))).toBeNull();
 });
 
