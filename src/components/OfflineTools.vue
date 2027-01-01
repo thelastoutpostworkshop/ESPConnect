@@ -51,6 +51,10 @@
         </template>
       </CompareBackups>
     </div>
+    <div class="d-flex justify-end mt-2">
+      <v-btn :disabled="busy" variant="text" color="primary" prepend-icon="mdi-layers-outline" data-testid="build-image"
+        @click="emit('build')">{{ t('builderUx.title') }}</v-btn>
+    </div>
   </section>
 </template>
 
@@ -67,7 +71,7 @@ const { busy, openBackup, loadImage } = defineProps<{
   loadImage: (files: File[]) => Promise<string | undefined>;
 }>();
 const { t } = useI18n();
-const emit = defineEmits<{ download: [name: string, bytes: Uint8Array] }>();
+const emit = defineEmits<{ build: []; download: [name: string, bytes: Uint8Array] }>();
 const failed = shallowRef<File>();
 const raw = shallowRef<Uint8Array>();
 async function viewBytes() {

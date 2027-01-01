@@ -97,7 +97,7 @@ async function unzip(source: File, budget: number, slots: number) {
 
 const isManifest = (name: string) => /(^|\/)flasher_args\.json$/i.test(name);
 
-async function applyManifest(files: File[]): Promise<Component[]> {
+async function applyManifest(files: File[], flat: boolean): Promise<Component[]> {
   const components = new Map<string, File>();
   let manifest: File | undefined;
   for (const file of files) {
@@ -125,7 +125,7 @@ async function applyManifest(files: File[]): Promise<Component[]> {
     const relative = safeKey(path);
     const name = safeKey(folder + path);
     // A browser file picker flattens files selected from build subfolders.
-    const file = components.get(name) ?? components.get(relative) ?? components.get(relative.split('/').at(-1)!);
+    const file = components.get(name) ?? (flat ? components.get(relative.split('/').at(-1)!) : undefined);
     if (file) components.delete(safeKey(file.name));
     result.push({ file: file ?? new File([], path), offset });
   }
@@ -139,11 +139,13 @@ export async function unpackImages(files: File[]): Promise<Component[]> {
   checkSize(files.reduce((sum, file) => sum + file.size, 0));
   try {
     const parts: File[] = [];
+    let flat = true;
     let slots = maxEntries;
     let budget = limit;
     for (const file of files) {
       const magic = new Uint8Array(await file.slice(0, 4).arrayBuffer());
       if (magic[0] === 0x50 && magic[1] === 0x4b && magic[2] === 3 && magic[3] === 4) {
+        flat = false;
         const archive = await unzip(file, budget, slots);
         slots -= archive.count;
         budget = archive.budget;
@@ -165,7 +167,7 @@ export async function unpackImages(files: File[]): Promise<Component[]> {
         parts[i] = new File([blob], part.name.replace(/\.gz$/i, ''));
       }
     }
-    return await applyManifest(parts);
+    return await applyManifest(parts, flat);
   } catch (error) {
     if (error instanceof RangeError && error.message === 'large') throw error;
     throw Error('bundle');

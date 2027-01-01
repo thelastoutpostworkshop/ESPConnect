@@ -1,3 +1,4 @@
+import { crc32 } from './partitionArchive';
 import { APP_DESCRIPTOR_LENGTH, APP_DESCRIPTOR_MAGIC, APP_IMAGE_HEADER_MAGIC } from '../constants/app';
 import { imageTargetName } from './espImageTargets';
 
@@ -196,12 +197,21 @@ export function inspect8266(bytes: Uint8Array): EspBinary | undefined {
   if (imageBytes > bytes.length) return;
   const checksum = bytes[imageBytes - 1];
   const paddingOk = bytes.subarray(at, imageBytes - 1).every(b => !b);
+  // ESP8266 v2 excludes IROM from the XOR. The SDK's outer CRC covers
+  // both headers, IROM and the inner checksum (esptool/bin_image.py).
+  let integrity: Validation = xor === checksum && paddingOk ? 'valid' : 'invalid';
+  const hasCrc = v2 && imageBytes + 4 <= bytes.length;
+  if (v2 && integrity === 'valid') {
+    const crc = crc32(bytes.subarray(0, imageBytes));
+    const expected = crc >= 0x80000000 ? 0xffffffff - crc : crc + 1;
+    integrity = !hasCrc ? 'unchecked' : view.getUint32(imageBytes, true) === expected ? 'valid' : 'invalid';
+  }
   return {
     target: 'ESP8266', id: 0x8266, role: 'generic', count: segments.length, segments, entry,
-    checksum, checksumOk: xor === checksum, paddingOk, integrity: xor === checksum && paddingOk ? 'valid' : 'invalid',
+    checksum, checksumOk: xor === checksum, paddingOk, integrity,
     mode: modes[bytes[head + 2]], frequency: [40, 26, 20][bytes[head + 3] & 15] ?? ((bytes[head + 3] & 15) === 15 ? 80 : undefined),
     sizeMiB: [0.5, 0.25, 1, 2, 4, 2, 4, undefined, 8, 16][bytes[head + 3] >> 4],
-    identity: firmwareIdentity('', '', bytes.subarray(8, at)), imageBytes, version: '', project: '', built: '', idf: '',
+    identity: firmwareIdentity('', '', bytes.subarray(8, at)), imageBytes: imageBytes + (hasCrc ? 4 : 0), version: '', project: '', built: '', idf: '',
     minRevision: 0, maxRevision: 0, hasHash: false, sha256: 'absent', appendedDigest: '',
   };
 }

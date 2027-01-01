@@ -1,3 +1,4 @@
+import { addImageParts } from '../utils/imageBuilder';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { unpackImages } from '../utils/imageBundle';
@@ -85,4 +86,19 @@ it('rejects a damaged archive, mismatched names and unsafe ZIP paths', async () 
 it('caps the total size and number of files before reading them', async () => {
   await expect(unpackImages(Array(129).fill(binary))).rejects.toThrow('bundle');
   await expect(unpackImages([binary, { size: 64 * 1024 * 1024 } as File])).rejects.toThrow('large');
+});
+
+it('keeps missing manifest paths unresolved despite matching basenames elsewhere in a ZIP', async () => {
+  const args = manifest({ '0x10000': 'release/app.bin' });
+  for (const name of ['debug/app.bin', 'app.bin']) {
+    const files = await unpackImages([zip(storeZip([
+      { name: 'debug/', bytes: new Uint8Array() },
+      { name: args.name, bytes: new Uint8Array(await args.arrayBuffer()) }, { name, bytes: data },
+    ]))]);
+    expect(files[0].file.size).toBe(0);
+    const parts = await addImageParts([], files, () => undefined);
+    expect(parts).toHaveLength(2);
+    expect(parts[0].bytes).toHaveLength(0);
+    expect(parts[1].offset).toBeUndefined();
+  }
 });

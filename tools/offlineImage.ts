@@ -16,22 +16,19 @@ import { nvsDetails } from './espstubNvs';
 
 function tableIn(bytes: Uint8Array) {
   let invalid = false;
-  let partial: { status: 'ok'; entries: Partition[]; checksum: 'valid' | 'absent'; tableOffset: number } | undefined;
   for (const tableOffset of defaultPartitionOffsets) {
     if (bytes[tableOffset] !== 0xaa || bytes[tableOffset + 1] !== 0x50) continue;
     try {
       const { entries, checksum } = readTable(bytes.subarray(tableOffset, tableOffset + tableLength), 64 * 1024 * 1024);
       if (entries.every(entry => entry.offset >= tableOffset + blockSize)) {
-        const table = { status: 'ok' as const, entries, tableOffset, checksum };
-        if (entries.every(p => p.offset + p.size <= bytes.length)) return table;
-        partial ??= table;
+        // A later table inside a partition must not override a valid partial layout.
+        return { status: 'ok' as const, entries, tableOffset, checksum };
       }
     } catch {
       // A marker inside a file is not evidence of a valid partition table.
     }
     invalid = true;
   }
-  if (partial) return partial;
   if (invalid) return 'invalid' as const;
 }
 

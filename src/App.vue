@@ -190,9 +190,11 @@
                   <RecoveryGuide v-if="espstubTrial" :findings="startupResults" />
                 </template>
                 <DeviceWelcome v-if="serialSupported" :busy="busy" @connect="connect" />
-                <OfflineTools v-if="espstubTrial" :busy="busy" :open-backup="openLocalFile" :load-image="loadImage" @download="saveBinaryFile" />
+                <OfflineTools v-if="espstubTrial" @build="visitSection('builder')" :busy="busy" :open-backup="openLocalFile" :load-image="loadImage" @download="saveBinaryFile" />
                 <ConnectionHelp />
               </DeviceInfoTab>
+              <v-btn v-if="offline?.kind === 'bundle'" class="my-3" prepend-icon="mdi-layers-outline" variant="tonal"
+                color="primary" data-testid="build-components" @click="visitSection('builder')">{{ t('builderUx.title') }}</v-btn>
               <CompareBackups v-if="offline && !['bundle', 'ota'].includes(offline.kind)" :initial="offline"
                 :open-image="openLocalFile" @download="saveBinaryFile" />
             </v-window-item>
@@ -200,6 +202,10 @@
             <v-window-item value="hex">
               <ImageHex v-if="activeTab === 'hex' && offline?.bytes.length" :bytes="offline.bytes" :regions="imageRegions"
                 :initial-offset="hexOffset" @download="saveBinaryFile" />
+            </v-window-item>
+            <v-window-item value="builder" eager>
+              <ImageBuilder v-if="deviceBackend.kind === 'espstub' && builderStarted" :files="offline?.kind === 'bundle' ? offline.parts : []"
+                :parse-table="deviceBackend.parseTable" @download="saveBinaryFile" />
             </v-window-item>
             <v-window-item value="rebuild">
               <ImageRebuild v-if="offline?.kind === 'backup' && activeTab === 'rebuild'" :image="offline"
@@ -880,6 +886,7 @@ import ImageHex from './components/ImageHex.vue';
 import ImageRebuild from './components/ImageRebuild.vue';
 import type { ImageDraft } from './utils/imageRebuild';
 import type { ImageChange } from './utils/filesystemChanges';
+import ImageBuilder from './components/ImageBuilder.vue';
 import ImageHealth from './components/ImageHealth.vue';
 import OfflineTools from './components/OfflineTools.vue';
 import ConnectionHelp from './components/ConnectionHelp.vue';
@@ -4949,6 +4956,8 @@ const pendingCounts = computed<Record<string, number>>(() => ({
 }));
 const navigationItems = computed(() => [
   { title: t(offline.value ? 'imageUx.info' : 'navigation.deviceInfo'), value: 'info', icon: 'mdi-information-outline', disabled: false },
+  ...(espstubTrial && (!connected.value || offline.value?.kind === 'bundle')
+    ? [{ title: t('builderUx.title'), value: 'builder', icon: 'mdi-layers-outline', disabled: busy.value }] : []),
   ...(canRebuild.value ? [{ title: t('rebuildUx.title'), value: 'rebuild', icon: 'mdi-file-refresh-outline', disabled: inspectionBusy.value }] : []),
   ...(offline.value?.bytes.length ? [{ title: t('hexUx.title'), value: 'hex', icon: 'mdi-code-brackets', disabled: false }] : []),
   ...(offline.value?.kind === 'backup' ? [{ title: t('imageLab.health'), value: 'health', icon: 'mdi-heart-pulse', disabled: false }] : []),
@@ -5027,8 +5036,11 @@ watch(
   }
 );
 
+const builderStarted = ref(false);
+watch([offline, connected], () => { builderStarted.value = false; });
 const focusedApp = ref<number | null>(null);
 function visitSection(tab: string) {
+  if (tab === 'builder') builderStarted.value = true;
   drawerOpen.value = false;
   focusedApp.value = null;
   activeTab.value = tab;

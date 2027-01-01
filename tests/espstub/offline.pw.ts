@@ -225,6 +225,19 @@ test('Work offline opens multiple build components and keeps validation availabl
   const file = { name: 'app.bin', mimeType: 'application/octet-stream', buffer: program() };
   await open.drop({ files: [file, { ...file, name: 'second.bin' }] });
   await expect(page.getByTestId('image-inventory')).toContainText('second.bin');
+  await page.getByTestId('build-components').click();
+  await expect(page.getByTestId('builder-piece')).toHaveCount(2);
+  const merge = page.getByTestId('builder-export');
+  await expect(merge).toBeDisabled();
+  await page.getByTestId('builder-offset-1').locator('input').fill('0x20000');
+  const merged = page.waitForEvent('download');
+  await merge.click();
+  const bytes = readFileSync(await (await merged).path());
+  expect(bytes.length).toBe(4 * 1024 * 1024);
+  for (const start of [0x10000, 0x20000]) {
+    expect(bytes[start - 1]).toBe(255);
+    expect(bytes.subarray(start, start + file.buffer.length).equals(file.buffer)).toBe(true);
+  }
   await page.getByTestId('disconnect-btn').click();
   const dialog = page.getByRole('dialog');
   await open.drop({ files: { ...file, buffer: Buffer.alloc(12) } });
@@ -271,6 +284,8 @@ test('Home supports keyboard navigation, light mode and narrow screens', async (
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(card).toBeFocused();
   }
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('build-image')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByTestId('connection-help').locator('summary')).toBeFocused();
   await page.keyboard.press('Tab');

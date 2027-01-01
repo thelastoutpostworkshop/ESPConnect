@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import { imageHealth } from '../src/utils/imageHealth';
 import { espCrc32 } from '../../ESPStub/client/src/crc32';
 import { createHash } from 'node:crypto';
@@ -106,6 +107,10 @@ it('finds C5 backup metadata and a valid later table after incidental partition 
   expect((await cut.reader.readApplications()).apps).toEqual([]);
   await expect(cut.reader.readFlash({ mode: 'regions', ranges: [{ offset: 0x10000, length: 65536 }],
     signal: new AbortController().signal, fromTable: true, onProgress: () => {} })).rejects.toThrow('Invalid range');
+  const stale = Buffer.from(backup);
+  stale.set(row, 0x8000);
+  stale.writeUInt32LE(0x20000, 0x8008);
+  expect(await inspect(stale)).toMatchObject({ kind: 'backup', partial: true, table: { tableOffset: 0x8000 } });
   backup.set(row, 0x9020);
   await expect(inspect(backup)).rejects.toThrow('Invalid partition table');
 });
@@ -162,6 +167,16 @@ it('opens a validated standalone NVS page and an ESP8266 ROM image', async () =>
   rom.writeUInt32LE(4, 12);
   rom[31] = 0xef;
   expect(await inspect(rom)).toMatchObject({ kind: 'executable', binary: { target: 'ESP8266', checksumOk: true } });
+  const v2 = Buffer.alloc(68);
+  v2.set([0xea, 4]);
+  v2.writeUInt32LE(16, 12);
+  v2.set(rom, 32);
+  const crc = crc32(v2.subarray(0, 64));
+  v2.writeUInt32LE(crc >= 0x80000000 ? 0xffffffff - crc : crc + 1, 64);
+  expect(await inspect(v2)).toMatchObject({ binary: { integrity: 'valid' } });
+  expect(await inspect(v2.subarray(0, 64))).toMatchObject({ binary: { integrity: 'unchecked' } });
+  v2[16] ^= 1;
+  expect(await inspect(v2)).toMatchObject({ binary: { integrity: 'invalid', checksumOk: true } });
 });
 
 it('decodes both OTA sectors, ignores aborted updates and checks each slot independently', async () => {
