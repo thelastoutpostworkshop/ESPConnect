@@ -42,9 +42,16 @@
         </p>
       </v-sheet>
       <h3 class="mt-5 mb-1 text-subtitle-1 font-weight-bold">{{ t('apps.details.segments') }} · {{ binary.count }}</h3>
-      <div class="segment-map" aria-hidden="true">
-        <span v-for="segment in rows" :key="segment.offset"
-          :style="{ flexGrow: segment.length, background: colors[segment.region] }" />
+      <div class="segment-map" role="group" :aria-label="t('apps.details.segments')">
+        <v-tooltip v-for="(s, i) in rows" :key="s.offset" :text="describeSegment(s, i)" location="top">
+          <template #activator="{ props: tip }">
+            <button v-bind="tip" type="button" data-testid="segment-block"
+              :aria-label="describeSegment(s, i)" :class="{ highlighted: highlight === i }"
+              :style="{ flexGrow: s.length, background: colors[s.region] }"
+              @focus="highlight = i" @blur="highlight = -1" @mouseenter="highlight = i" @mouseleave="highlight = -1"
+              @click="emit('hex', s.offset)" />
+          </template>
+        </v-tooltip>
       </div>
       <dl class="memory-totals" data-testid="segment-totals" :aria-label="t('segmentUx.summary')">
         <div v-for="[region, bytes] in totals" :key="region">
@@ -64,7 +71,8 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(segment, i) in rows" :key="segment.offset" :class="{ 'entry-row': segment.entry }">
+          <tr v-for="(segment, i) in rows" :key="segment.offset" :class="{ 'entry-row': segment.entry, highlighted: highlight === i }"
+            @mouseenter="highlight = i" @mouseleave="highlight = -1" @focusin="highlight = i" @focusout="highlight = -1">
             <td><span class="dot" :style="{ background: colors[segment.region] }" />{{ i }}</td>
             <td>
               <v-tooltip :text="t('segmentUx.' + segment.region)" location="top">
@@ -92,7 +100,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { EspBinary } from '../utils/espBinary';
 import { containsEntry, loadMethod, memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
@@ -105,6 +113,14 @@ const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segm
   entry: containsEntry(s, props.binary.entry) })));
 const totals = computed(() => memoryTotals(rows.value));
 const regionName = (r: Region) => r === 'unknown' ? t('apps.unknown') : r === 'padding' ? t('segmentUx.padding') : r.replace('_', ' ');
+const highlight = ref(-1);
+function describeSegment(s: typeof rows.value[number], index: number) {
+  return [
+    '#' + index, regionName(s.region), s.length.toLocaleString(locale.value) + ' B',
+    t('binaryUx.address') + ' ' + hex(s.address), t('binaryUx.fileOffset') + ' ' + hex(s.offset),
+    t('hexUx.title'),
+  ].join(' · ');
+}
 const byteHex = (value: number) => '0x' + value.toString(16).toUpperCase().padStart(2, '0');
 const colors: Record<Region, string> = {
   DROM: '#268bd2', DRAM: '#d08025', IRAM: '#209c71', IROM: '#9161d8',
@@ -138,8 +154,10 @@ const fields = computed(() => {
 </script>
 
 <style scoped>
-.segment-map { display: flex; gap: 2px; height: 16px; border-radius: 5px; overflow: hidden; margin-block: 12px; }
-.segment-map span { min-width: 3px; }
+.segment-map { display: flex; gap: 2px; height: 26px; border-radius: 5px; overflow: hidden; margin-block: 12px; }
+.segment-map button { min-width: 10px; flex-basis: 0; cursor: pointer; }
+.segment-map button:is(.highlighted, :focus-visible) { outline: 2px solid currentColor; outline-offset: -2px; }
+.binary-segments tr.highlighted { background-color: rgba(var(--v-theme-primary), .13); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 6px; }
 .memory-totals { display: flex; gap: 6px 20px; flex-wrap: wrap; margin: 0 0 16px; font-size: .8rem; }
 .memory-totals div { display: flex; align-items: baseline; gap: 6px; }
