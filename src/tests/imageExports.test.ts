@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
-import { csvLayout } from '../../tools/offlineParts';
 import type { InspectionReader, OfflineImage } from '../services/deviceBackend';
 import { inspectEspBinary } from '../utils/espBinary';
 import { unpackImages } from '../utils/imageBundle';
@@ -108,7 +107,13 @@ it('exports ESP-IDF CSV with flags, rejects ambiguous names and treats a standal
   const result = await inspectExports({ kind: 'table', name, flashBytes, bytes, entries });
   expect(result.files).toHaveLength(0);
   expect(result.report.partitions.every(p => p.coverage === 'layout')).toBe(true);
-  expect(csvLayout(result.csv!)).toMatchObject(entries);
+  expect(result.csv).toBe([
+    '# Name,Type,SubType,Offset,Size,Flags',
+    'private,data,0x2,0x9000,0x1000,encrypted:readonly',
+    'private-app,app,0x0,0x10000,0x2000,',
+    'private-fs,data,0x82,0x12000,0x1000,',
+    '',
+  ].join('\n'));
   for (const label of ['=SUM(A1)', '#hidden', ' line', 'a,b', 'a\nb', '-1', '12345678901234567']) {
     expect(layoutCsv([{ ...entry, label }])).toBeUndefined();
   }

@@ -1,4 +1,5 @@
 import { crc32 } from 'node:zlib';
+import { layoutCsv } from '../src/utils/imageExports';
 import { imageHealth } from '../src/utils/imageHealth';
 import { espCrc32 } from '../../ESPStub/client/src/crc32';
 import { createHash } from 'node:crypto';
@@ -131,6 +132,16 @@ it('distinguishes project names from payload hints and ignores unrelated trailer
   expect((await inspectEspBinary(bytes))?.identity).toMatchObject({ family: 'Tasmota', source: 'hint' });
   bytes.write('ESPHome', 80);
   expect((await inspectEspBinary(bytes))?.identity).toMatchObject({ family: 'ESPHome', source: 'descriptor' });
+});
+
+it('reopens exported CSV with application offsets and data protection flags intact', async () => {
+  const entries = [
+    { label: 'private', type: 1, subtype: 2, offset: 0x9000, size: 4096, encrypted: true, readOnly: true },
+    { label: 'app', type: 0, subtype: 0, offset: 0x10000, size: 8192 },
+    { label: 'fs', type: 1, subtype: 0x82, offset: 0x12000, size: 4096 },
+  ];
+  const file = new File([layoutCsv(entries)!], 'partitions.csv');
+  expect(await openImage(file)).toMatchObject({ kind: 'table', entries });
 });
 
 it('opens a partition-only BIN, CSV with aligned implicit offsets, and OTA records', async () => {

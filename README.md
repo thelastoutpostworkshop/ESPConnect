@@ -115,8 +115,10 @@ Follow installation instructions for your platform in the [latest release](https
 
 ### 2. Run ESPConnect via Docker
 
+Use Docker BuildKit with the [sibling ESPStub checkout](CONTRIBUTING.md#espstub-trial). Only the compiled web assets go into the nginx image.
+
 ```bash
-docker build -t espconnect .
+docker build --build-context espstub=../ESPStub -t espconnect .
 docker run --rm -p 8080:80 espconnect
 ```
 ### 3. Run the Built Version Locally (Static Server)

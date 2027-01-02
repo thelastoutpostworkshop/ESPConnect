@@ -12,19 +12,11 @@ module.exports = {
     },
     appBundleId: 'com.lastoutpostworkshop.espconnect',
     appCategoryType: 'public.app-category.developer-tools',
-    // Files to exclude from the app
+    // Keep the compiled app, Electron entry points and Windows startup helper.
+    // Test fixtures, traces and the private client checkout stay outside the ASAR.
     ignore: [
-      /^\/src/,
-      /^\/\.github/,
-      /^\/tools/,
-      /^\/node_modules\/(?!electron)/,
-      /\.git/,
-      /\.vscode/,
-      /\.DS_Store/,
-      /tsconfig\.json/,
-      /vite\.config\.(js|ts)$/,
-      /^\/Dockerfile$/,
-      /\.md$/,
+      /^\/(?!dist(?:\/|$)|electron(?:\/|$)|node_modules(?:\/|$)|package\.json$|LICENSE$).+/,
+      /^\/node_modules\/(?!electron-squirrel-startup(?:\/|$))/,
     ],
   },
   rebuildConfig: {},
