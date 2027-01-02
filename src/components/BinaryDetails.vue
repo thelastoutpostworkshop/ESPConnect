@@ -57,6 +57,7 @@
           <tr>
             <th>#</th>
             <th>{{ t('segmentUx.memory') }}</th>
+            <th>{{ t('segmentUx.method') }}</th>
             <th>{{ t('binaryUx.fileOffset') }}</th>
             <th>{{ t('binaryUx.address') }}</th>
             <th class="text-end">{{ t('partitions.table.size') }}</th>
@@ -74,6 +75,7 @@
                 </template>
               </v-tooltip>
             </td>
+            <td data-testid="segment-load">{{ t(loadMethod(segment.region)) }}</td>
             <td><v-btn size="small" variant="text" color="primary" data-testid="segment-jump" :title="t('hexUx.title')"
               @click="emit('hex', segment.offset)"><code>{{ hex(segment.offset) }}</code></v-btn></td>
             <td><code>{{ hex(segment.address) }}</code></td>
@@ -89,7 +91,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { EspBinary } from '../utils/espBinary';
-import { memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
+import { loadMethod, memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
 import { hex } from '../utils/firmware';
 
 const emit = defineEmits<{ hex: [offset: number] }>();

@@ -63,3 +63,12 @@ export function memoryTotals(rows: readonly { region: Region; length: number }[]
   for (const { region, length } of rows) totals.set(region, (totals.get(region) ?? 0) + length);
   return Array.from(totals);
 }
+
+export function loadMethod(region: Region) {
+  switch (region) {
+    case 'IROM': case 'DROM': case 'FLASH': return 'segmentUx.mapped';
+    case 'padding': return 'segmentUx.skip';
+    case 'PSRAM': case 'unknown': return 'apps.unknown';
+    default: return 'segmentUx.copied';
+  }
+}

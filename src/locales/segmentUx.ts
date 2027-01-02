@@ -1,5 +1,9 @@
 export const segmentUx = {
   en: {
+    method: "Loading",
+    mapped: "Flash mapped",
+    copied: "Copied to RAM",
+    skip: "Skipped",
     summary: "Segment bytes by memory type",
     memory: "Memory type",
     padding: "Padding",
@@ -16,6 +20,10 @@ export const segmentUx = {
     unknown: "No matching memory range for this target"
   },
   fr: {
+    method: "Chargement",
+    mapped: "Flash mappée",
+    copied: "Copié en RAM",
+    skip: "Ignoré",
     summary: "Octets des segments par type de mémoire",
     memory: "Type de mémoire",
     padding: "Remplissage",
@@ -32,6 +40,10 @@ export const segmentUx = {
     unknown: "Aucune plage correspondante pour cette cible"
   },
   zh: {
+    method: "加载方式",
+    mapped: "闪存映射",
+    copied: "复制到 RAM",
+    skip: "跳过",
     summary: "按内存类型统计段字节数",
     memory: "内存类型",
     padding: "填充",
@@ -48,6 +60,10 @@ export const segmentUx = {
     unknown: "此芯片没有匹配的内存区域"
   },
   tr: {
+    method: "Yükleme",
+    mapped: "Flash eşlemeli",
+    copied: "RAM’e kopyalanır",
+    skip: "Atlanır",
     summary: "Bellek türüne göre segment baytları",
     memory: "Bellek türü",
     padding: "Dolgu",
@@ -64,6 +80,10 @@ export const segmentUx = {
     unknown: "Bu hedef için eşleşen aralık yok"
   },
   de: {
+    method: "Ladeart",
+    mapped: "Flash-Mapping",
+    copied: "In RAM kopiert",
+    skip: "Übersprungen",
     summary: "Segmentbytes nach Speichertyp",
     memory: "Speichertyp",
     padding: "Füllbytes",
@@ -80,6 +100,10 @@ export const segmentUx = {
     unknown: "Kein passender Bereich für diesen Chip"
   },
   cs: {
+    method: "Načítání",
+    mapped: "Mapováno z flash",
+    copied: "Kopírováno do RAM",
+    skip: "Přeskočeno",
     summary: "Bajty segmentů podle typu paměti",
     memory: "Typ paměti",
     padding: "Výplň",
@@ -96,6 +120,10 @@ export const segmentUx = {
     unknown: "Žádný odpovídající rozsah pro tento čip"
   },
   es: {
+    method: "Carga",
+    mapped: "Flash mapeada",
+    copied: "Copia en RAM",
+    skip: "Se omite",
     summary: "Bytes de los segmentos por tipo de memoria",
     memory: "Tipo de memoria",
     padding: "Relleno",
@@ -112,6 +140,10 @@ export const segmentUx = {
     unknown: "No hay un rango coincidente para este chip"
   },
   vi: {
+    method: "Cách nạp",
+    mapped: "Ánh xạ flash",
+    copied: "Chép vào RAM",
+    skip: "Bỏ qua",
     summary: "Số byte phân đoạn theo loại bộ nhớ",
     memory: "Loại bộ nhớ",
     padding: "Phần đệm",
