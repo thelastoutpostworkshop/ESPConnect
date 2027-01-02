@@ -47,3 +47,12 @@ test('segment map matches the table and downloads only the selected payload', as
   await map.nth(1).press('Enter');
   await expect(page.getByTestId('hex-offset').locator('input')).toHaveValue('0x48');
 });
+
+test('overlap warnings remain distinct from checksum results at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 790 });
+  await open(page, firmware([0x3c150020, 0x40374000, 0x40374010]));
+  await expect(page.getByTestId('segment-warnings')).toContainText('#2 overlaps #1');
+  await expect(page.getByTestId('segment-entry')).toBeVisible();
+  await expect(page.getByTestId('segment-download').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

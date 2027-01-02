@@ -42,6 +42,15 @@
         </p>
       </v-sheet>
       <h3 class="mt-5 mb-1 text-subtitle-1 font-weight-bold">{{ t('apps.details.segments') }} · {{ binary.count }}</h3>
+      <v-alert v-if="issues.length" type="warning" variant="tonal" density="compact" class="my-3"
+        data-testid="segment-warnings">
+        <strong>{{ t('segmentUx.review') }}</strong>
+        <ul class="ms-5">
+          <li v-for="(issue, i) in issues" :key="i">
+            {{ t('segmentUx.' + issue.kind, { index: issue.index, other: issue.other ?? '' }) }}
+          </li>
+        </ul>
+      </v-alert>
       <div class="segment-map" role="group" :aria-label="t('apps.details.segments')">
         <v-tooltip v-for="(s, i) in rows" :key="s.offset" :text="describeSegment(s, i)" location="top">
           <template #activator="{ props: tip }">
@@ -84,10 +93,10 @@
                 </template>
               </v-tooltip>
             </td>
-            <td data-testid="segment-load">{{ t(loadMethod(segment.region)) }}</td>
-            <td><v-btn size="small" variant="text" color="primary" data-testid="segment-jump" :title="t('hexUx.title')"
+            <td data-testid="segment-load" :data-label="t('segmentUx.method')">{{ t(loadMethod(segment.region)) }}</td>
+            <td :data-label="t('binaryUx.fileOffset')"><v-btn size="small" variant="text" color="primary" data-testid="segment-jump" :title="t('hexUx.title')"
               @click="emit('hex', segment.offset)"><code>{{ hex(segment.offset) }}</code></v-btn></td>
-            <td>
+            <td :data-label="t('binaryUx.address')">
               <code>{{ hex(segment.address) }}</code>
               <v-chip v-if="segment.entry" data-testid="segment-entry" color="primary" size="x-small"
                 prepend-icon="mdi-flag" class="ms-2" :title="hex(binary.entry)">{{ t('apps.details.entry') }}</v-chip>
@@ -109,7 +118,7 @@
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { EspBinary } from '../utils/espBinary';
-import { containsEntry, loadMethod, memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
+import { segmentIssues, containsEntry, loadMethod, memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
 import { hex } from '../utils/firmware';
 
 const emit = defineEmits<{ hex: [offset: number]; extract: [index: number, region: Region] }>();
@@ -117,6 +126,7 @@ const props = defineProps<{ binary: EspBinary; size: number }>();
 const { t, locale } = useI18n();
 const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segmentRegion(props.binary.id, s),
   entry: containsEntry(s, props.binary.entry) })));
+const issues = computed(() => segmentIssues(props.binary.id, props.binary.segments));
 const totals = computed(() => memoryTotals(rows.value));
 const regionName = (r: Region) => r === 'unknown' ? t('apps.unknown') : r === 'padding' ? t('segmentUx.padding') : r.replace('_', ' ');
 const highlight = ref(-1);
@@ -182,6 +192,19 @@ const fields = computed(() => {
 .binary-segments :deep(td) { white-space: nowrap; }
 @media (max-width: 960px) {
   .binary-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .binary-segments :deep(thead) { display: none; }
+  .binary-segments :deep(:is(table, tbody)) { display: block; }
+  .binary-segments :deep(tbody tr) {
+    display: grid; grid-template-columns: auto 1fr auto auto; align-items: center;
+    border-bottom: 1px solid rgba(var(--v-border-color),var(--v-border-opacity)); padding-block: 6px;
+  }
+  .binary-segments :deep(tbody td) { height: auto; border: none !important; padding-inline: 4px !important; }
+  .binary-segments :deep(td[data-label]) { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; }
+  .binary-segments :deep(td[data-label]::before) { content: attr(data-label); opacity: .75; margin-inline-end: auto; }
+  .binary-segments :deep(td:nth-child(6)) { grid-area: 1 / 3; }
+  .binary-segments :deep(td:last-child) { grid-area: 1 / 4; }
 }
 @media (max-width: 600px) {
   .binary-segments :deep(:is(th, td)) {

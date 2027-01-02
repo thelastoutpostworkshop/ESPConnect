@@ -1,5 +1,11 @@
 export const segmentUx = {
   en: {
+    review: "Review segment addresses",
+    outside: "#{index} starts outside known memory.",
+    boundary: "#{index} crosses a memory boundary.",
+    overflow: "#{index} exceeds the 32-bit address space.",
+    overlap: "#{index} overlaps #{other} in memory.",
+    unsupported: "No memory map is available for this chip.",
     extract: "Extract segment",
     method: "Loading",
     mapped: "Flash mapped",
@@ -21,6 +27,12 @@ export const segmentUx = {
     unknown: "No matching memory range for this target"
   },
   fr: {
+    review: "Vérifiez les adresses des segments",
+    outside: "Le segment nº {index} commence hors des plages connues.",
+    boundary: "Le segment nº {index} dépasse sa plage mémoire.",
+    overflow: "Le segment nº {index} dépasse l’espace 32 bits.",
+    overlap: "Les segments nº {index} et nº {other} se chevauchent en mémoire.",
+    unsupported: "Aucune carte mémoire pour cette puce.",
     extract: "Extraire le segment",
     method: "Chargement",
     mapped: "Flash mappée",
@@ -42,6 +54,12 @@ export const segmentUx = {
     unknown: "Aucune plage correspondante pour cette cible"
   },
   zh: {
+    review: "检查段地址",
+    outside: "第 {index} 段起始地址超出已知范围。",
+    boundary: "第 {index} 段跨越内存边界。",
+    overflow: "第 {index} 段超出 32 位地址空间。",
+    overlap: "第 {index} 段与第 {other} 段在内存中重叠。",
+    unsupported: "此芯片没有可用的内存映射。",
     extract: "提取段",
     method: "加载方式",
     mapped: "闪存映射",
@@ -63,6 +81,12 @@ export const segmentUx = {
     unknown: "此芯片没有匹配的内存区域"
   },
   tr: {
+    review: "Segment adreslerini inceleyin",
+    outside: "{index} bilinen belleğin dışında başlıyor.",
+    boundary: "{index} bellek sınırını aşıyor.",
+    overflow: "{index} 32 bit adres alanını aşıyor.",
+    overlap: "{index} ve {other} bellekte çakışıyor.",
+    unsupported: "Bu çipin bellek haritası yok.",
     extract: "Segmenti çıkar",
     method: "Yükleme",
     mapped: "Flash eşlemeli",
@@ -84,6 +108,12 @@ export const segmentUx = {
     unknown: "Bu hedef için eşleşen aralık yok"
   },
   de: {
+    review: "Segmentadressen prüfen",
+    outside: "Nr. {index} beginnt außerhalb bekannter Bereiche.",
+    boundary: "Nr. {index} überschreitet eine Speichergrenze.",
+    overflow: "Nr. {index} überschreitet den 32-Bit-Adressraum.",
+    overlap: "Nr. {index} und Nr. {other} überlappen im Speicher.",
+    unsupported: "Keine Speicherkarte für diesen Chip verfügbar.",
     extract: "Segment extrahieren",
     method: "Ladeart",
     mapped: "Flash-Mapping",
@@ -105,6 +135,12 @@ export const segmentUx = {
     unknown: "Kein passender Bereich für diesen Chip"
   },
   cs: {
+    review: "Zkontrolujte adresy segmentů",
+    outside: "Segment {index} začíná mimo známou paměť.",
+    boundary: "Segment {index} překračuje hranici paměti.",
+    overflow: "Segment {index} přesahuje 32bitový adresní prostor.",
+    overlap: "Segmenty {index} a {other} se překrývají v paměti.",
+    unsupported: "Pro tento čip chybí mapa paměti.",
     extract: "Extrahovat segment",
     method: "Načítání",
     mapped: "Mapováno z flash",
@@ -126,6 +162,12 @@ export const segmentUx = {
     unknown: "Žádný odpovídající rozsah pro tento čip"
   },
   es: {
+    review: "Revisar direcciones de segmentos",
+    outside: "El segmento {index} comienza fuera de la memoria conocida.",
+    boundary: "El segmento {index} cruza un límite de memoria.",
+    overflow: "El segmento {index} supera el espacio de 32 bits.",
+    overlap: "Los segmentos {index} y {other} se solapan en memoria.",
+    unsupported: "No hay mapa de memoria para este chip.",
     extract: "Extraer segmento",
     method: "Carga",
     mapped: "Flash mapeada",
@@ -147,6 +189,12 @@ export const segmentUx = {
     unknown: "No hay un rango coincidente para este chip"
   },
   vi: {
+    review: "Kiểm tra địa chỉ phân đoạn",
+    outside: "Đoạn {index} bắt đầu ngoài vùng nhớ đã biết.",
+    boundary: "Đoạn {index} vượt qua ranh giới bộ nhớ.",
+    overflow: "Đoạn {index} vượt không gian địa chỉ 32 bit.",
+    overlap: "Đoạn {index} chồng lên đoạn {other} trong bộ nhớ.",
+    unsupported: "Chưa có bản đồ bộ nhớ cho chip này.",
     extract: "Trích xuất phân đoạn",
     method: "Cách nạp",
     mapped: "Ánh xạ flash",

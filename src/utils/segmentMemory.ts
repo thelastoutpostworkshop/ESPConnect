@@ -76,3 +76,27 @@ export function loadMethod(region: Region) {
 export function containsEntry(s: Segment, entry: number) {
   return s.address !== 0 && entry >= s.address && entry < s.address + s.length;
 }
+
+type Issue = { kind: 'outside' | 'boundary' | 'overflow' | 'overlap' | 'unsupported'; index: number; other?: number };
+
+export function segmentIssues(id: number, segments: readonly Segment[]) {
+  const ranges = windows.get(id);
+  const issues: Issue[] = [];
+  if (!ranges) issues.push({ kind: 'unsupported', index: -1 });
+  for (const [index, s] of segments.entries()) {
+    if (!s.length || !s.address) continue;
+    const end = s.address + s.length;
+    if (end > 0x100000000) issues.push({ kind: 'overflow', index });
+    else if (ranges && segmentRegion(id, s) === 'unknown') {
+      const startsInside = ranges.some(([lo, hi]) => s.address >= lo && s.address < hi);
+      issues.push({ kind: startsInside ? 'boundary' : 'outside', index });
+    }
+    for (let other = 0; other < index; other++) {
+      const prev = segments[other];
+      if (prev.address && prev.length && s.address < prev.address + prev.length && prev.address < end) {
+        issues.push({ kind: 'overlap', index, other });
+      }
+    }
+  }
+  return issues;
+}
