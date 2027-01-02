@@ -5314,7 +5314,7 @@ test('welcome always tries automatic reset, including a bookmark with the old ma
   await page.addInitScript(installSerial, { scenario: 'uart', target: 'ESP32' });
   await page.goto('/?manualReset=1');
   await expect(page.getByRole('heading', { name: 'Connect your board' })).toBeVisible();
-  await expect(page.getByTestId('welcome-connect')).toHaveAccessibleDescription('Connecting may reset the board.');
+  await expect(page.getByTestId('welcome-connect')).toHaveAccessibleDescription('Connecting may restart the board. It won’t erase your firmware or data.');
   await expect(page.getByTestId('guided-reset')).toHaveCount(0);
   await expect(page.getByText(/BOOT.*RESET/)).toHaveCount(0);
   await page.getByTestId('welcome-connect').click();

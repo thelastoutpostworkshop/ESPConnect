@@ -293,6 +293,7 @@ test('Home supports keyboard navigation, light mode and narrow screens', async (
   await page.locator('.language-toggle-btn').click();
   await page.getByText('Français', { exact: true }).click();
   await expect(start).toHaveText('Connecter');
+  await expect(start).toHaveAccessibleDescription('La connexion peut redémarrer la carte. Elle n’efface ni le firmware ni vos données.');
   await expect(page.getByRole('heading', { name: 'Travailler hors ligne' })).toBeVisible();
   expect(await page.locator('.device-info-empty').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

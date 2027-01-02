@@ -2,7 +2,7 @@ export const homeUx = {
   en: {
     title: 'Connect your board',
     instructions: 'Plug in your ESP32 or ESP8266 with a USB data cable, then select its serial port.',
-    reset: 'Connecting may reset the board.',
+    reset: 'Connecting may restart the board. It won’t erase your firmware or data.',
     offline: 'Work offline',
     local: 'Files stay on this device',
     image: 'Choose or drop a firmware binary, flash backup or filesystem image to inspect it.',
@@ -26,7 +26,7 @@ export const homeUx = {
   fr: {
     title: 'Connectez votre carte',
     instructions: 'Branchez un ESP32 ou ESP8266 avec un câble USB de données et choisissez son port série.',
-    reset: 'La carte peut redémarrer.',
+    reset: 'La connexion peut redémarrer la carte. Elle n’efface ni le firmware ni vos données.',
     offline: 'Travailler hors ligne',
     local: 'Vos fichiers restent sur cet appareil',
     image: 'Sélectionnez ou déposez un firmware, une sauvegarde flash ou une image de système de fichiers à examiner.',
@@ -50,7 +50,7 @@ export const homeUx = {
   zh: {
     title: '连接开发板',
     instructions: '用 USB 数据线连接 ESP32 或 ESP8266 并选择串口。',
-    reset: '连接时开发板可能会复位。',
+    reset: '连接时开发板可能会重启，但不会擦除固件或数据。',
     offline: '离线使用',
     local: '文件保留在此设备上',
     image: '选择或拖放固件、闪存备份或文件系统镜像以查看内容。',
@@ -74,7 +74,7 @@ export const homeUx = {
   tr: {
     title: 'Kartınızı bağlayın',
     instructions: 'ESP32 veya ESP8266’yı USB veri kablosuyla bağlayıp seri portunu seçin.',
-    reset: 'Kart sıfırlanabilir.',
+    reset: 'Bağlanırken kart yeniden başlayabilir. Bağlantı, donanım yazılımını veya verilerinizi silmez.',
     offline: 'Çevrimdışı çalışın',
     local: 'Dosyalar bu cihazda kalır',
     image: 'İncelemek için bir firmware dosyası, flash yedeği veya dosya sistemi imajı seçin ya da buraya sürükleyin.',
@@ -98,7 +98,7 @@ export const homeUx = {
   de: {
     title: 'Board verbinden',
     instructions: 'ESP32 oder ESP8266 per USB-Datenkabel verbinden und den seriellen Port wählen.',
-    reset: 'Das Board kann dabei neu starten.',
+    reset: 'Beim Verbinden kann das Board neu starten. Firmware und Daten bleiben erhalten.',
     offline: 'Offline arbeiten',
     local: 'Dateien bleiben auf diesem Gerät',
     image: 'Firmware, Flash-Backup oder Dateisystemabbild zum Prüfen auswählen oder hier ablegen.',
@@ -122,7 +122,7 @@ export const homeUx = {
   cs: {
     title: 'Připojte desku',
     instructions: 'Připojte ESP32 nebo ESP8266 datovým USB kabelem a vyberte sériový port.',
-    reset: 'Deska se může restartovat.',
+    reset: 'Při připojení se deska může restartovat. Firmware ani data se nesmažou.',
     offline: 'Práce offline',
     local: 'Soubory zůstanou na tomto zařízení',
     image: 'Vyberte nebo sem přetáhněte soubor firmwaru, zálohu flash nebo obraz souborového systému k prohlédnutí.',
@@ -146,7 +146,7 @@ export const homeUx = {
   es: {
     title: 'Conecta tu placa',
     instructions: 'Conecta un ESP32 o ESP8266 con un cable USB de datos y selecciona su puerto serie.',
-    reset: 'La placa puede reiniciarse.',
+    reset: 'La placa puede reiniciarse al conectar. No se borrarán el firmware ni los datos.',
     offline: 'Trabajar sin conexión',
     local: 'Los archivos se quedan en este dispositivo',
     image: 'Selecciona o arrastra un firmware, una copia de la flash o una imagen del sistema de archivos para examinarla.',
@@ -170,7 +170,7 @@ export const homeUx = {
   vi: {
     title: 'Kết nối bo mạch',
     instructions: 'Kết nối ESP32 hoặc ESP8266 bằng cáp dữ liệu USB rồi chọn cổng nối tiếp.',
-    reset: 'Bo mạch có thể khởi động lại.',
+    reset: 'Bo mạch có thể khởi động lại khi kết nối. Firmware và dữ liệu của bạn sẽ không bị xóa.',
     offline: 'Làm việc ngoại tuyến',
     local: 'Tệp vẫn nằm trên thiết bị này',
     image: 'Chọn hoặc thả tệp firmware, bản sao lưu flash hoặc ảnh hệ thống tệp để kiểm tra.',
