@@ -43,3 +43,16 @@ it('checks virtual ranges, skips padding and accepts exact boundaries', () => {
     at(0xffffffff), at(0x14000000)]).map(x => x.kind)).toEqual(['boundary', 'overlap', 'overflow', 'outside']);
   expect(segmentIssues(255, s3)).toEqual([{ kind: 'unsupported', index: -1 }]);
 });
+
+it('detects shared instruction and data RAM without counting adjacent bytes twice', () => {
+  for (const [id, dram, iram] of [
+    [9, 0x3fc88000, 0x40378000], [5, 0x3fc80000, 0x40380000],
+    [2, 0x3ffb0000, 0x40020000], [12, 0x3fca0000, 0x40380000],
+  ]) {
+    expect(segmentIssues(id, [at(dram), at(iram)])).toEqual([{ kind: 'overlap', index: 1, other: 0 }]);
+    expect(segmentIssues(id, [at(iram), at(dram + 4)])).toEqual([]);
+  }
+  expect(segmentIssues(9, [at(0x40377ffc, 8), at(0x3fc88000)])).toHaveLength(1);
+  expect(segmentIssues(0, [at(0x3ffffffc), at(0x400a0000)])).toEqual([{ kind: 'overlap', index: 1, other: 0 }]);
+  expect(segmentIssues(0, [at(0x3ffffff8), at(0x400a0000)])).toEqual([]);
+});

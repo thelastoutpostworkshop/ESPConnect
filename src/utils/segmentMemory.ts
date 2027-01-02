@@ -77,6 +77,29 @@ export function containsEntry(s: Segment, entry: number) {
   return s.address !== 0 && entry >= s.address && entry < s.address + s.length;
 }
 
+// SOC_DIRAM_* windows from the target headers above. The same SRAM can
+// appear at distinct instruction and data addresses. On the original ESP32
+// the instruction window addresses the data window in reverse word order.
+const aliases = new Map<number, [iram: number, end: number, dram: number]>([
+  [0, [0x400a0000, 0x400c0000, 0x3ffe0000]],
+  [2, [0x40020000, 0x40070000, 0x3ffb0000]],
+  [5, [0x40380000, 0x403e0000, 0x3fc80000]],
+  [9, [0x40378000, 0x403e0000, 0x3fc88000]],
+  [12, [0x40380000, 0x403c0000, 0x3fca0000]],
+]);
+
+function sharedOverlap(id: number, a: Segment, b: Segment) {
+  const alias = aliases.get(id);
+  if (!alias) return false;
+  const [base, end, dram] = alias;
+  const [i, d] = a.address > b.address ? [a, b] : [b, a];
+  const start = Math.max(base, i.address);
+  const stop = Math.min(end, i.address + i.length);
+  if (start >= stop) return false;
+  const first = dram + (id === 0 ? end - stop : start - base);
+  return d.address < first + (stop - start) && d.address + d.length > first;
+}
+
 type Issue = { kind: 'outside' | 'boundary' | 'overflow' | 'overlap' | 'unsupported'; index: number; other?: number };
 
 export function segmentIssues(id: number, segments: readonly Segment[]) {
@@ -93,7 +116,8 @@ export function segmentIssues(id: number, segments: readonly Segment[]) {
     }
     for (let other = 0; other < index; other++) {
       const prev = segments[other];
-      if (prev.address && prev.length && s.address < prev.address + prev.length && prev.address < end) {
+      if (!prev.address || !prev.length) continue;
+      if ((s.address < prev.address + prev.length && prev.address < end) || sharedOverlap(id, s, prev)) {
         issues.push({ kind: 'overlap', index, other });
       }
     }

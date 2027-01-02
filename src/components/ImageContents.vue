@@ -32,6 +32,15 @@
             </v-alert>
             <p v-if="!result.items.length" data-testid="contents-none">{{ t('contentsUx.none') }}</p>
             <template v-else>
+              <details class="confidence-help mb-3 text-body-2">
+                <summary>{{ t('contentsUx.guide') }}</summary>
+                <p v-for="(_, status) in ratings" :key="status">
+                  <strong>{{ t('contentsUx.' + status) }}</strong> · {{ t('contentsUx.' + status + 'Hint') }}
+                </p>
+              </details>
+              <v-alert v-if="result.items.some(i => i.kind === 'fat32')" density="compact" type="info" variant="tonal" class="mb-3">
+                {{ t('contentsUx.fat32') }}
+              </v-alert>
               <v-text-field v-if="result.items.length > 6" v-model="filter" :label="t('contentsUx.filter')" clearable
                 :placeholder="t('contentsUx.filter')" density="compact" hide-details variant="outlined"
                 prepend-inner-icon="mdi-magnify" class="mb-3" />
@@ -46,6 +55,13 @@
                       <div class="text-caption text-medium-emphasis"><bdi>{{ row.location }}</bdi></div>
                     </div>
                   </div>
+                  <v-tooltip :text="t('contentsUx.' + row.item.confidence + 'Hint')" location="top">
+                    <template #activator="{ props: tip }">
+                      <v-chip v-bind="tip" tabindex="0" size="small" variant="tonal" class="rating"
+                        :color="ratings[row.item.confidence].color" :prepend-icon="ratings[row.item.confidence].icon"
+                        data-testid="content-confidence">{{ t('contentsUx.' + row.item.confidence) }}</v-chip>
+                    </template>
+                  </v-tooltip>
                   <v-btn v-if="image" size="small" variant="text" color="primary" :title="t('hexUx.title')"
                     data-testid="content-offset" @click="jump(row.item.offset)"><code>{{ hex(row.item.offset) }}</code></v-btn>
                   <code v-else>{{ hex(row.item.offset) }}</code>
@@ -64,6 +80,8 @@
         </v-card-text>
         <v-divider />
         <v-card-actions>
+          <span v-if="result?.items.length" class="text-caption text-medium-emphasis ps-2">{{ t('contentsUx.private') }}</span>
+          <v-spacer />
           <v-btn @click="opened = false">{{ t(result || failed ? 'filesystem.preview.close' : 'dialogs.cancel') }}</v-btn>
         </v-card-actions>
         <ImageContentPreview v-if="source" :item="selected" :bytes="source" :open-image="openImage"
@@ -98,17 +116,27 @@ const failed = ref(false);
 const opened = ref(false);
 const filter = ref('');
 
+const ratings = {
+  verified: { color: 'success', icon: 'mdi-check-circle-outline' },
+  probable: { color: 'info', icon: 'mdi-progress-check' },
+  possible: { color: 'warning', icon: 'mdi-help-circle-outline' },
+};
+
+function canExtract(item: ContentItem) {
+  return hasBytes(item, source.value?.length ?? 0) && (!isVolume(item) || item.confidence === 'verified');
+}
+
 const filtered = computed(() => {
   const query = filter.value?.trim().toLowerCase();
   return (result.value?.items ?? []).map(item => {
     const volume = isVolume(item);
-    const extract = hasBytes(item, source.value?.length ?? 0) && item.confidence === 'verified';
+    const extract = canExtract(item);
     const preview = extract ? (item.kind === 'nvs' ? 'boardUx.nvs' : volume ? 'boardUx.open' : 'previewUx.preview') : '';
     const icon = volume ? 'mdi-database-outline' : ['png', 'jpeg', 'gif', 'svg'].includes(item.kind)
       ? 'mdi-image-outline' : ['gzip', 'zip'].includes(item.kind) ? 'mdi-folder-zip-outline' : 'mdi-file-code-outline';
     return { item, key: item.kind + '-' + item.offset, title: contentTitle(item), icon,
       location: contentLocation(props.image, item), extract, preview, volume };
-  }).filter(row => !query || [row.title, row.location, hex(row.item.offset)].join(' ').toLowerCase().includes(query));
+  }).filter(row => !query || [row.title, row.location, hex(row.item.offset), t('contentsUx.' + row.item.confidence)].join(' ').toLowerCase().includes(query));
 });
 const groups = computed(() => [
   { key: 'contentsUx.volumes', rows: filtered.value.filter(r => r.volume) },
@@ -121,7 +149,7 @@ function jump(offset: number) {
 }
 
 function extract(item: ContentItem) {
-  if (!source.value || !result.value?.items.includes(item) || item.confidence !== 'verified') return;
+  if (!source.value || !result.value?.items.includes(item) || !canExtract(item)) return;
   emit('download', contentName(item), contentBytes(item, source.value));
 }
 
@@ -162,15 +190,21 @@ watch(opened, async (active, _, cleanup) => {
 .description { flex: 1 1 300px; }
 .description :is(h3, p) { margin-block: 0; }
 .compact { display: inline-flex; max-width: 100%; }
-.result { display: grid; align-items: center; grid-template-columns: minmax(140px,1fr) auto 105px 190px; gap: 12px; padding-block: 10px; }
+.result { display: grid; align-items: center; grid-template-columns: minmax(140px,1fr) 130px 110px 105px 172px; gap: 12px; padding-block: 10px; }
 .identity { min-width: 0; overflow-wrap: anywhere; }
 .size { font-variant-numeric: tabular-nums; text-align: right; }
 .actions { justify-content: flex-end; gap: 4px; flex-wrap: wrap; }
 .actions :deep(.v-btn__content) { white-space: normal; }
 .actions :deep(.v-btn) { height: auto; min-height: 32px; max-width: 100%; }
-@media (max-width: 740px) {
+.confidence-help summary { color: rgb(var(--v-theme-primary)); cursor: pointer; }
+.confidence-help p { margin-block: 6px; }
+.rating { justify-self: start; }
+@media (max-width: 860px) {
   .result { grid-template-columns: minmax(0,1fr) auto; gap: 6px; }
-  .actions { grid-column: 1 / -1; }
-  .size { grid-column: 2; }
+  .identity { grid-column: 1 / -1; }
+  .rating { max-width: 100%; }
+  .result > .size { grid-column: 1; text-align: left; }
+  .result > .actions { grid-column: 2; }
+  .result > :is(code, .v-btn) { justify-self: end; }
 }
 </style>

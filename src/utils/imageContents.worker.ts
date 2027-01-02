@@ -15,9 +15,11 @@ self.onmessage = async ({ data: bytes }: MessageEvent<Uint8Array>) => {
     const assets = await scanResources(bytes, signal, value => send({ progress: (1 + value) / 2 }));
     // Values in NVS may themselves look like JSON documents or web resources.
     // Only offer the NVS key inventory for those ranges.
-    const protectedRanges = volumes.items.filter(i => i.kind === 'nvs' && i.length);
+    // A CRC-valid NVS header with a truncated last page protects the
+    // remaining bytes even though no complete range is exportable.
+    const protectedRanges = volumes.items.filter(i => i.kind === 'nvs');
     const items = assets.items.filter(i => !protectedRanges.some(p =>
-      i.offset < p.offset + p.length && i.offset + Math.max(i.length, 1) > p.offset));
+      i.offset < (p.length ? p.offset + p.length : bytes.length) && i.offset + Math.max(i.length, 1) > p.offset));
     items.push(...volumes.items);
     items.sort((a, b) => a.offset - b.offset || b.length - a.length);
     send({ result: { items, limited: volumes.limited || assets.limited } });
