@@ -69,6 +69,8 @@ test('Offline image identifies C5 applications and bootloaders by content withou
     await expect(details).toBeVisible();
   };
   await open(program());
+  await expect(page.getByTestId('image-overview')).toContainText('ESP32-C5');
+  await expect(page.getByTestId('image-overview')).toContainText('Integrity checks passed');
   await expect(details).toContainText('Application firmware');
   await expect(details).toContainText('ESP32-C5');
   await expect(details).toContainText('5.5.5');
@@ -158,6 +160,8 @@ test('Offline image inspects and extracts a backup without Web Serial', async ({
   await page.getByTestId('open-image').click();
   await input.setInputFiles(file);
   await expect(page.getByTestId('offline-notice')).toContainText('local.bin');
+  await expect(page.getByTestId('image-overview')).toContainText('LittleFS');
+  await expect(page.getByTestId('image-overview')).toContainText('factory');
   const row = page.locator('.partition-table-row').filter({ hasText: 'LittleFS' });
   const download = page.waitForEvent('download');
   await row.locator('button[aria-label*="ownload"]').click();

@@ -34,6 +34,8 @@ npm run dev
 
 Choose **Open image** or drop files on the welcome screen. Files stay in the browser. The limit is 64 MiB of input and 64 MiB after unpacking, with up to 128 entries. No board is needed for local work.
 
+**Image overview** summarizes the original file and links to available tools. For backups, the expected slot and its integrity describe a predicted application. Check **Image health** for every slot and the bootloader. The space after the application may contain padding or other data.
+
 - **Flash backups and merged images** open in **Partitions**. The inspector uses the first structurally valid ESP-IDF table at a standard discovery offset. It checks for overlaps, out-of-range partitions and a mismatched table checksum. When a partition extends beyond the file, the map distinguishes complete, partial and missing regions. Only complete partitions can be downloaded as volumes. A partial backup cannot be edited.
 - **Image health** checks the bootloader and application slots, chip targets and the two OTA records. The expected application follows the highest usable sequence or the default slot when applicable. This is a prediction. A bootloader may fall back or enforce security settings that the file cannot reveal.
 - **ESP32 applications and bootloaders** open in **Image details**. The inspector shows target, revision range, flash configuration, segment offsets, entry address and any descriptor. A firmware name inferred from embedded text is a hint. Checks cover padding, XOR and an optional appended SHA-256. Trailing bytes are separate. Checksums alone cannot establish authenticity. ESP8266 v1 and v2 use their own headers and checksum rules, including the v2 outer CRC.

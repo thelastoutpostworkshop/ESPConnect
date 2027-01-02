@@ -149,8 +149,17 @@
               {{ t('imageLab.partialNotice') }}
             </div>
           </v-alert>
+          <ImageOverview v-if="offline && (activeTab === 'info' || activeTab === 'partitions' ||
+            (offline.kind === 'filesystem' && activeTab === offline.format) || (offline.kind === 'nvs' && activeTab === 'nvs'))"
+            :image="offline" :busy="inspectionBusy" @visit="visitSection">
+              <CompareBackups v-if="!['bundle', 'ota'].includes(offline.kind)" :initial="offline"
+                :open-image="openLocalFile" @download="saveBinaryFile" />
+          </ImageOverview>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
+              <ImageCompatibility v-if="offline?.kind === 'executable' && serialSupported" class="my-3"
+                :image="offline" :enabled="!busy && !checkingImage" :can-prepare="!protectedMode" :check="checkBoard"
+                @busy="checkingImage = $event" @prepare="reviewOnBoard" />
               <BinaryDetails v-if="offline?.kind === 'executable'" @hex="jumpImage" :binary="offline.binary" :size="offline.flashBytes" />
               <v-card v-else-if="offline?.kind === 'filesystem'" variant="outlined" :title="t('imageUx.info')">
                 <v-card-text>
@@ -195,11 +204,6 @@
               </DeviceInfoTab>
               <v-btn v-if="offline?.kind === 'bundle'" class="my-3" prepend-icon="mdi-layers-outline" variant="tonal"
                 color="primary" data-testid="build-components" @click="visitSection('builder')">{{ t('builderUx.title') }}</v-btn>
-              <ImageCompatibility v-if="offline?.kind === 'executable' && serialSupported" class="my-3"
-                :image="offline" :enabled="!busy && !checkingImage" :can-prepare="!protectedMode" :check="checkBoard"
-                @busy="checkingImage = $event" @prepare="reviewOnBoard" />
-              <CompareBackups v-if="offline && !['bundle', 'ota'].includes(offline.kind)" :initial="offline"
-                :open-image="openLocalFile" @download="saveBinaryFile" />
             </v-window-item>
 
             <v-window-item value="hex">
@@ -888,6 +892,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import { unpackImages } from './utils/imageBundle';
+import ImageOverview from './components/ImageOverview.vue';
 import ImageInventory from './components/ImageInventory.vue';
 import ImageHex from './components/ImageHex.vue';
 import ImageRebuild from './components/ImageRebuild.vue';

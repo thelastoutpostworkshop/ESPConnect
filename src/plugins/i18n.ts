@@ -9,6 +9,7 @@ import es from '../locales/es';
 import vi from '../locales/vi';
 import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetifyTr, de as vuetifyDe, cs as vuetifyCs, es as vuetifyEs, vi as vuetifyVi } from 'vuetify/locale';
 
+import { overviewUx } from '../locales/overviewUx';
 import { homeUx } from '../locales/homeUx';
 import { imageLab } from '../locales/imageLab';
 import { hexUx } from '../locales/hexUx';
@@ -85,6 +86,7 @@ export const i18n = createI18n({
   fallbackLocale: 'en',
   messages: {
     en: {
+      overviewUx: overviewUx.en,
       homeUx: homeUx.en,
       imageLab: imageLab.en,
       hexUx: hexUx.en,
@@ -113,6 +115,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyEn,
     },
     fr: {
+      overviewUx: overviewUx.fr,
       homeUx: homeUx.fr,
       imageLab: imageLab.fr,
       hexUx: hexUx.fr,
@@ -141,6 +144,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyFr,
     },
     zh: {
+      overviewUx: overviewUx.zh,
       homeUx: homeUx.zh,
       imageLab: imageLab.zh,
       hexUx: hexUx.zh,
@@ -169,6 +173,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyZhHans,
     },
     tr: {
+      overviewUx: overviewUx.tr,
       homeUx: homeUx.tr,
       imageLab: imageLab.tr,
       hexUx: hexUx.tr,
@@ -197,6 +202,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyTr,
     },
     de: {
+      overviewUx: overviewUx.de,
       homeUx: homeUx.de,
       imageLab: imageLab.de,
       hexUx: hexUx.de,
@@ -225,6 +231,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyDe,
     },
     cs: {
+      overviewUx: overviewUx.cs,
       homeUx: homeUx.cs,
       imageLab: imageLab.cs,
       hexUx: hexUx.cs,
@@ -253,6 +260,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyCs,
     },
     es: {
+      overviewUx: overviewUx.es,
       homeUx: homeUx.es,
       imageLab: imageLab.es,
       hexUx: hexUx.es,
@@ -281,6 +289,7 @@ export const i18n = createI18n({
       $vuetify: vuetifyEs,
     },
     vi: {
+      overviewUx: overviewUx.vi,
       homeUx: homeUx.vi,
       imageLab: imageLab.vi,
       hexUx: hexUx.vi,
