@@ -38,7 +38,7 @@
       {{ t(issue === 'targetMismatch' ? 'flashFirmware.programming.targetMismatch' : 'firmwareUx.' + issue) }}
     </v-alert>
     <FlashImpactMap v-if="!issue && ranges.length" :capacity="capacity" :partitions="partitions"
-      :ranges="eraseFirst && !batch ? [{ offset: 0, length: capacity }] : ranges" />
+      :writes="ranges" :ranges="eraseFirst && !batch ? [{ offset: 0, length: capacity }] : ranges" />
   </div>
 </template>
 

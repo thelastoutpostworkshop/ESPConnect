@@ -11,6 +11,7 @@ import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetif
 
 import { overviewUx } from '../locales/overviewUx';
 import { installedUx } from '../locales/installedUx';
+import { impactUx } from '../locales/impactUx';
 import { homeUx } from '../locales/homeUx';
 import { imageLab } from '../locales/imageLab';
 import { hexUx } from '../locales/hexUx';
@@ -89,6 +90,7 @@ export const i18n = createI18n({
     en: {
       overviewUx: overviewUx.en,
       installedUx: installedUx.en,
+      impactUx: impactUx.en,
       homeUx: homeUx.en,
       imageLab: imageLab.en,
       hexUx: hexUx.en,
@@ -119,6 +121,7 @@ export const i18n = createI18n({
     fr: {
       overviewUx: overviewUx.fr,
       installedUx: installedUx.fr,
+      impactUx: impactUx.fr,
       homeUx: homeUx.fr,
       imageLab: imageLab.fr,
       hexUx: hexUx.fr,
@@ -149,6 +152,7 @@ export const i18n = createI18n({
     zh: {
       overviewUx: overviewUx.zh,
       installedUx: installedUx.zh,
+      impactUx: impactUx.zh,
       homeUx: homeUx.zh,
       imageLab: imageLab.zh,
       hexUx: hexUx.zh,
@@ -179,6 +183,7 @@ export const i18n = createI18n({
     tr: {
       overviewUx: overviewUx.tr,
       installedUx: installedUx.tr,
+      impactUx: impactUx.tr,
       homeUx: homeUx.tr,
       imageLab: imageLab.tr,
       hexUx: hexUx.tr,
@@ -209,6 +214,7 @@ export const i18n = createI18n({
     de: {
       overviewUx: overviewUx.de,
       installedUx: installedUx.de,
+      impactUx: impactUx.de,
       homeUx: homeUx.de,
       imageLab: imageLab.de,
       hexUx: hexUx.de,
@@ -239,6 +245,7 @@ export const i18n = createI18n({
     cs: {
       overviewUx: overviewUx.cs,
       installedUx: installedUx.cs,
+      impactUx: impactUx.cs,
       homeUx: homeUx.cs,
       imageLab: imageLab.cs,
       hexUx: hexUx.cs,
@@ -269,6 +276,7 @@ export const i18n = createI18n({
     es: {
       overviewUx: overviewUx.es,
       installedUx: installedUx.es,
+      impactUx: impactUx.es,
       homeUx: homeUx.es,
       imageLab: imageLab.es,
       hexUx: hexUx.es,
@@ -299,6 +307,7 @@ export const i18n = createI18n({
     vi: {
       overviewUx: overviewUx.vi,
       installedUx: installedUx.vi,
+      impactUx: impactUx.vi,
       homeUx: homeUx.vi,
       imageLab: imageLab.vi,
       hexUx: hexUx.vi,

@@ -202,6 +202,8 @@ Without a valid partition table, the trial still supports raw regions, full back
 
 #### Programming and recovery
 
+The preview and confirmation show the current layout and the proposed byte ranges. Review partial overwrites and erase-first gaps carefully. Preserved bytes may become inaccessible if the partition table changes.
+
 **Save a trusted backup with Download Entire Flash before making changes.** Keep the board connected. A flash operation can remove all data and prevent startup. Programming is available for unrestricted classic ESP32, ESP32-S3, ESP32-H2, ESP32-C3 and ESP32-C6 devices with a supported flash ID and a raw capacity code from `0x10` to `0x18` (up to 16 MiB), plus the three writable S3 IDs above. The writer must successfully read the last byte on a 32 MiB device before the first erase. Every action needs confirmation.
 
 - **Flash Firmware** writes a nonempty `.bin` file at a decimal or hexadecimal byte offset. A partition preset limits the file to the selected partition. On a blank device enter the offset manually. Ordinary writes preserve bytes outside the image, including partial sectors. **Erase entire flash before writing** erases the data outside the image too.

@@ -3279,6 +3279,8 @@ for (const scenario of ['flash-erase', 'flash-corrupt'] as const) {
     await program.click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByTestId('flash-impact-map')).toBeVisible();
+    await expect(dialog.getByTestId('impact-partial')).toContainText('settings');
+    await expect(dialog.getByTestId('impact-preserved')).toBeVisible();
     await expect(dialog).toContainText('first.bin');
     await expect(dialog).toContainText('second.bin');
     await expect(dialog).toContainText('settings (0xD000)');

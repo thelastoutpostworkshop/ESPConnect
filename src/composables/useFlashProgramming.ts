@@ -20,6 +20,7 @@ interface ProgrammingContext {
   layout(): FlashLayout;
   confirm(options: {
     ranges: FlashRange[];
+    writes: FlashRange[];
     title: string; message: string; confirmText: string; cancelText: string; destructive: boolean;
   }): Promise<boolean>;
   describeImpact(offset: number, length: number): string;
@@ -128,6 +129,8 @@ export function useFlashProgramming(context: ProgrammingContext) {
     let approved: boolean;
     try {
       approved = await context.confirm({
+        writes: operation.kind === 'erase' ? [] : operation.kind === 'write'
+          ? [{ offset: operation.offset, length: operation.bytes.length }] : ranges,
         ranges, title, confirmText, cancelText: t('dialogs.cancel'), destructive: true,
         message: [message, impact, t('flashFirmware.programming.caution'), connection].join('\n\n'),
       });

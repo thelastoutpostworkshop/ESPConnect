@@ -429,7 +429,7 @@
           :confirm="showConfirmation" :download="saveBinaryFile" @close="creationTarget = null"
           @saving="setCreationBusy" @saved="filesystemCreated" @changed="creationTargetChanged"
           @failed="filesystemActions.failed" />
-        <v-dialog :model-value="confirmationDialog.visible" :max-width="confirmationDialog.onReview ? 540 : 420" @update:model-value="value => {
+        <v-dialog :model-value="confirmationDialog.visible" :max-width="confirmationDialog.ranges.length ? 660 : confirmationDialog.onReview ? 540 : 420" @update:model-value="value => {
           if (!value) resolveConfirmation(false);
         }">
           <v-card>
@@ -440,7 +440,7 @@
             </v-card-title>
             <v-card-text class="text-body-2">
               <FlashImpactMap v-if="confirmationDialog.ranges.length && flashSizeBytes"
-                :capacity="flashSizeBytes" :partitions="partitionDownloadOptions" :ranges="confirmationDialog.ranges" />
+                :capacity="flashSizeBytes" :partitions="partitionDownloadOptions" :ranges="confirmationDialog.ranges" :writes="confirmationDialog.writes" />
               <div class="confirmation-message">
                 {{ confirmationDialog.message }}
               </div>
@@ -4093,6 +4093,7 @@ type SetBaudOptions = {
 type ConfirmationOptions = {
   onReview?: () => void;
   ranges?: FlashRange[];
+  writes?: FlashRange[];
   title?: string;
   message?: string;
   confirmText?: string;
@@ -4913,6 +4914,7 @@ let monitorFlushUsingAnimationFrame = false;
 const confirmationDialog = reactive({
   onReview: undefined as ConfirmationOptions['onReview'],
   ranges: [] as FlashRange[],
+  writes: [] as FlashRange[],
   visible: false,
   title: '',
   message: '',
@@ -6028,6 +6030,7 @@ function showConfirmation(options: ConfirmationOptions = {}) {
     confirmationDialog.onReview = options.onReview;
     confirmationDialog.title = options.title || 'Please confirm';
     confirmationDialog.ranges = options.ranges ?? [];
+    confirmationDialog.writes = options.writes ?? [];
     confirmationDialog.message = options.message || '';
     confirmationDialog.confirmText = options.confirmText || 'Confirm';
     confirmationDialog.cancelText = options.cancelText || 'Cancel';
