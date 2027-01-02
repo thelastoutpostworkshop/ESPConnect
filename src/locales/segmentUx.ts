@@ -1,5 +1,6 @@
 export const segmentUx = {
   en: {
+    summary: "Segment bytes by memory type",
     memory: "Memory type",
     padding: "Padding",
     DROM: "Read-only data mapped from flash",
@@ -15,6 +16,7 @@ export const segmentUx = {
     unknown: "No matching memory range for this target"
   },
   fr: {
+    summary: "Octets des segments par type de mémoire",
     memory: "Type de mémoire",
     padding: "Remplissage",
     DROM: "Données en lecture seule mappées depuis la flash",
@@ -30,6 +32,7 @@ export const segmentUx = {
     unknown: "Aucune plage correspondante pour cette cible"
   },
   zh: {
+    summary: "按内存类型统计段字节数",
     memory: "内存类型",
     padding: "填充",
     DROM: "映射自闪存的只读数据",
@@ -45,6 +48,7 @@ export const segmentUx = {
     unknown: "此芯片没有匹配的内存区域"
   },
   tr: {
+    summary: "Bellek türüne göre segment baytları",
     memory: "Bellek türü",
     padding: "Dolgu",
     DROM: "Flash üzerinden eşlenen salt okunur veri",
@@ -60,6 +64,7 @@ export const segmentUx = {
     unknown: "Bu hedef için eşleşen aralık yok"
   },
   de: {
+    summary: "Segmentbytes nach Speichertyp",
     memory: "Speichertyp",
     padding: "Füllbytes",
     DROM: "Schreibgeschützte Daten aus dem Flash",
@@ -75,6 +80,7 @@ export const segmentUx = {
     unknown: "Kein passender Bereich für diesen Chip"
   },
   cs: {
+    summary: "Bajty segmentů podle typu paměti",
     memory: "Typ paměti",
     padding: "Výplň",
     DROM: "Data pouze pro čtení mapovaná z flash",
@@ -90,6 +96,7 @@ export const segmentUx = {
     unknown: "Žádný odpovídající rozsah pro tento čip"
   },
   es: {
+    summary: "Bytes de los segmentos por tipo de memoria",
     memory: "Tipo de memoria",
     padding: "Relleno",
     DROM: "Datos de solo lectura mapeados desde flash",
@@ -105,6 +112,7 @@ export const segmentUx = {
     unknown: "No hay un rango coincidente para este chip"
   },
   vi: {
+    summary: "Số byte phân đoạn theo loại bộ nhớ",
     memory: "Loại bộ nhớ",
     padding: "Phần đệm",
     DROM: "Dữ liệu chỉ đọc ánh xạ từ flash",

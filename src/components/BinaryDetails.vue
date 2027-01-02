@@ -46,6 +46,12 @@
         <span v-for="segment in rows" :key="segment.offset"
           :style="{ flexGrow: segment.length, background: colors[segment.region] }" />
       </div>
+      <dl class="memory-totals" data-testid="segment-totals" :aria-label="t('segmentUx.summary')">
+        <div v-for="[region, bytes] in totals" :key="region">
+          <dt><span class="dot" :style="{ background: colors[region] }" />{{ regionName(region) }}</dt>
+          <dd>{{ bytes.toLocaleString(locale) }} B</dd>
+        </div>
+      </dl>
       <v-table density="compact" class="binary-segments">
         <thead>
           <tr>
@@ -83,13 +89,14 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { EspBinary } from '../utils/espBinary';
-import { segmentRegion, type Region } from '../utils/segmentMemory';
+import { memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
 import { hex } from '../utils/firmware';
 
 const emit = defineEmits<{ hex: [offset: number] }>();
 const props = defineProps<{ binary: EspBinary; size: number }>();
 const { t, locale } = useI18n();
 const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segmentRegion(props.binary.id, s) })));
+const totals = computed(() => memoryTotals(rows.value));
 const regionName = (r: Region) => r === 'unknown' ? t('apps.unknown') : r === 'padding' ? t('segmentUx.padding') : r.replace('_', ' ');
 const byteHex = (value: number) => '0x' + value.toString(16).toUpperCase().padStart(2, '0');
 const colors: Record<Region, string> = {
@@ -127,6 +134,10 @@ const fields = computed(() => {
 .segment-map { display: flex; gap: 2px; height: 16px; border-radius: 5px; overflow: hidden; margin-block: 12px; }
 .segment-map span { min-width: 3px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 6px; }
+.memory-totals { display: flex; gap: 6px 20px; flex-wrap: wrap; margin: 0 0 16px; font-size: .8rem; }
+.memory-totals div { display: flex; align-items: baseline; gap: 6px; }
+.memory-totals dt { font-weight: 600; }
+.memory-totals dd { margin: 0; font-variant-numeric: tabular-nums; opacity: .8; }
 .binary-fields {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

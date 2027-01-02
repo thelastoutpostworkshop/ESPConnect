@@ -57,3 +57,9 @@ export function segmentRegion(id: number, { address, length, offset }: Segment):
   return windows.get(id)?.find(([lo, hi]) =>
     address >= lo && address < hi && address + length <= hi)?.[2] ?? 'unknown';
 }
+
+export function memoryTotals(rows: readonly { region: Region; length: number }[]) {
+  const totals = new Map<Region, number>();
+  for (const { region, length } of rows) totals.set(region, (totals.get(region) ?? 0) + length);
+  return Array.from(totals);
+}

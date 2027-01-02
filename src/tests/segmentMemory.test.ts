@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { segmentRegion } from '../utils/segmentMemory';
+import { memoryTotals, segmentRegion } from '../utils/segmentMemory';
 
 const at = (address: number, length = 4, offset = 32) => ({ address, offset, length });
 const s3 = [at(0x3c150020, 692708), at(0x3fc95600, 19516), at(0x40374000, 8648),
@@ -18,4 +18,10 @@ it('uses the target and full range, keeping ambiguous and unknown addresses dist
   expect(segmentRegion(9, at(0x403dfffc))).toBe('IRAM');
   expect(segmentRegion(9, at(0))).toBe('padding');
   expect(segmentRegion(0x8266, at(0, 128, 16))).toBe('IROM');
+});
+
+it('counts the two adjacent IRAM payloads once without including segment headers', () => {
+  const totals = new Map(memoryTotals(s3.map(s => ({ ...s, region: segmentRegion(9, s) }))));
+  expect(totals.get('IRAM')).toBe(71036);
+  expect(totals.size).toBe(6);
 });
