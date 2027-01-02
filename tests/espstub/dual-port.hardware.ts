@@ -1,6 +1,7 @@
 // Run from the sibling ESPStub checkout. Each inspection resets the H2.
 // Deliberately switch immediately, without the boot observer's extra wait.
 import { strict as assert } from 'node:assert';
+import { uartBaudRates } from '../../../ESPStub/client/src/assembly';
 import { inspectBoard } from '../../tools/espstubTrial';
 import { findDevice, NodePort, transportOf } from '../../../ESPStub/scripts/node-port.mjs';
 
@@ -34,7 +35,7 @@ async function run(uart: string, usb: string) {
   }
 
   const expected = await inspect(usb, 115200);
-  for (const baud of [115200, 460800, 921600, 1500000]) {
+  for (const baud of uartBaudRates) {
     assert.deepEqual(await inspect(uart, baud), expected);
     assert.deepEqual(await inspect(usb, 115200), expected);
     console.log(`PASS H2 UART ${baud} to native USB`);

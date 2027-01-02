@@ -876,7 +876,7 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetB
       const info = this.getInfo();
       const supported = bridge ? [115200, bridge.transferRate ?? 921600]
         : info.usbProductId === 0x7523 && !scenario.startsWith('monitor-') ? [115200, 460800]
-        : info.usbVendorId === 0x1a86 || info.usbVendorId === 0x10c4 ? [115200, 460800, 921600, 1500000] : [115200];
+        : info.usbVendorId === 0x1a86 || info.usbVendorId === 0x10c4 ? [115200, 460800, 921600, 1500000, 2000000] : [115200];
       if (!supported.includes(baudRate) || this.readable || this.writable) throw Error('Unexpected open at ' + baudRate);
       if (changePending) {
         if (baudRate !== transferRate) throw Error('Host speed differs from CHANGE_BAUDRATE');
@@ -988,7 +988,7 @@ async function connect(page: Page, scenario: Scenario, baudRate?: number, target
   return forbidden;
 }
 
-async function selectBaud(page: Page, rate: number, options = [115200, 460800, 921600, 1500000]) {
+async function selectBaud(page: Page, rate: number, options = [115200, 460800, 921600, 1500000, 2000000]) {
   const selector = page.getByTestId('baud-select');
   await expect(selector.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
   await selector.click();
@@ -1101,13 +1101,13 @@ test('changes the UART preference while connected over USB and uses it on the ne
   await page.evaluate(() => window.trial.selectPort('uart'));
   await page.getByTestId('connect-btn').click();
   await expect(summary).toContainText('460,800 bps');
-  await selectBaud(page, 1500000);
-  await expect(summary).toContainText('1,500,000 bps');
+  await selectBaud(page, 2000000);
+  await expect(summary).toContainText('2,000,000 bps');
   await openApps(page);
   await expect(page.locator('.apps-tab__card')).toHaveCount(3);
   const { requests, opens, closes, baudRates } = await page.evaluate(() => window.trial);
   expect([requests, opens, closes]).toEqual([2, 4, 4]);
-  expect(baudRates).toEqual([115200, 115200, 460800, 1500000]);
+  expect(baudRates).toEqual([115200, 115200, 460800, 2000000]);
   expect(forbidden).toEqual([]);
 });
 
@@ -1140,7 +1140,7 @@ function checkCh340Discovery(trial: Window['trial'], mode: 'automatic' | 'guided
 }
 
 test('detects classic ESP32 on CH340 from repeated SYNC rejections and a matching ROM signature', async ({ page }) => {
-  const forbidden = await connect(page, 'uart', 1500000, 'ESP32');
+  const forbidden = await connect(page, 'uart', 2000000, 'ESP32');
   const summary = page.getByTestId('device-summary');
   await expect(summary).toContainText('ESP32-D0WDQ6-V3 (revision v3.1)');
   await expect(page.getByTestId('baud-select')).toContainText('460800');
@@ -1156,7 +1156,7 @@ test('detects classic ESP32 on CH340 from repeated SYNC rejections and a matchin
   checkCh340Discovery(await page.evaluate(() => window.trial));
   await page.evaluate(() => window.trial.unplug());
   await expect(page.getByTestId('connect-btn')).toBeEnabled();
-  await expect(page.getByTestId('baud-select')).toContainText('1500000');
+  await expect(page.getByTestId('baud-select')).toContainText('2000000');
   expect(forbidden).toEqual([]);
 });
 
@@ -1227,6 +1227,26 @@ for (const [name, info, expected] of [
     expect(closedRates).toEqual(baudRates);
     expect(commands).toEqual(expected);
     expect(uploads).toEqual([]);
+    expect(forbidden).toEqual([]);
+  });
+}
+
+for (const target of ['ESP32-S3', 'ESP8266'] as const) {
+  test('CH9102 verifies ' + target + ' at 2000000 baud after entering ROM at 115200', async ({ page }) => {
+    const bridge = { info: { usbVendorId: 0x1a86, usbProductId: 0x55d4 }, transferRate: 2000000 };
+    const forbidden = await connect(page, 'uart', 2000000, target, { bridge });
+    await expect(page.getByTestId('device-summary')).toContainText('2,000,000 bps');
+    const { commands, baudRates, closedRates, mutations } = await page.evaluate(() => window.trial);
+    expect(baudRates).toEqual([115200, 2000000]);
+    expect(closedRates).toEqual(baudRates);
+    const change = commands.indexOf(0x0f);
+    expect(change).toBeGreaterThan(0);
+    if (target === 'ESP8266') {
+      expect(commands.slice(change - 1, change + 3)).toEqual([0xe2, 0x0f, 0xec, 0xe2]);
+    } else {
+      expect(commands.slice(change, change + 5)).toEqual([0x0f, 0x14, 10, 10, 13]);
+    }
+    expect(mutations).toEqual([]);
     expect(forbidden).toEqual([]);
   });
 }
@@ -5564,10 +5584,11 @@ test('Mobile board controls fit the dashboard and expose clipboard errors', asyn
   }
 });
 
-for (const scenario of ['usb', 'changed-board'] as const) {
+for (const scenario of ['usb', 'changed-board', 'cp2102-uart'] as const) {
   test('Offline compatibility checks a board and revalidates before staging on ' + scenario, async ({ page }) => {
     await page.addInitScript(installSerial, { scenario, target: 'ESP32-S3' });
     await page.goto('/');
+    if (scenario === 'cp2102-uart') await selectBaud(page, 2000000);
     const buffer = Buffer.alloc(304);
     buffer.set([0xe9, 1, 2, 0x2f]);
     buffer.writeUInt32LE(0x40380000, 4);
@@ -5588,7 +5609,7 @@ for (const scenario of ['usb', 'changed-board'] as const) {
     await expect(page.getByTestId('offline-notice')).toContainText('verify.bin');
     expect(await activity()).toEqual([1, 0]);
     await page.getByTestId('image-prepare-65536').click();
-    if (scenario === 'usb') {
+    if (scenario !== 'changed-board') {
       await expect(page.getByTestId('flash-offset-input').locator('input')).toHaveValue('0x10000');
       await expect(page.getByTestId('flash-program')).toBeEnabled();
       await expect(page.getByTestId('flash-erase-first').getByRole('checkbox')).not.toBeChecked();
@@ -5598,6 +5619,9 @@ for (const scenario of ['usb', 'changed-board'] as const) {
       await expect(page.getByTestId('flash-program')).toBeDisabled();
     }
     expect(await activity()).toEqual([2, 0]);
+    if (scenario === 'cp2102-uart') {
+      expect(await page.evaluate(() => window.trial.baudRates)).toEqual([...cp2102Rates, ...cp2102Rates]);
+    }
   });
 }
 

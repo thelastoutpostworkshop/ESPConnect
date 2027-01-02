@@ -3013,6 +3013,18 @@ function humanizeFeature(feature: string) {
   return text;
 }
 
+function usbBridgeInfo(info: SerialPortInfo | null | undefined) {
+  return typeof info?.usbVendorId === 'number' && typeof info.usbProductId === 'number'
+    ? getUsbDeviceInfo(info.usbVendorId, info.usbProductId) : undefined;
+}
+
+// Apply the same limits during normal connections and temporary image checks.
+// CP2102 variants share one USB ID, so use the verified transfer rate.
+function trialBridgeLimit(bridge: ReturnType<typeof usbBridgeInfo>) {
+  if (bridge?.productName === 'CP2102(n)') return 921600;
+  if (bridge?.productName === 'CH340') return bridge.maxBaudrate;
+}
+
 // Build a user-facing USB bridge label from IDs.
 function formatUsbBridge(info: SerialPortInfo | null | undefined): string | null {
   if (!info || typeof info.usbVendorId !== 'number') return null;
@@ -3021,10 +3033,7 @@ function formatUsbBridge(info: SerialPortInfo | null | undefined): string | null
     typeof info.usbProductId === 'number'
       ? `0x${info.usbProductId.toString(16).padStart(4, '0').toUpperCase()}`
       : null;
-  const deviceInfo =
-    typeof info.usbProductId === 'number'
-      ? getUsbDeviceInfo(info.usbVendorId, info.usbProductId)
-      : undefined;
+  const deviceInfo = usbBridgeInfo(info);
   if (!deviceInfo) {
     return productHex ? `${vendorHex}:${productHex}` : vendorHex;
   }
@@ -4411,7 +4420,9 @@ async function checkBoard(signal: AbortSignal) {
   signal.throwIfAborted();
   // The compatibility panel disposes of this temporary reader even if cancelled.
   // Never install the board snapshot over the user's local file during inspection.
-  const result = await deviceBackend.inspect(port, signal, appendLog, () => effectiveBaud.value, waitForBoardReset);
+  const limit = trialBridgeLimit(usbBridgeInfo(port.getInfo()));
+  const rate = Math.min(selectedBaud.value, limit ?? Infinity);
+  const result = await deviceBackend.inspect(port, signal, appendLog, () => rate, waitForBoardReset);
   if (!signal.aborted && image === offline.value) checkedBoard = { image, mac: result.esp.macAddress, port };
   return result;
 }
@@ -7421,18 +7432,10 @@ async function connectPort(chosen?: SerialPort) {
     switchingFromH2Uart = lastConnectionWasH2Uart &&
       portDetails?.usbVendorId === 0x303a && portDetails.usbProductId === 0x1001;
     const usbBridge = portDetails ? formatUsbBridge(portDetails) : "Unknown";
-    const bridge =
-      portDetails &&
-        typeof portDetails.usbVendorId === 'number' &&
-        typeof portDetails.usbProductId === 'number'
-        ? getUsbDeviceInfo(portDetails.usbVendorId, portDetails.usbProductId)
-        : undefined;
+    const bridge = usbBridgeInfo(portDetails);
 
     if (espstubTrial && bridge?.productName) {
-      // CP2102 variants share a USB ID. Keep the trial at a verified transfer
-      // rate without changing the hardware catalog or the saved preference.
-      const limit = bridge.productName === 'CP2102(n)' ? 921600
-        : bridge.productName === 'CH340' ? bridge.maxBaudrate : undefined;
+      const limit = trialBridgeLimit(bridge);
       trialBaudLimit.value = limit ?? null;
       if (limit && desiredBaud > limit) {
         showToast(t('dialogs.bridgeBaud', { bridge: bridge.productName, baud: limit }), { color: 'warning' });
