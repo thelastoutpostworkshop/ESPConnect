@@ -1,0 +1,21 @@
+import { expect, it } from 'vitest';
+import { segmentRegion } from '../utils/segmentMemory';
+
+const at = (address: number, length = 4, offset = 32) => ({ address, offset, length });
+const s3 = [at(0x3c150020, 692708), at(0x3fc95600, 19516), at(0x40374000, 8648),
+  at(0x42000020, 1344192), at(0x403761c8, 62388), at(0x500011d4, 32), at(0x600fe000, 96)];
+
+it('identifies all seven S3 ranges, including both RTC banks', () => {
+  expect(s3.map(s => segmentRegion(9, s))).toEqual(['DROM', 'DRAM', 'IRAM', 'IROM', 'IRAM', 'RTC_SLOW', 'RTC_FAST']);
+});
+
+it('uses the target and full range, keeping ambiguous and unknown addresses distinct', () => {
+  expect(segmentRegion(13, at(0x42000020))).toBe('FLASH');
+  expect(segmentRegion(13, at(0x40800000))).toBe('SRAM');
+  expect(segmentRegion(0, at(0x42000020))).toBe('unknown');
+  expect(segmentRegion(0xffff, at(0x40374000))).toBe('unknown');
+  expect(segmentRegion(9, at(0x403dfffc, 8))).toBe('unknown');
+  expect(segmentRegion(9, at(0x403dfffc))).toBe('IRAM');
+  expect(segmentRegion(9, at(0))).toBe('padding');
+  expect(segmentRegion(0x8266, at(0, 128, 16))).toBe('IROM');
+});

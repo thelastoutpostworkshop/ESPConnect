@@ -17,6 +17,7 @@ import { transferUx } from '../locales/transferUx';
 import { recoveryScanUx } from '../locales/recoveryScanUx';
 import { diffUx } from '../locales/diffUx';
 import { sharingUx } from '../locales/sharingUx';
+import { segmentUx } from '../locales/segmentUx';
 import { homeUx } from '../locales/homeUx';
 import { imageLab } from '../locales/imageLab';
 import { hexUx } from '../locales/hexUx';
@@ -101,6 +102,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.en,
       diffUx: diffUx.en,
       sharingUx: sharingUx.en,
+      segmentUx: segmentUx.en,
       homeUx: homeUx.en,
       imageLab: imageLab.en,
       hexUx: hexUx.en,
@@ -137,6 +139,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.fr,
       diffUx: diffUx.fr,
       sharingUx: sharingUx.fr,
+      segmentUx: segmentUx.fr,
       homeUx: homeUx.fr,
       imageLab: imageLab.fr,
       hexUx: hexUx.fr,
@@ -173,6 +176,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.zh,
       diffUx: diffUx.zh,
       sharingUx: sharingUx.zh,
+      segmentUx: segmentUx.zh,
       homeUx: homeUx.zh,
       imageLab: imageLab.zh,
       hexUx: hexUx.zh,
@@ -209,6 +213,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.tr,
       diffUx: diffUx.tr,
       sharingUx: sharingUx.tr,
+      segmentUx: segmentUx.tr,
       homeUx: homeUx.tr,
       imageLab: imageLab.tr,
       hexUx: hexUx.tr,
@@ -245,6 +250,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.de,
       diffUx: diffUx.de,
       sharingUx: sharingUx.de,
+      segmentUx: segmentUx.de,
       homeUx: homeUx.de,
       imageLab: imageLab.de,
       hexUx: hexUx.de,
@@ -281,6 +287,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.cs,
       diffUx: diffUx.cs,
       sharingUx: sharingUx.cs,
+      segmentUx: segmentUx.cs,
       homeUx: homeUx.cs,
       imageLab: imageLab.cs,
       hexUx: hexUx.cs,
@@ -317,6 +324,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.es,
       diffUx: diffUx.es,
       sharingUx: sharingUx.es,
+      segmentUx: segmentUx.es,
       homeUx: homeUx.es,
       imageLab: imageLab.es,
       hexUx: hexUx.es,
@@ -353,6 +361,7 @@ export const i18n = createI18n({
       recoveryScanUx: recoveryScanUx.vi,
       diffUx: diffUx.vi,
       sharingUx: sharingUx.vi,
+      segmentUx: segmentUx.vi,
       homeUx: homeUx.vi,
       imageLab: imageLab.vi,
       hexUx: hexUx.vi,

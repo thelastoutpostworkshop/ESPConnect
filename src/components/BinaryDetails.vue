@@ -50,14 +50,24 @@
         <thead>
           <tr>
             <th>#</th>
+            <th>{{ t('segmentUx.memory') }}</th>
             <th>{{ t('binaryUx.fileOffset') }}</th>
             <th>{{ t('binaryUx.address') }}</th>
             <th class="text-end">{{ t('partitions.table.size') }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(segment, i) in binary.segments" :key="segment.offset">
+          <tr v-for="(segment, i) in rows" :key="segment.offset">
             <td><span class="dot" :style="{ background: segmentColor(i) }" />{{ i }}</td>
+            <td>
+              <v-tooltip :text="t('segmentUx.' + segment.region)" location="top">
+                <template #activator="{ props: tip }">
+                  <v-chip v-bind="tip" tabindex="0" size="small" variant="tonal" data-testid="segment-type">
+                    {{ regionName(segment.region) }}
+                  </v-chip>
+                </template>
+              </v-tooltip>
+            </td>
             <td><v-btn size="small" variant="text" color="primary" data-testid="segment-jump" :title="t('hexUx.title')"
               @click="emit('hex', segment.offset)"><code>{{ hex(segment.offset) }}</code></v-btn></td>
             <td><code>{{ hex(segment.address) }}</code></td>
@@ -73,11 +83,14 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { EspBinary } from '../utils/espBinary';
+import { segmentRegion, type Region } from '../utils/segmentMemory';
 import { hex } from '../utils/firmware';
 
 const emit = defineEmits<{ hex: [offset: number] }>();
 const props = defineProps<{ binary: EspBinary; size: number }>();
 const { t, locale } = useI18n();
+const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segmentRegion(props.binary.id, s) })));
+const regionName = (r: Region) => r === 'unknown' ? t('apps.unknown') : r === 'padding' ? t('segmentUx.padding') : r.replace('_', ' ');
 const byteHex = (value: number) => '0x' + value.toString(16).toUpperCase().padStart(2, '0');
 const segmentColor = (i: number) => 'hsl(' + (208 + i * 137) % 360 + ' 70% 55%)';
 const revision = (value: number) => 'v' + Math.floor(value / 100) + '.' + value % 100;
