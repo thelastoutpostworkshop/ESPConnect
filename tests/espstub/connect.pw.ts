@@ -2909,12 +2909,16 @@ test('Flash Tools exports one ZIP and previews a multi-partition change without 
   await expect(dialog).toContainText('0xD000 – 0x11FFF');
   await expect(dialog).toContainText('settings (0xD000)');
   await expect(dialog).toContainText('calibration (0x11000)');
-  await expect(dialog).not.toContainText('Bootloader');
+  await expect(dialog.getByTestId('impact-preserved')).toContainText('Bootloader, Partition Table');
+  await expect(dialog.getByTestId('impact-replaced')).toContainText('settings, calibration');
+  await expect(dialog).not.toContainText('Bootloader (0x0)');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await page.getByTestId('flash-erase-first').locator('input').check();
   await program.click();
   await expect(dialog).toContainText('0x0 – 0x1FFFF');
   await expect(dialog).toContainText('Bootloader (0x0)');
+  await expect(dialog.getByTestId('impact-erased')).toContainText('Bootloader, Partition Table');
+  await expect(dialog.getByTestId('impact-preserved')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
   expect(forbidden).toEqual([]);
@@ -3923,7 +3927,8 @@ for (const [fs, scenario] of [['LittleFS', 'lfs-usb'], ['FATFS', 'fat-usb'], ['S
     await panel.locator('.upload-picker input[type=file]').setInputFiles({
       name: 'review.txt', mimeType: 'text/plain', buffer: Buffer.from('New'),
     });
-    await expect(table).toContainText('review.txt');
+    // The first edit also loads the filesystem writer and its WebAssembly binary.
+    await expect(table).toContainText('review.txt', { timeout: 15000 });
     await confirmMutation(page, (await fileAction(table, 'hello.txt', 'delete')), 'Confirm');
     await expect(filesystemMenu(page, fs).getByTestId('partition-count')).toHaveText('2');
     await expect(filesystemMenu(page, fs).locator('.v-chip:not([data-testid="partition-count"])')).toHaveText('2');
@@ -3971,7 +3976,7 @@ test('compact explorer keeps filters visible, supports keyboard history and offe
   await dialog.getByRole('textbox', { name: 'File name' }).fill('configuration-for-a-long-name.txt');
   await dialog.getByRole('textbox', { name: 'File contents' }).fill('offline');
   await fsButton(dialog, 'Create').click();
-  await expect(table).toContainText('configuration-for-a-long-name.txt');
+  await expect(table).toContainText('configuration-for-a-long-name.txt', { timeout: 15000 });
   await expect(fsButton(panel, 'Export .bin')).toBeEnabled();
   await expect(fsButton(panel, 'Save to Flash')).toHaveCount(0);
   await expect(fsButton(panel, 'Back up before saving')).toHaveCount(0);
