@@ -154,6 +154,8 @@
             :image="offline" :busy="inspectionBusy" @visit="visitSection">
               <CompareBackups v-if="!['bundle', 'ota'].includes(offline.kind)" :initial="offline"
                 :open-image="openLocalFile" @download="saveBinaryFile" />
+              <ImageTransfer v-if="offline.kind === 'backup' || offline.kind === 'filesystem'" :image="offline"
+                :disabled="filesystemDirty || inspectionBusy" :open-image="openLocalFile" @download="saveBinaryFile" />
           </ImageOverview>
           <v-window v-model="activeTab" class="app-tab-content" :disabled="espstubTrial">
             <v-window-item value="info">
@@ -892,6 +894,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import { unpackImages } from './utils/imageBundle';
+import ImageTransfer from './components/ImageTransfer.vue';
 import ImageOverview from './components/ImageOverview.vue';
 import ImageInventory from './components/ImageInventory.vue';
 import ImageHex from './components/ImageHex.vue';

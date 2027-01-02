@@ -47,6 +47,8 @@ Choose **Open image** or drop files on the welcome screen. Files stay in the bro
 
 **Rebuild full image** creates a separate copy of an open backup. Edit files or choose an application slot or filesystem and load a replacement. Applications must have a verified descriptor, matching target and fit both the slot and image capacity. The remainder of that slot is filled with 0xFF. OTA selection stays unchanged. Filesystems must match the size, format and detected geometry. Select the drafts to include and choose **Verify and export copy**. ESPConnect reopens the copy, reads each selected volume and checks that every other byte matches. Switching partitions preserves offline drafts. Closing the image clears them. Exporting a copy leaves the drafts available until you discard them.
 
+**Transfer files** starts from the destination backup or filesystem. Open a source image, choose volumes and select files to add or replace. Review space and conflicts, then export the verified copy. Save or discard pending drafts first. The two originals stay unchanged.
+
 **Build flash image** accepts individual ESP32 binaries. Open multiple files, a ZIP, or a set with `flasher_args.json` to start with a component list. Gzip is expanded locally. Supply missing files and review all suggested offsets, target and flash capacity. Export fills gaps with `0xFF`. Layout checks cannot establish bootability.
 
 **Check against board** requests a port for a read-only inspection that may reset the device. For compatible application images **Review in Flash Tools** requests the same board again and repeats compatibility checks before selecting the file and offset. Writing still requires a separate confirmation. Read-only mode disables this handoff.
