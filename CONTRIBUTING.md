@@ -8,7 +8,7 @@ Thank you for your interest in contributing to ESPConnect!
 - Make sure typecheck, unit tests, and E2E tests pass.
 
 ## Development
->Prerequisite: Node.js **>= 22.17.0**.
+Use Node.js **22.22.2 or newer on 22.x**, **24.15.0 or newer on 24.x**, or **26 and up** for the Electron build tools.
 ```bash
 git clone -b codex/espstub-lab https://github.com/thelastoutpostworkshop/ESPStub.git
 cd ESPStub
@@ -19,6 +19,10 @@ cd ESPConnect
 npm ci
 npm run dev
 ```
+
+Both `npm run typecheck` and `npm run typecheck:espstub` run TypeScript 7 on the TypeScript sources and `vue-tsc` on the Vue project. The `typescript-native` alias selects the native compiler explicitly because both compilers provide a `tsc` executable. Vue tooling still needs the TypeScript 6 JavaScript API, supplied by `@typescript/typescript6`.
+
+For Windows builds, npm runs the approved `electron-winstaller` script to select its bundled 7-Zip files. Review this script again when upgrading that package. The `glob` and `node-gyp` overrides apply only to ASAR 4 and Electron Rebuild 4. The newer node-gyp supports the tar 8 streaming API. Recheck these overrides when upgrading Electron Forge.
 
 ### ESPStub trial
 

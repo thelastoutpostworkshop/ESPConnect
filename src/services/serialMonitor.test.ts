@@ -21,6 +21,10 @@ function monitorFixture(allowReconnect = false) {
   const writable = new WritableStream<Uint8Array>({ write: bytes => write(bytes) });
   const port = Object.assign(new EventTarget(), {
     readable, writable,
+    connected: true,
+    onconnect: null,
+    ondisconnect: null,
+    forget: vi.fn(async () => {}),
     getInfo: () => ({}),
     getSignals: vi.fn<SerialPort['getSignals']>(),
     setSignals: vi.fn<SerialPort['setSignals']>().mockResolvedValue(undefined),
