@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, RegisterReader } from './types';
 
 // ESP32-H2 constants and metadata helpers (mirrors legacy target structure)
 export const CHIP_NAME = 'ESP32-H2';
@@ -43,7 +42,7 @@ export const MEMORY_MAP: Array<[number, number, string]> = [
   [0x600fe000, 0x60100000, 'MEM_INTERNAL2'],
 ];
 
-export async function readEsp32H2Metadata(loader: ESPLoader): Promise<ChipMetadata> {
+export async function readEsp32H2Metadata(loader: RegisterReader): Promise<ChipMetadata> {
   const word4 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * 4));
   const word3 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * 3));
 

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
 import { describeEsp32, IMAGE_CHIP_ID, readEsp32Metadata, UART_CLKDIV_REG } from './esp32';
 
 const fields = {
@@ -86,8 +85,8 @@ describe('ESP32 metadata', () => {
       [0x3ff5a00c, 0xa200], [0x3ff5a010, 0], [0x3ff5a014, 0x100000],
       [0x3ff5a018, 1], [0x3ff6607c, 0x80000000], [UART_CLKDIV_REG, 347],
     ]);
-    const readRegister = vi.fn(async (address: number) => registers.get(address));
-    const legacy = await readEsp32Metadata({ readRegister } as unknown as ESPLoader, 115200);
+    const readRegister = vi.fn(async (address: number) => registers.get(address)!);
+    const legacy = await readEsp32Metadata({ readRegister }, 115200);
     expect(legacy).toMatchObject({
       description: 'ESP32-D0WD-V3 (revision 3)', features: describeEsp32(fields).features,
       crystalFreq: 40, chipRevision: 3, majorVersion: undefined, minorVersion: undefined,

@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, RegisterReader } from './types';
 
 // ESP32-C2 constants and metadata helpers (mirrors legacy target structure)
 export const CHIP_NAME = 'ESP32-C2';
@@ -36,17 +35,7 @@ export const MEMORY_MAP: Array<[number, number, string]> = [
   [0x4037c000, 0x403c0000, 'IRAM'],
 ];
 
-// type Loader = {
-//   chipName?: string;
-//   chipRevision?: number;
-//   macAddr?: () => number[];
-//   readReg: (addr: number) => Promise<number>;
-//   // transport?: { baudrate?: number };
-//   // info?: (msg: string) => void;
-//   // changeBaud?: () => Promise<void>;
-// };
-
-export async function readEsp32C2Metadata(loader: ESPLoader, baud: number): Promise<ChipMetadata> {
+export async function readEsp32C2Metadata(loader: RegisterReader, baud: number): Promise<ChipMetadata> {
   const readEfuse = async (wordIndex: number) => loader.readRegister(MAC_EFUSE_REG + 4 * wordIndex);
 
   const getPkgVersion = async () => {
@@ -73,9 +62,6 @@ export async function readEsp32C2Metadata(loader: ESPLoader, baud: number): Prom
     const uartDiv = (await loader.readRegister(UART_CLKDIV_REG)) & UART_CLKDIV_MASK;
     const etsXtal = (baud * uartDiv) / 1000000 / XTAL_CLK_DIVIDER;
     const normXtal = etsXtal > 33 ? 40 : 26;
-    // if (Math.abs(normXtal - etsXtal) > 1 && typeof loader.info === 'function') {
-    //   loader.info('WARNING: Unsupported crystal in use');
-    // }
     return normXtal;
   };
 

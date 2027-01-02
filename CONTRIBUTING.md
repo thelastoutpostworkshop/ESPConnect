@@ -10,9 +10,13 @@ Thank you for your interest in contributing to ESPConnect!
 ## Development
 >Prerequisite: Node.js **>= 22.17.0**.
 ```bash
-git clone https://github.com/thelastoutpostworkshop/ESPConnect.git
+git clone -b codex/espstub-lab https://github.com/thelastoutpostworkshop/ESPStub.git
+cd ESPStub
+npm ci
+cd ..
+git clone -b espstub-s3 https://github.com/thelastoutpostworkshop/ESPConnect.git
 cd ESPConnect
-npm install
+npm ci
 npm run dev
 ```
 
@@ -95,7 +99,7 @@ A single USB cable can expose both H2 ports. During a UART inspection or program
 
 If a C3, C6 or H2 stays in download mode after a native USB inspection, the Session Log can identify the ROM startup message and suggest a manual reset. Release **BOOT** (GPIO9) and press **EN/RESET**. This check only listens for the message. It never sends a probe or changes registers.
 
-To test immediate port switching on a real H2, run the following from ESPStub. Supply the UART and native USB ports of the same board with a valid partition table. The test resets the board, checks the same device and partition layout at all four UART rates and repeats the switch after a ROM register read. It leaves flash unchanged.
+To test immediate port switching on a real H2, run the following from ESPStub. Supply the UART and native USB ports of the same board with a valid partition table. The test resets the board, checks the same device and partition layout at the supported UART rates and repeats the switch after a ROM register read. It leaves flash unchanged.
 
 ```sh
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/dual-port.hardware.ts UART_PORT USB_PORT
@@ -267,7 +271,9 @@ For a board whose firmware prints `main_task:` during startup, the alternative c
 node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts PORT --boot-marker "main_task:"
 ```
 
-`npm run dev:legacy` and production builds use `tasmota-webserial-esptool` and work without the ESPStub checkout.
+Production builds use the same ESPStub adapter. Run `npm ci` in both checkouts before `npm run build`. Electron packages the compiled `dist` assets and needs no sibling checkout at runtime.
+
+Trusted GitHub Actions builds check out the pinned ESPStub revision with a repository secret named `ESPSTUB_READ_TOKEN`. Grant read-only contents access to ESPStub only. Update the pinned commit in `.github/actions/espstub/action.yml` when upgrading the client. Fork and Dependabot pull requests do not receive the private checkout.
 
 ## Typecheck
 - Run typecheck: `npm run typecheck`
@@ -280,7 +286,7 @@ node --import tsx ../ESPConnect-espstub-s3/tests/espstub/monitor.hardware.ts POR
 ## E2E tests
 - Install Playwright browsers (first time only): `npx playwright install`
 - Run E2E tests: `npm run test:e2e`
-- The E2E runner starts Vite with `VITE_E2E=1` and aliases the WebSerial service layer to a mock (`src/services/esptoolClient.mock.ts`).
+- The E2E runner starts Vite with `VITE_E2E=1` and substitutes `src/services/deviceBackend.mock.ts` for the real backend.
 - To use the mock locally, run `npx vite --config vite.e2e.config.js` and open the displayed URL with `?e2e=1`.
 - Unit tests use Vitest and live under `src/`, `src/tests`, and `tests/`; keep E2E tests under `tests/e2e`.
 

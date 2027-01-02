@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// The normal suite aliases esptoolClient to a mock. Run this trial through Vite's real ESPStub adapter.
+// Exercise the production ESPStub adapter with simulated Web Serial ports.
 const baseURL = 'http://127.0.0.1:4183';
 
 export default defineConfig({

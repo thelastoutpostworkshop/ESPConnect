@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, RegisterReader } from './types';
 
 // ESP32-S3 register and layout constants (mirrors original target structure)
 export const IMAGE_CHIP_ID = 9;
@@ -46,7 +45,7 @@ export const MEMORY_MAP: Array<[number, number, string]> = [
 //   chipName?: string;
 // };
 
-export async function readEsp32S3Metadata(loader: ESPLoader): Promise<ChipMetadata> {
+export async function readEsp32S3Metadata(loader: RegisterReader): Promise<ChipMetadata> {
   const readRegister = (addr: number) => loader.readRegister(addr);
 
   const getPkgVersion = async () => ((await readRegister(EFUSE_BLOCK1_ADDR + 4 * 3)) >> 21) & 0x07;

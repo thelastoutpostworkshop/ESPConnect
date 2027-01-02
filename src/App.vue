@@ -954,9 +954,8 @@ import { detectActiveOtaSlot } from './utils/ota';
 import { createAppPartition, applyAppHeader } from './utils/applications';
 import { formatBytes } from './utils/formatBytes';
 import { connectionLabel } from './utils/connectionLabel';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
 import { deviceBackend, type LocalImage, type FilesystemImage, type FlashSnapshot, type InspectionReader, type NvsReadResult } from './services/deviceBackend';
-import type { CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
+import type { ESPLoader, CompatibleTransport, EsptoolClient, StatusPayload } from './services/esptoolClient';
 import {
   SPIFFS_AUDIO_EXTENSIONS,
   SPIFFS_AUDIO_MIME_MAP,

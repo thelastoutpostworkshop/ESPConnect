@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
 import { describeEsp32C6, readEsp32C6Metadata, variantName } from './esp32c6';
 
 describe('ESP32-C6 metadata', () => {
@@ -16,7 +15,7 @@ describe('ESP32-C6 metadata', () => {
 
   it('decodes the four-bit minor revision and package independently of the major revision', async () => {
     const readRegister = vi.fn().mockResolvedValueOnce(0xa9b40000).mockResolvedValueOnce(0xd2);
-    const result = await readEsp32C6Metadata({ readRegister } as unknown as ESPLoader);
+    const result = await readEsp32C6Metadata({ readRegister });
     expect(readRegister.mock.calls).toEqual([[0x600b0850], [0x600b0854]]);
     expect(result).toMatchObject({
       description: 'ESP32-C6FH8 (revision v2.13)',
@@ -27,7 +26,7 @@ describe('ESP32-C6 metadata', () => {
 
   it('keeps the loader fallback when C6 register reads are unavailable', async () => {
     const readRegister = vi.fn().mockRejectedValue(new Error('Read unavailable'));
-    const loader = { readRegister, chipRevision: 7, chipName: 'ESP32-C6' } as unknown as ESPLoader;
+    const loader = { readRegister, chipRevision: 7, chipName: 'ESP32-C6' };
     expect(await readEsp32C6Metadata(loader)).toMatchObject({
       description: 'ESP32-C6', chipRevision: 7, majorVersion: undefined,
       minorVersion: undefined, pkgVersion: undefined, flashCap: undefined,

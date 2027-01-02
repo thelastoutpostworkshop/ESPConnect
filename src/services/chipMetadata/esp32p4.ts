@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, RegisterReader } from './types';
 
 // ESP32-P4 constants and metadata helpers (mirrors legacy target structure)
 export const CHIP_NAME = 'ESP32-P4';
@@ -93,14 +92,7 @@ export const KEY_PURPOSES: Record<number, string> = {
   12: 'KM_INIT_KEY',
 };
 
-// type Loader = {
-//   chipName?: string;
-//   chipRevision?: number;
-//   macAddr?: () => number[];
-//   readReg: (addr: number) => Promise<number>;
-// };
-
-export async function readEsp32P4Metadata(loader: ESPLoader): Promise<ChipMetadata> {
+export async function readEsp32P4Metadata(loader: RegisterReader): Promise<ChipMetadata> {
   const readEfuse = async (wordIndex: number) => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * wordIndex);
 
   const getPkgVersion = async () => {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
 import { readEsp32P4Metadata } from '../src/services/chipMetadata/esp32p4';
 
 describe('ESP32-P4 metadata', () => {
@@ -9,7 +8,7 @@ describe('ESP32-P4 metadata', () => {
       chipName: 'ESP32-P4',
       chipRevision: 503,
       readRegister: async () => efuseWord2,
-    } as unknown as ESPLoader;
+    };
 
     const metadata = await readEsp32P4Metadata(loader);
 
@@ -24,7 +23,7 @@ describe('ESP32-P4 metadata', () => {
       chipName: 'ESP32-P4',
       chipRevision: 0,
       readRegister: async () => 0,
-    } as unknown as ESPLoader;
+    };
 
     const metadata = await readEsp32P4Metadata(loader);
 

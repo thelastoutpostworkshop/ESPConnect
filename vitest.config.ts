@@ -7,10 +7,5 @@ export default defineConfig({
       'tools/espstub*.test.ts',
       'node_modules/**',
     ],
-    server: {
-      deps: {
-        inline: [/tasmota-webserial-esptool/],
-      },
-    },
   },
 });

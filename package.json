@@ -14,7 +14,6 @@
   "scripts": {
     "dev": "vite --config vite.espstub.config.js --mode espstub",
     "dev:espstub": "npm run dev --",
-    "dev:legacy": "vite",
     "typecheck:espstub": "vue-tsc --noEmit -p tsconfig.espstub.json",
     "test:espstub:unit": "vitest run --config vitest.espstub.config.ts",
     "test:espstub": "playwright test --config playwright.espstub.config.ts",
@@ -27,14 +26,12 @@
     "start": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",
-    "publish": "electron-forge release",
-    "postinstall": "patch-package"
+    "publish": "electron-forge release"
   },
   "dependencies": {
     "@mdi/font": "^7.4.47",
     "buffer": "^6.0.3",
     "electron-squirrel-startup": "^1.0.1",
-    "tasmota-webserial-esptool": "7.3.10",
     "vue": "^3.5.48",
     "vue-i18n": "^11.5.2",
     "vuetify": "^4.4.1"
@@ -54,7 +51,6 @@
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
     "electron": "^45.8.2",
-    "patch-package": "^8.0.1",
     "sass": "^1.109.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.4",

@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, RegisterReader } from './types';
 
 // ESP32-C6 constants and metadata helpers (mirrors legacy target structure)
 export const CHIP_NAME = 'ESP32-C6';
@@ -39,7 +38,7 @@ export const MEMORY_MAP: Array<[number, number, string]> = [
   [0x600fe000, 0x60100000, 'MEM_INTERNAL2'],
 ];
 
-export async function readEsp32C6Metadata(loader: ESPLoader): Promise<ChipMetadata> {
+export async function readEsp32C6Metadata(loader: RegisterReader): Promise<ChipMetadata> {
   // ESP-IDF esp32c6/esp_efuse_table.csv, BLK1 bits 114–135.
   const word3 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 3 * 4));
   const word4 = await safeCall(() => loader.readRegister(EFUSE_BLOCK1_ADDR + 4 * 4));

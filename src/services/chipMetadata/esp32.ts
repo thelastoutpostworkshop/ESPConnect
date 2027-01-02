@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, RegisterReader } from './types';
 
 // ESP32 constants and metadata readers (mirrors legacy target structure)
 export const CHIP_NAME = 'ESP32';
@@ -144,7 +143,7 @@ export function describeEsp32(fields: Esp32Fields): ChipMetadata {
   };
 }
 
-export async function readEsp32Metadata(loader: ESPLoader, baud: number): Promise<ChipMetadata> {
+export async function readEsp32Metadata(loader: RegisterReader, baud: number): Promise<ChipMetadata> {
   const readEfuse = async (offset: number) => loader.readRegister(EFUSE_RD_REG_BASE + 4 * offset);
 
   const getPkgVersion = async () => {
@@ -255,9 +254,6 @@ export async function readEsp32Metadata(loader: ESPLoader, baud: number): Promis
     const uartDiv = (await loader.readRegister(UART_CLKDIV_REG)) & UART_CLKDIV_MASK;
     const etsXtal = (baud * uartDiv) / 1000000 / XTAL_CLK_DIVIDER;
     const normXtal = etsXtal > 33 ? 40 : 26;
-    // if (Math.abs(normXtal - etsXtal) > 1 && typeof loader.info === 'function') {
-    //   loader.info('WARNING: Unsupported crystal in use');
-    // }
     return normXtal;
   };
 

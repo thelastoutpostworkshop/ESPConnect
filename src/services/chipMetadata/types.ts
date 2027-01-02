@@ -1,3 +1,14 @@
+/** Values available even when the chip has no register-based metadata decoder. */
+export interface ChipIdentity {
+  readonly chipName?: string | null;
+  readonly chipRevision?: number | null;
+  macAddr?(): number[];
+}
+
+export interface RegisterReader extends ChipIdentity {
+  readRegister(address: number): Promise<number>;
+}
+
 export interface ChipMetadata {
   variant?: string;
   description: string | undefined;

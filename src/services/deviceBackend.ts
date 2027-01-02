@@ -6,7 +6,7 @@ import type { PartitionFilesystem, PartitionTableEntry } from '../types/partitio
 import type { LittlefsDetails, LittlefsEntry } from '../types/littlefs';
 import type { ApplicationInspection } from '../types/app-partitions';
 import type { ChipMetadata } from './chipMetadata/types';
-import { createEsptoolClient, requestSerialPort, type ConnectHandshakeResult } from './esptoolClient';
+import type { EsptoolClient, EsptoolOptions, ConnectHandshakeResult } from './esptoolClient';
 
 export type NvsReadResult =
   | { status: 'ok'; result: NvsViewResult }
@@ -183,14 +183,10 @@ export type InspectBoard = (
   assistReset?: (signal?: AbortSignal) => Promise<void>,
 ) => Promise<InspectionResult>;
 
-// Select one implementation before the port picker opens. A failed inspection
-// must never retry on a different backend.
+// Only the UI test build substitutes a simulated loader. All shipped builds use ESPStub.
+type RequestPort = (filters?: SerialPortFilter[]) => Promise<SerialPort>;
 export type DeviceBackend =
-  | { kind: 'esptool'; requestPort: typeof requestSerialPort; createClient: typeof createEsptoolClient }
-  | { kind: 'espstub'; openImage(file: File): Promise<LocalImage>; parseTable: (bytes: Uint8Array) => PartitionTableEntry[] | undefined; uartBaudRates: readonly number[]; requestPort: typeof requestSerialPort; inspect: InspectBoard };
+  | { kind: 'esptool'; requestPort: RequestPort; createClient: (options: EsptoolOptions) => EsptoolClient }
+  | { kind: 'espstub'; openImage(file: File): Promise<LocalImage>; parseTable: (bytes: Uint8Array) => PartitionTableEntry[] | undefined; uartBaudRates: readonly number[]; requestPort: RequestPort; inspect: InspectBoard };
 
-export const deviceBackend: DeviceBackend = {
-  kind: 'esptool',
-  requestPort: requestSerialPort,
-  createClient: createEsptoolClient,
-};
+export { deviceBackend } from '../../tools/espstubTrial';

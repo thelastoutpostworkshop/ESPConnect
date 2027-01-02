@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
 import { describeEsp32H2, readEsp32H2Metadata } from '../src/services/chipMetadata/esp32h2';
 import { EMBEDDED_FLASH_CAPACITY, PACKAGE_LABELS, packageFormFactor } from '../src/constants/chipLabels';
 
@@ -47,7 +46,7 @@ describe('ESP32-H2 metadata', () => {
       if (address === 0x600b0850) return (2 << 21) | (5 << 18) | 0xff000000;
       throw new Error('Unexpected register');
     });
-    const loader = { chipRevision: 205, readRegister } as unknown as ESPLoader;
+    const loader = { chipRevision: 205, readRegister };
     const metadata = await readEsp32H2Metadata(loader);
     expect(readRegister).toHaveBeenCalledTimes(2);
     expect(metadata).toEqual(describeEsp32H2({
@@ -64,7 +63,7 @@ describe('ESP32-H2 metadata', () => {
         if (address === 0x600b0854) return 0;
         throw new Error('Unavailable');
       },
-    } as unknown as ESPLoader;
+    };
     expect(await readEsp32H2Metadata(loader)).toMatchObject({
       description: 'H2 fallback', pkgVersion: 0, majorVersion: undefined, minorVersion: undefined,
     });

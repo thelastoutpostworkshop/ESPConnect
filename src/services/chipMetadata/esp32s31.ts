@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, ChipIdentity } from './types';
 
 // ESP32-S31 metadata helper. Variant-specific memory details require eFuse decoding.
 export const CHIP_NAME = 'ESP32-S31';
@@ -9,13 +8,7 @@ export const MAC_EFUSE_REG = EFUSE_BASE + 0x044;
 export const FLASH_WRITE_SIZE = 0x400;
 export const BOOTLOADER_FLASH_OFFSET = 0;
 
-// type Loader = {
-//   chipName?: string;
-//   chipRevision?: number;
-//   macAddr?: () => number[];
-// };
-
-export async function readEsp32S31Metadata(loader: ESPLoader): Promise<ChipMetadata> {
+export async function readEsp32S31Metadata(loader: ChipIdentity): Promise<ChipMetadata> {
   const mac = typeof loader.macAddr === 'function' ? safeMac(loader) : undefined;
   return {
     description: loader.chipName ?? CHIP_NAME,
@@ -43,7 +36,7 @@ export async function readEsp32S31Metadata(loader: ESPLoader): Promise<ChipMetad
   };
 }
 
-function safeMac(loader: ESPLoader) {
+function safeMac(loader: ChipIdentity) {
   try {
     const mac = loader.macAddr?.();
     if (!Array.isArray(mac)) return undefined;

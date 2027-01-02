@@ -1,54 +1,11 @@
 import type { ChipMetadata } from './chipMetadata/types';
 import type { SecurityFact } from './securityInfo';
+import type { ESPLoader, EsptoolClient, EsptoolOptions, CompatibleTransport, ConnectHandshakeResult, StatusPayload } from './esptoolClient';
 
-export type StatusPayload = {
-  translationKey?: string;
-  params?: Record<string, unknown>;
-  message?: string;
-  showInDialog?: boolean;
-};
-type StatusCallback = (payload: StatusPayload) => void;
+class MockTransport implements CompatibleTransport {
+  baudrate = 115200;
 
-export interface EsptoolOptions {
-  port: SerialPort;
-  terminal: unknown;
-  desiredBaud?: number;
-  debugSerial?: boolean;
-  debugLogging?: boolean;
-  onStatus?: StatusCallback;
-}
-
-export interface ConnectHandshakeResult {
-  chipName: string;
-  chipId?: number;
-  macAddress?: string;
-  securityFacts: SecurityFact[];
-  flashSize?: string | null;
-}
-
-type MockLoader = {
-  flashId: () => Promise<number>;
-  readFlash: (offset: number, length: number) => Promise<Uint8Array>;
-  readRegister: (address: number) => Promise<number>;
-  writeRegister: (address: number, value: number) => Promise<void>;
-  reconnect: () => Promise<void>;
-  setBaudrate: (baud: number) => Promise<void>;
-  sleep: (ms: number) => Promise<void>;
-  hardReset: (toStub?: boolean) => Promise<void>;
-};
-
-export class CompatibleTransport {
-  device: SerialPort;
-  baudrate: number;
-  tracing: boolean;
-  loader: MockLoader;
-
-  constructor(device: SerialPort, loader: MockLoader) {
-    this.device = device;
-    this.tracing = false;
-    this.baudrate = 115200;
-    this.loader = loader;
-  }
+  constructor(private readonly device: SerialPort) {}
 
   async flushInput() {
     return;
@@ -80,16 +37,6 @@ export class CompatibleTransport {
   async writeRaw(_data: Uint8Array) {
     return;
   }
-}
-
-export interface EsptoolClient {
-  loader: MockLoader;
-  transport: CompatibleTransport;
-  connectAndHandshake: () => Promise<ConnectHandshakeResult>;
-  readChipMetadata: () => Promise<ChipMetadata>;
-  syncWithStub: () => Promise<void>;
-  runWithBusy: <T>(fn: () => Promise<T>) => Promise<T>;
-  flashMd5sum: (addr: number, size: number) => Promise<string>;
 }
 
 const CHIP_NAME = 'ESP32-S3';
@@ -177,7 +124,13 @@ export function createEsptoolClient(options: EsptoolOptions): EsptoolClient {
   const connectionScenario = new URLSearchParams(window.location.search).get('connectionScenario');
   let partitionReadAttempted = false;
 
-  const loader: MockLoader = {
+  // Never simulate a successful flash mutation in the read-only UI fixture.
+  const noFlashWrites = async (): Promise<never> => { throw new Error('Flash writes are unavailable in the UI fixture'); };
+  const loader: ESPLoader = {
+    flashData: noFlashWrites,
+    flashBegin: noFlashWrites,
+    flashBlock: noFlashWrites,
+    flashFinish: noFlashWrites,
     flashId: async () => {
       if (connectionScenario === 'lost-communication' && partitionReadAttempted) {
         throw new Error('Timed out waiting for packet header');
@@ -225,7 +178,7 @@ export function createEsptoolClient(options: EsptoolOptions): EsptoolClient {
     },
   };
 
-  const transport = new CompatibleTransport(options.port, loader);
+  const transport = new MockTransport(options.port);
 
   const connectAndHandshake = async (): Promise<ConnectHandshakeResult> => {
     status({

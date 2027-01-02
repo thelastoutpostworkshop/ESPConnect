@@ -1,5 +1,4 @@
-import type { ChipMetadata } from './types';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
+import type { ChipMetadata, RegisterReader } from './types';
 
 // ESP8266 constants and metadata helpers (mirrors legacy target structure)
 export const CHIP_NAME = 'ESP8266';
@@ -52,15 +51,7 @@ export const SPI_MOSI_DLEN_OFFS = 0x0; // not in esp8266
 export const SPI_MISO_DLEN_OFFS = 0x0; // not in esp8266
 export const SPI_W0_OFFS = 0x40;
 
-// type Loader = {
-//   chipName?: string;
-//   chipRevision?: number;
-//   macAddr?: () => number[];
-//   readReg: (addr: number) => Promise<number>;
-//   // transport?: { baudrate?: number };
-// };
-
-export async function readEsp8266Metadata(loader: ESPLoader, baud: number): Promise<ChipMetadata> {
+export async function readEsp8266Metadata(loader: RegisterReader, baud: number): Promise<ChipMetadata> {
   const readEfuse = async (offset: number) => {
     const addr = EFUSE_RD_REG_BASE + 4 * offset;
     return loader.readRegister(addr);
@@ -84,11 +75,6 @@ export async function readEsp8266Metadata(loader: ESPLoader, baud: number): Prom
     const uartDiv = (await loader.readRegister(UART_CLKDIV_REG)) & UART_CLKDIV_MASK;
     const etsXtal = (baud * uartDiv) / 1000000 / XTAL_CLK_DIVIDER;
     const normXtal = etsXtal > 33 ? 40 : 26;
-    // if (Math.abs(normXtal - etsXtal) > 1 && typeof loader.info === 'function') {
-    //   loader.info(
-    //     `WARNING: Detected crystal freq ${etsXtal}MHz is quite different to normalized freq ${normXtal}MHz. Unsupported crystal in use?`,
-    //   );
-    // }
     return normXtal;
   };
 

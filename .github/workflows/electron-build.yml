@@ -55,8 +55,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare ESPStub
+        uses: ./.github/actions/espstub
+        with:
+          token: ${{ secrets.ESPSTUB_READ_TOKEN }}
+
       - name: Build Vite application
         run: npm run build
+
+      - name: Verify compiled assets
+        run: node .github/actions/espstub/check-dist.mjs
 
       - name: Package web dist for release
         if: matrix.platform == 'linux'

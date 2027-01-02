@@ -1,5 +1,5 @@
 import { parseTable } from './offlineParts';
-// Linked only by the ESPStub development server. The application owns the port
+// Shared by development and production builds. The application owns the port
 // selection. Assisted classic connections transfer UART ownership to the reader.
 import { createEsp32Session, inspectDevice as detectDevice, usesRomBaudChange, type DeviceInspection, type Esp32Session } from '../../ESPStub/client/src/auto';
 import * as esp32 from '../../ESPStub/client/src/esp32';

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { ESPLoader } from 'tasmota-webserial-esptool';
 import { readEsp32S31Metadata } from '../src/services/chipMetadata/esp32s31';
 
 describe('ESP32-S31 metadata', () => {
@@ -7,7 +6,7 @@ describe('ESP32-S31 metadata', () => {
     const loader = {
       chipName: 'ESP32-S31',
       chipRevision: 0,
-    } as unknown as ESPLoader;
+    };
 
     const metadata = await readEsp32S31Metadata(loader);
 

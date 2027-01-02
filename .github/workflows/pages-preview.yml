@@ -36,8 +36,16 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Prepare ESPStub
+        uses: ./.github/actions/espstub
+        with:
+          token: ${{ secrets.ESPSTUB_READ_TOKEN }}
+
       - name: Build
         run: npm run build
+
+      - name: Verify compiled assets
+        run: node .github/actions/espstub/check-dist.mjs
 
       - name: Prepare preview site
         run: |
@@ -66,9 +74,15 @@ jobs:
         working-directory: stable-source
         run: npm ci
 
+      - name: Link ESPStub for stable
+        run: node .github/actions/espstub/link.mjs stable-source
+
       - name: Build stable
         working-directory: stable-source
         run: npm run build
+
+      - name: Verify compiled stable assets
+        run: node .github/actions/espstub/check-dist.mjs stable-source/dist
 
       - name: Add stable site
         run: |

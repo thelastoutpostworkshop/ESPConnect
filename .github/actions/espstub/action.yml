@@ -1,0 +1,36 @@
+name: Prepare private ESPStub
+description: Install the pinned client for a trusted ESPConnect build
+inputs:
+  token:
+    description: A read-only contents token scoped to the ESPStub repository
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Keep the checkout outside public/ and dist/. Forge excludes /.github.
+    - name: Fetch ESPStub client and fixtures
+      uses: actions/checkout@v5
+      with:
+        repository: thelastoutpostworkshop/ESPStub
+        ref: 4409d7d2e83a6ddc0d43697028c49a2b98d682ba
+        token: ${{ inputs.token }}
+        persist-credentials: false
+        path: .github/espstub-source
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /package.json
+          /package-lock.json
+          /client/package.json
+          /client/src/
+          /client/tests/fixtures/
+          /playground/package.json
+
+    - name: Install locked client dependencies
+      shell: bash
+      working-directory: .github/espstub-source
+      run: npm ci --workspace=client --omit=dev --ignore-scripts --no-audit --no-fund
+
+    - name: Link sibling for the main checkout
+      shell: bash
+      run: node .github/actions/espstub/link.mjs
