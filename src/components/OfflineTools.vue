@@ -27,6 +27,8 @@
               :disabled="busy" :loading="busy" data-testid="image-file" @update:model-value="select" />
             <v-alert v-if="imageError" type="error" variant="tonal">{{ t(imageError) }}</v-alert>
             <v-btn v-if="failed && imageError" class="mt-2" variant="tonal" @click="viewBytes">{{ t('hexUx.title') }}</v-btn>
+            <ImageRecovery v-if="failed && imageError" :file="failed" :open-image="openBackup"
+              @download="(name, data) => emit('download', name, data)" />
             <v-dialog :model-value="!!raw" max-width="1100" @update:model-value="raw = undefined">
               <v-card :title="failed?.name">
                 <v-card-text><ImageHex v-if="raw" :bytes="raw" :regions="[]" @download="(name, data) => emit('download', name, data)" /></v-card-text>
@@ -59,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import ImageRecovery from './ImageRecovery.vue';
 import ImageHex from './ImageHex.vue';
 import { ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
