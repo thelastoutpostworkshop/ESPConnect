@@ -3,7 +3,7 @@ import type { InspectionResult } from '../services/deviceBackend';
 import type { PartitionTableEntry } from '../types/partitions';
 import { buildSecurityFacts } from '../services/securityInfo';
 import { inspectEspBinary } from '../utils/espBinary';
-import { imageCompatibility, type ExecutableImage } from '../utils/imageCompatibility';
+import { compareFirmware, imageCompatibility, type ExecutableImage } from '../utils/imageCompatibility';
 
 const flashBytes = 4 * 1024 * 1024;
 const slot = { type: 0, subtype: 0, offset: 0x10000, size: 0x20000, label: 'factory' };
@@ -98,4 +98,29 @@ describe('board compatibility', () => {
       expect(imageCompatibility(image, board).offsets).toEqual([]);
     }
   });
+});
+
+it('checks exact app bytes in every fitting slot and distinguishes a version match', async () => {
+  const image = await app(bytes => { bytes[48] = 65; bytes[303] ^= 65; });
+  const board = snapshot([slot, { ...slot, offset: 0x30000 }, { ...slot, offset: 0x50000, encrypted: true }]);
+  const reader = board.reader!;
+  reader.readApplications = async () => ({ apps: [slot, { ...slot, offset: 0x30000 }].map(s => ({
+    offset: s.offset, version: 'A',
+  })) as Awaited<ReturnType<typeof reader.readApplications>>['apps'],
+  ota: { status: 'selected', offset: slot.offset, sequence: 3, slotLabel: 'factory' } });
+  let calls = 0;
+  reader.readFlash = async request => {
+    if (request.mode !== 'regions' || !request.fromTable) throw Error();
+    expect(request.ranges[0].length).toBe(image.bytes.length);
+    const copy = image.bytes.slice();
+    if (++calls === 1) copy[38]++;
+    return [copy];
+  };
+  const rows = await compareFirmware(image, board, new AbortController().signal, () => {});
+  expect(rows.map(row => row.match)).toEqual(['versionOnly','identical',undefined]);
+  expect(rows[0].selected).toBe(true);
+  expect(calls).toBe(2);
+  reader.readFlash = async () => [new Uint8Array(1)];
+  await expect(compareFirmware(image, board, new AbortController().signal, () => {})).rejects.toThrow('Incomplete');
+  await expect(compareFirmware(image, board, AbortSignal.abort(), () => {})).rejects.toThrow();
 });

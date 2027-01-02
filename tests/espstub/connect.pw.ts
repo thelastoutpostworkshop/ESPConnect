@@ -524,6 +524,16 @@ function installSerial({ scenario, target, volumes, flash, bridge, jedec, resetB
       if (scenario === 'fat-missing' && opens === 3 && start === 3 * 4096) data[0] = 0xe5; // Delete hello.txt.
       return data;
     }
+    if (length === 304 && scenario === 'usb' && [0x10000,0x110000,0x210000].includes(offset)) {
+      const bytes = new Uint8Array(length);
+      bytes.set([0xe9, 1, 2, 0x2f]);
+      bytes.set(words(0x40380000), 4);
+      bytes.set(words(9), 12);
+      bytes.set(words(0x3c000020, 256, 0xabcd5432), 24);
+      bytes[303] = bytes.subarray(32,288).reduce((v,b) => v ^ b, 0xef);
+      if (offset !== 0x110000) bytes[40]++;
+      return bytes;
+    }
     if (length === 176) {
       if (offset === 0x10000) return new Uint8Array(length).fill(0xff);
       if (offset === 0x110000 || offset === 0x210000) {
@@ -5608,7 +5618,11 @@ for (const scenario of ['usb', 'changed-board', 'cp2102-uart'] as const) {
     const activity = () => page.evaluate(() => [window.trial.requests, window.trial.mutations.length]);
     await expect(page.getByTestId('image-check')).toBeEnabled();
     expect(await activity()).toEqual([0, 0]);
-    await page.getByTestId('image-check').click();
+    await page.getByTestId(scenario === 'usb' ? 'find-installed' : 'image-check').click();
+    if (scenario === 'usb') {
+      await expect(page.getByTestId('installed-1114112')).toContainText('Exact match', { timeout: 20000 });
+      await expect(page.getByTestId('installed-2162688')).toContainText('Different firmware');
+    }
     await expect(page.getByTestId('image-check-result')).toContainText('passed the checks');
     await expect(page.getByTestId('offline-notice')).toContainText('verify.bin');
     expect(await activity()).toEqual([1, 0]);

@@ -57,3 +57,43 @@ export function imageCompatibility(image: ExecutableImage, board: InspectionResu
     trailing: Math.max(0, bytes.length - binary.imageBytes),
   };
 }
+
+export type InstalledApp = {
+  offset: number;
+  selected: boolean;
+  version?: string;
+  match?: 'identical' | 'versionOnly' | 'different';
+};
+
+// Compare exactly the candidate's length. Bytes beyond its end belong to the slot,
+// and a matching version string alone cannot establish equality.
+export async function compareFirmware(image: ExecutableImage, board: InspectionResult, signal: AbortSignal,
+  progress: (percent: number) => void): Promise<InstalledApp[]> {
+  const { reader } = board;
+  const { checks, slots } = imageCompatibility(image, board);
+  if (!reader || !checks.encryption || !checks.application || !checks.target || !checks.integrity) return [];
+  const limit = Math.min(board.flashBytes ?? 0, reader.flashReadLimit ?? 0x1000000);
+  const length = image.bytes.length;
+  const eligible = slots.filter(s => s.status === 'fits' && s.offset + length <= limit);
+  if (!eligible.length) return [];
+  signal.throwIfAborted();
+  const { apps, ota } = await reader.readApplications();
+  signal.throwIfAborted();
+  const rows: InstalledApp[] = slots.map(slot => ({
+    offset: slot.offset,
+    selected: ota.status === 'selected' && ota.offset === slot.offset,
+    version: apps.find(a => a.offset === slot.offset)?.version || undefined,
+  }));
+  for (const [i, { offset }] of eligible.entries()) {
+    const [data] = await reader.readFlash({
+      signal, mode: 'regions', fromTable: true, ranges: [{ offset, length }],
+      onProgress: p => progress(100 * (i + p.bytesRead / length) / eligible.length),
+    });
+    signal.throwIfAborted();
+    if (data?.length !== length) throw Error('Incomplete application read');
+    const row = rows.find(r => r.offset === offset)!;
+    row.match = data.every((b,j) => b === image.bytes[j]) ? 'identical' :
+      row.version && row.version === image.binary.version ? 'versionOnly' : 'different';
+  }
+  return rows;
+}

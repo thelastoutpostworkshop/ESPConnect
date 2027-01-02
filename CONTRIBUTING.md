@@ -51,6 +51,8 @@ Choose **Open image** or drop files on the welcome screen. Files stay in the bro
 
 **Check against board** requests a port for a read-only inspection that may reset the device. For compatible application images **Review in Flash Tools** requests the same board again and repeats compatibility checks before selecting the file and offset. Writing still requires a separate confirmation. Read-only mode disables this handoff.
 
+**Find installed firmware** is a separate read-only check. It reads application headers and OTA selection, then compares exactly the candidate length in each eligible slot. Later slot bytes are excluded. Matching version text alone cannot prove that two builds match. An OTA selection does not prove which application ran.
+
 **Export image data** summarizes original bytes in text or JSON and includes SHA-256 when available. Reports omit filenames, partition labels, free-form descriptor text and NVS values. The partition CSV includes labels. The ZIP contains complete partitions and a manifest, excluding the bootloader, table and gaps. Standalone app exports stop after the checksum or appended digest, before later signatures or padding. Keep all raw binary exports private.
 
 #### Connection controls and diagnostics

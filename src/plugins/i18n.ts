@@ -10,6 +10,7 @@ import vi from '../locales/vi';
 import { en as vuetifyEn, fr as vuetifyFr, zhHans as vuetifyZhHans, tr as vuetifyTr, de as vuetifyDe, cs as vuetifyCs, es as vuetifyEs, vi as vuetifyVi } from 'vuetify/locale';
 
 import { overviewUx } from '../locales/overviewUx';
+import { installedUx } from '../locales/installedUx';
 import { homeUx } from '../locales/homeUx';
 import { imageLab } from '../locales/imageLab';
 import { hexUx } from '../locales/hexUx';
@@ -87,6 +88,7 @@ export const i18n = createI18n({
   messages: {
     en: {
       overviewUx: overviewUx.en,
+      installedUx: installedUx.en,
       homeUx: homeUx.en,
       imageLab: imageLab.en,
       hexUx: hexUx.en,
@@ -116,6 +118,7 @@ export const i18n = createI18n({
     },
     fr: {
       overviewUx: overviewUx.fr,
+      installedUx: installedUx.fr,
       homeUx: homeUx.fr,
       imageLab: imageLab.fr,
       hexUx: hexUx.fr,
@@ -145,6 +148,7 @@ export const i18n = createI18n({
     },
     zh: {
       overviewUx: overviewUx.zh,
+      installedUx: installedUx.zh,
       homeUx: homeUx.zh,
       imageLab: imageLab.zh,
       hexUx: hexUx.zh,
@@ -174,6 +178,7 @@ export const i18n = createI18n({
     },
     tr: {
       overviewUx: overviewUx.tr,
+      installedUx: installedUx.tr,
       homeUx: homeUx.tr,
       imageLab: imageLab.tr,
       hexUx: hexUx.tr,
@@ -203,6 +208,7 @@ export const i18n = createI18n({
     },
     de: {
       overviewUx: overviewUx.de,
+      installedUx: installedUx.de,
       homeUx: homeUx.de,
       imageLab: imageLab.de,
       hexUx: hexUx.de,
@@ -232,6 +238,7 @@ export const i18n = createI18n({
     },
     cs: {
       overviewUx: overviewUx.cs,
+      installedUx: installedUx.cs,
       homeUx: homeUx.cs,
       imageLab: imageLab.cs,
       hexUx: hexUx.cs,
@@ -261,6 +268,7 @@ export const i18n = createI18n({
     },
     es: {
       overviewUx: overviewUx.es,
+      installedUx: installedUx.es,
       homeUx: homeUx.es,
       imageLab: imageLab.es,
       hexUx: hexUx.es,
@@ -290,6 +298,7 @@ export const i18n = createI18n({
     },
     vi: {
       overviewUx: overviewUx.vi,
+      installedUx: installedUx.vi,
       homeUx: homeUx.vi,
       imageLab: imageLab.vi,
       hexUx: hexUx.vi,

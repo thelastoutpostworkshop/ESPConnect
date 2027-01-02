@@ -3,14 +3,20 @@
     <v-card-text>
       <div class="d-flex flex-wrap ga-3 align-center">
         <v-btn variant="tonal" color="primary" prepend-icon="mdi-chip" data-testid="image-check"
-          :disabled="!enabled || !!controller" :loading="!!controller" @click="run">
+          :disabled="!enabled || !!controller" :loading="!!controller" @click="run(false)">
           {{ t('compatUx.check') }}
+        </v-btn>
+        <v-btn v-if="image.binary.role === 'application'" variant="tonal" prepend-icon="mdi-file-compare"
+          data-testid="find-installed" :disabled="!enabled || !!controller" @click="run(true)">
+          {{ t('installedUx.find') }}
         </v-btn>
         <v-btn v-if="controller" variant="text" data-testid="image-check-cancel" @click="controller.abort()">
           {{ t('dialogs.cancel') }}
         </v-btn>
         <p class="text-medium-emphasis">{{ t('compatUx.hint') }}</p>
       </div>
+      <p v-if="image.binary.role === 'application'" class="mt-2 text-caption text-medium-emphasis">{{ t('installedUx.hint') }}</p>
+      <v-progress-linear v-if="controller && comparing" :indeterminate="!progress" :model-value="progress" class="mt-3" />
       <v-alert v-if="failed" type="error" variant="tonal" class="mt-3">{{ t('compatUx.failed') }}</v-alert>
       <div v-if="result" role="status" class="mt-4" data-testid="image-check-result">
         <v-alert variant="tonal" density="compact" :type="result.offsets.length ? 'success' : 'warning'">
@@ -31,6 +37,9 @@
         </div>
         <p v-if="result.trailing" class="mt-2">{{ t('binaryUx.trailing', { size: result.trailing.toLocaleString(locale) }) }}</p>
         <p v-if="!result.slots.length" class="mt-3">{{ t('apps.alerts.noApplications') }}</p>
+        <p v-if="comparing" class="my-2">
+          {{ t('installedUx.candidate') }} · <bdi>{{ image.binary.version || t('apps.unknown') }}</bdi>
+        </p>
         <div v-for="slot in result.slots" :key="slot.offset" class="slot mt-3">
           <strong><bdi>{{ slot.label }}</bdi></strong>
           <code>{{ hex(slot.offset) }}</code>
@@ -38,6 +47,14 @@
           <v-chip :color="slot.status === 'fits' ? 'success' : 'warning'" size="small">
             {{ t('compatUx.' + slot.status) }}
           </v-chip>
+          <span v-if="slot.status === 'fits'" class="text-caption">{{ t('overviewUx.room') }} · {{ formatBytes(slot.size - image.bytes.length) ?? '0 B' }}</span>
+          <div v-if="comparing" class="d-flex flex-wrap align-center ga-2" :data-testid="'installed-' + slot.offset">
+            <v-chip v-if="installed.get(slot.offset)?.selected" size="small">{{ t('installedUx.selected') }}</v-chip>
+            <bdi>{{ installed.get(slot.offset)?.version || '—' }}</bdi>
+            <strong :class="{ 'text-success': installed.get(slot.offset)?.match === 'identical' }">
+              {{ t('installedUx.' + (installed.get(slot.offset)?.match || 'skipped')) }}
+            </strong>
+          </div>
           <v-btn v-if="canPrepare && result.offsets.includes(slot.offset)" class="ms-auto" variant="tonal" color="primary"
             :disabled="!enabled || !!controller" :data-testid="'image-prepare-' + slot.offset" @click="prepare(slot.offset)">
             {{ t('compatUx.prepare') }}
@@ -55,7 +72,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { InspectionResult } from '../services/deviceBackend';
-import { imageCompatibility, type ExecutableImage, type ImageCompatibility } from '../utils/imageCompatibility';
+import { compareFirmware, type InstalledApp, imageCompatibility, type ExecutableImage, type ImageCompatibility } from '../utils/imageCompatibility';
 import { hex } from '../utils/firmware';
 import { formatBytes } from '../utils/formatBytes';
 
@@ -70,6 +87,9 @@ const { t, locale } = useI18n();
 const controller = shallowRef<AbortController>();
 const result = shallowRef<ImageCompatibility>();
 const failed = ref(false);
+const comparing = ref(false);
+const progress = ref(0);
+const installed = shallowRef(new Map<number, InstalledApp>());
 
 function reset() {
   controller.value?.abort();
@@ -79,9 +99,12 @@ function reset() {
 watch(() => props.image, reset);
 onBeforeUnmount(reset);
 
-async function run() {
+async function run(compare: boolean) {
   if (!props.enabled || controller.value) return;
   reset();
+  comparing.value = compare;
+  progress.value = 0;
+  installed.value = new Map();
   controller.value = new AbortController();
   const { signal } = controller.value;
   emit('busy', true);
@@ -91,6 +114,10 @@ async function run() {
     try {
       signal.throwIfAborted();
       report = imageCompatibility(props.image, snapshot);
+      if (compare) {
+        const rows = await compareFirmware(props.image, snapshot, signal, percent => { progress.value = percent; });
+        installed.value = new Map(rows.map(row => [row.offset, row]));
+      }
     } finally {
       await snapshot.reader?.close();
     }
