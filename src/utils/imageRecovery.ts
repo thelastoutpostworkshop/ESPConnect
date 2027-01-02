@@ -25,7 +25,7 @@ export interface RecoveryScan {
 
 // Read the inline superblock length from the first commit. Other metadata
 // can appear between the name and the geometry. This is only a size hint.
-function littlefsSize(data: DataView, start: number) {
+export function littlefsSize(data: DataView, start: number) {
   let tag = ~data.getUint32(start + 4);
   if (tag !== 0x0ff00008) return;
   for (let at = start + 16; at + 4 <= start + sectorSize;) {
