@@ -365,3 +365,40 @@ test('Offline image exports private reports, a layout CSV, a verified applicatio
   await input.setInputFiles({ name: 'saved.zip', mimeType: 'application/zip', buffer: archive });
   await expect(page.getByTestId('image-inventory')).toContainText('partition-0x10000.bin');
 });
+
+test('rebuild replaces a verified app and exact filesystem without changing other bytes', async ({ page }) => {
+  const original = Buffer.alloc(4 * 1024 * 1024, 255);
+  backup().copy(original);
+  original.fill(255, 0, 0x8000);
+  program(true).copy(original, 0x2000);
+  original.fill(255, 0x10000, 0x20000);
+  original[0x1ff00] = 19;
+  original[0x20000 + volume.length - 1] ^= 1;
+  const candidate = program();
+  await page.goto('/');
+  await page.getByTestId('open-image').click();
+  await page.getByTestId('image-file').locator('input').setInputFiles({
+    name: 'original.bin', mimeType: 'application/octet-stream', buffer: original,
+  });
+  await page.getByRole('navigation').getByText('Rebuild full image').click();
+  const slot = page.getByTestId('replace-slot');
+  const file = page.getByTestId('replace-file').locator('input[type=file]');
+  await slot.click();
+  await page.getByRole('option', { name: /factory/ }).click();
+  const load = (buffer: Buffer) => file.setInputFiles({ name: 'update.bin', mimeType: 'application/octet-stream', buffer });
+  await load(program(true));
+  await expect(page.getByTestId('image-rebuild')).toContainText('Choose a verified application');
+  await load(candidate);
+  await expect(page.getByTestId('rebuild-draft')).toContainText('ESP32-C5');
+  await slot.click();
+  await page.getByRole('option', { name: /^data .*0x20000/ }).click();
+  await load(volume);
+  await expect(page.getByTestId('rebuild-draft')).toHaveCount(2);
+  for (const i of [0,1]) await page.getByTestId('rebuild-select-' + i).getByRole('checkbox').check();
+  const download = page.waitForEvent('download');
+  await page.getByTestId('rebuild-export').click();
+  candidate.copy(original, 0x10000);
+  original[0x1ff00] = 255;
+  volume.copy(original, 0x20000);
+  expect(readFileSync(await (await download).path()).equals(original)).toBe(true);
+});

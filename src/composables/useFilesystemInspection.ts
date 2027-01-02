@@ -452,17 +452,18 @@ export function useFilesystemInspection(
         return;
       }
 
+      // Publish both the snapshot and its staged replacement only after replay finishes.
+      const saved = actions.draft?.(offset);
+      const view = saved && result.editor ? await result.editor.stage(saved.bytes) : undefined;
+      if (!current()) return;
+      signal.throwIfAborted();
       editor = result.editor;
       state.backupDone = !!editor && backedUpPartitions.get(offset) === editor.size;
       applyView(result);
       acceptSnapshot();
       // A different volume of the same format may have been visited. Replay
       // its draft against the pristine volume so per-file undo still works.
-      const saved = actions.draft?.(offset);
-      if (saved && editor) {
-        const view = await editor.stage(saved.bytes);
-        if (!current()) return;
-        signal.throwIfAborted();
+      if (saved && editor && view) {
         applyView(view);
         imageChange = saved.change;
         state.dirty = true;
@@ -474,6 +475,11 @@ export function useFilesystemInspection(
       if (!current()) return;
       if (signal.aborted && cause === signal.reason) {
         state.loadCancelled = true;
+        return;
+      }
+      if (actions.keepDrafts?.()) {
+        clear();
+        issue.value = { status: 'corrupt' };
         return;
       }
       await onConnectionFailure(expected);

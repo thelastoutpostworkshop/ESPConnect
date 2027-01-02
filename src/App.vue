@@ -216,7 +216,7 @@
             </v-window-item>
             <v-window-item value="rebuild">
               <ImageRebuild v-if="offline?.kind === 'backup' && activeTab === 'rebuild'" :image="offline"
-                :drafts="imageDrafts" :reopen="openLocalFile" @download="saveBinaryFile" @discard="discardImageDraft" />
+                :drafts="imageDrafts" :reopen="openLocalFile" @download="saveBinaryFile" @discard="discardImageDraft" @replace="stageReplacement" />
             </v-window-item>
             <v-window-item value="exports">
               <ImageExports v-if="activeTab === 'exports' && offline && offline.kind !== 'bundle'" :image="offline"
@@ -896,7 +896,7 @@ import ImageOverview from './components/ImageOverview.vue';
 import ImageInventory from './components/ImageInventory.vue';
 import ImageHex from './components/ImageHex.vue';
 import ImageRebuild from './components/ImageRebuild.vue';
-import type { ImageDraft } from './utils/imageRebuild';
+import { replaceable, type ImageDraft } from './utils/imageRebuild';
 import type { ImageChange } from './utils/filesystemChanges';
 import ImageBuilder from './components/ImageBuilder.vue';
 import ImageCompatibility from './components/ImageCompatibility.vue';
@@ -4679,8 +4679,12 @@ async function onFilesystemConnectionFailure(expected: string) {
 type OfflineDraft = ImageDraft & { change?: ImageChange };
 const imageDrafts = shallowRef<OfflineDraft[]>([]);
 const canRebuild = computed(() => offline.value?.kind === 'backup' && !offline.value.partial &&
-  offline.value.table.entries.some(p => !p.encrypted && !p.readOnly &&
-    ['fatfs', 'littlefs', 'spiffs'].includes(p.detectedFilesystem ?? '')));
+  offline.value.table.entries.some(replaceable));
+function stageReplacement(draft: ImageDraft) {
+  if (!canRebuild.value || inspectionBusy.value || imageDrafts.value.some(d => d.offset === draft.offset)) return;
+  discardImageDraft(draft.offset);
+  imageDrafts.value = [...imageDrafts.value, { ...draft, change: 'restore' as const }].sort((a,b) => a.offset - b.offset);
+}
 function updateImageDraft(offset: number, bytes?: Uint8Array, change?: ImageChange) {
   if (!canRebuild.value) return;
   const others = imageDrafts.value.filter(d => d.offset !== offset);
@@ -7796,7 +7800,7 @@ async function connectPort(chosen?: SerialPort) {
 async function requestDisconnect() {
   if (filesystemDirty.value) {
     if (!await showConfirmation({
-      title: t('filesystem.unsavedChanges'), message: t('filesystem.edit.discard'),
+      title: t('filesystem.unsavedChanges'), message: t(imageDrafts.value.length ? 'replacementUx.discard' : 'filesystem.edit.discard'),
       confirmText: t('dialogs.confirm'), cancelText: t('dialogs.cancel'), destructive: true,
     })) return;
   }

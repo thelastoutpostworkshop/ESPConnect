@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FilesystemRequest, InspectionReader, OfflineImage } from '../services/deviceBackend';
-import { rebuildImage, reviewDrafts } from '../utils/imageRebuild';
+import { prepareReplacement, rebuildImage, reviewDrafts } from '../utils/imageRebuild';
 
 function setup() {
   const bytes = new Uint8Array(0x20000).fill(0x42);
@@ -106,4 +106,22 @@ describe('offline image rebuild', () => {
     await expect(rebuildImage(image, drafts, reopen)).rejects.toThrow();
     expect(close).toHaveBeenCalledTimes(4);
   });
+});
+
+it('rejects malformed app drafts, mismatched targets, protected slots and truncated volumes', async () => {
+  const { image, drafts, reopen } = setup();
+  const p = image.table.entries[1];
+  await expect(prepareReplacement(image, p.offset, new File(['short'],'fs.bin'))).rejects.toThrow();
+  Object.assign(p,{ type: 0, subtype: 0 });
+  await expect(rebuildImage(image,[{...drafts[0],application:true}],reopen)).rejects.toThrow('Target mismatch');
+  const bytes = new Uint8Array(304);
+  bytes.set([0xe9,1,2,0,0,0,0,0,0,0,0,0,5]);
+  bytes.set([0,1,0,0,0x32,0x54,0xcd,0xab],28);
+  bytes[303] = bytes.subarray(32,288).reduce((v,b)=>v^b,0xef);
+  const file = new File([bytes],'app.bin');
+  const full = { ...image, flashBytes: 1048576, bytes: new Uint8Array(1048576),
+    boot: {offset:0,entry:0,target:'ESP32-S3',segments:1} };
+  await expect(prepareReplacement(full,p.offset,file)).rejects.toThrow('Target mismatch');
+  p.readOnly = true;
+  await expect(prepareReplacement(full,p.offset,file)).rejects.toThrow('Invalid slot');
 });

@@ -2,9 +2,18 @@
   <v-card class="image-rebuild" variant="outlined" data-testid="image-rebuild">
     <v-card-text>
       <h2 class="text-h6 mb-1">{{ t('rebuildUx.title') }}</h2>
-      <p class="text-medium-emphasis mb-3">{{ t('rebuildUx.hint') }}</p>
       <v-alert v-if="!review.valid" type="warning" variant="tonal">{{ t('rebuildUx.partial') }}</v-alert>
-      <p v-else-if="!drafts.length">{{ t('rebuildUx.empty') }}</p>
+      <template v-else>
+        <p class="text-medium-emphasis mb-3">{{ t('replacementUx.hint') }}</p>
+        <div v-if="choices.length" class="replacements">
+          <v-select v-model="target" :items="choices" :disabled="busy || reading" variant="outlined" density="comfortable"
+            hide-details :label="t('navigation.partitions')" data-testid="replace-slot" @update:model-value="error = false" />
+          <v-file-input :key="picker" accept=".bin,.img,.spiffs,.littlefs,.fatfs,.fat" :disabled="busy || reading || target == null"
+            variant="outlined" density="comfortable" hide-details :loading="reading" prepend-icon="" prepend-inner-icon="mdi-file-replace-outline"
+            :label="t('replacementUx.replace')" data-testid="replace-file" @update:model-value="replace" />
+        </div>
+        <v-alert v-if="error" type="warning" variant="tonal" class="mb-2">{{ t('replacementUx.failed') }}</v-alert>
+      </template>
       <div v-for="({ draft, entry, format, changedSectors, issue }, i) of review.rows"
         :key="draft.offset" class="draft" data-testid="rebuild-draft">
         <v-checkbox v-model="selected" multiple hide-details :value="draft.offset" color="primary"
@@ -12,6 +21,7 @@
           <template #label>
             <span>
               <strong><bdi>{{ entry?.label || t('partitions.unnamed') }}</bdi></strong>
+              <bdi v-if="draft.source" class="d-block">{{ draft.source }}</bdi>
               <span class="d-block text-caption">
                 <code>{{ hex(draft.offset) }}</code> · {{ formatBytes(draft.bytes.length) || '—' }}
                 <template v-if="format"> · {{ formats[format] }}</template>
@@ -29,7 +39,7 @@
           :aria-label="t('rebuildUx.discard') + ' · ' + (entry?.label || hex(draft.offset))"
           :title="t('rebuildUx.discard')" :data-testid="'rebuild-discard-' + i" @click="confirming = draft.offset" />
         <div v-if="confirming === draft.offset" class="confirm">
-          <span>{{ t('filesystem.edit.discard') }}</span>
+          <span>{{ t('replacementUx.discard') }}</span>
           <v-btn variant="text" @click="confirming = null">{{ t('dialogs.cancel') }}</v-btn>
           <v-btn variant="tonal" color="error" data-testid="rebuild-confirm"
             @click="confirming = null; emit('discard', draft.offset)">{{ t('rebuildUx.discard') }}</v-btn>
@@ -43,7 +53,7 @@
             <div class="text-medium-emphasis"><bdi>{{ image.name }}</bdi> · {{ formatBytes(image.flashBytes) }}</div>
           </div>
           <v-btn variant="flat" color="primary" prepend-icon="mdi-download" data-testid="rebuild-export"
-            :disabled="busy || !chosen.length || confirming !== null" :loading="busy"
+            :disabled="reading || busy || !chosen.length || confirming !== null" :loading="busy"
             @click="download">{{ t('rebuildUx.export') }}</v-btn>
         </div>
         <v-alert v-if="status" class="mt-3" :type="status === 'failed' ? 'error' : 'success'"
@@ -59,14 +69,14 @@ import { useI18n } from 'vue-i18n';
 import type { LocalImage, OfflineImage } from '../services/deviceBackend';
 import { hex } from '../utils/firmware';
 import { formatBytes } from '../utils/formatBytes';
-import { rebuildImage, reviewDrafts, type ImageDraft } from '../utils/imageRebuild';
+import { prepareReplacement, replaceable, rebuildImage, reviewDrafts, type ImageDraft } from '../utils/imageRebuild';
 
 const props = defineProps<{
   image: OfflineImage;
   drafts: readonly ImageDraft[];
   reopen: (file: File) => Promise<LocalImage>;
 }>();
-const emit = defineEmits<{ download: [name: string, bytes: Uint8Array]; discard: [offset: number] }>();
+const emit = defineEmits<{ download: [name: string, bytes: Uint8Array]; discard: [offset: number]; replace: [draft: ImageDraft] }>();
 const { t } = useI18n();
 const formats = { fatfs: 'FATFS', spiffs: 'SPIFFS', littlefs: 'LittleFS' };
 const selected = ref<number[]>([]);
@@ -76,6 +86,32 @@ const status = ref<'failed' | 'verified' | null>(null);
 const review = computed(() => reviewDrafts(props.image, props.drafts));
 const chosen = computed(() => review.value.rows.filter(row => !row.issue && selected.value.includes(row.draft.offset)));
 const total = computed(() => chosen.value.reduce((sum, row) => sum + row.changedSectors, 0));
+
+const reading = ref(false);
+const picker = ref(0);
+const error = ref(false);
+const target = ref<number>();
+const choices = computed(() => props.image.table.entries.filter(p => replaceable(p) &&
+  !props.drafts.some(d => d.offset === p.offset)).map(p => ({
+    title: [p.label, p.type === 0 ? t('binaryUx.application') : p.detectedFilesystem, hex(p.offset), formatBytes(p.size)].join(' · '),
+    value: p.offset,
+  })));
+let disposed = false;
+onUnmounted(() => { disposed = true; });
+async function replace(input: File | File[] | null) {
+  const file = Array.isArray(input) ? input[0] : input;
+  if (!file || reading.value || busy.value || target.value == null) return;
+  reading.value = true;
+  error.value = false;
+  try {
+    const draft = await prepareReplacement(props.image, target.value, file);
+    if (!disposed) {
+      emit('replace', draft);
+      target.value = undefined;
+    }
+  } catch { error.value = true; }
+  finally { reading.value = false; picker.value++; }
+}
 
 let controller: AbortController | undefined;
 onUnmounted(() => controller?.abort());
@@ -110,6 +146,7 @@ async function download() {
 
 <style scoped>
 .image-rebuild { container-type: inline-size; overflow-wrap: anywhere; }
+.replacements { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); margin-block: 16px; }
 .draft, .footer { border-top: 1px solid rgba(var(--v-theme-on-surface), .15); }
 .draft { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 4px 12px; align-items: center; padding-block: 10px; }
 .draft :deep(.v-label) { opacity: 1; }
