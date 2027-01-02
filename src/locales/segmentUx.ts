@@ -1,5 +1,6 @@
 export const segmentUx = {
   en: {
+    extract: "Extract segment",
     method: "Loading",
     mapped: "Flash mapped",
     copied: "Copied to RAM",
@@ -20,6 +21,7 @@ export const segmentUx = {
     unknown: "No matching memory range for this target"
   },
   fr: {
+    extract: "Extraire le segment",
     method: "Chargement",
     mapped: "Flash mappée",
     copied: "Copié en RAM",
@@ -40,6 +42,7 @@ export const segmentUx = {
     unknown: "Aucune plage correspondante pour cette cible"
   },
   zh: {
+    extract: "提取段",
     method: "加载方式",
     mapped: "闪存映射",
     copied: "复制到 RAM",
@@ -60,6 +63,7 @@ export const segmentUx = {
     unknown: "此芯片没有匹配的内存区域"
   },
   tr: {
+    extract: "Segmenti çıkar",
     method: "Yükleme",
     mapped: "Flash eşlemeli",
     copied: "RAM’e kopyalanır",
@@ -80,6 +84,7 @@ export const segmentUx = {
     unknown: "Bu hedef için eşleşen aralık yok"
   },
   de: {
+    extract: "Segment extrahieren",
     method: "Ladeart",
     mapped: "Flash-Mapping",
     copied: "In RAM kopiert",
@@ -100,6 +105,7 @@ export const segmentUx = {
     unknown: "Kein passender Bereich für diesen Chip"
   },
   cs: {
+    extract: "Extrahovat segment",
     method: "Načítání",
     mapped: "Mapováno z flash",
     copied: "Kopírováno do RAM",
@@ -120,6 +126,7 @@ export const segmentUx = {
     unknown: "Žádný odpovídající rozsah pro tento čip"
   },
   es: {
+    extract: "Extraer segmento",
     method: "Carga",
     mapped: "Flash mapeada",
     copied: "Copia en RAM",
@@ -140,6 +147,7 @@ export const segmentUx = {
     unknown: "No hay un rango coincidente para este chip"
   },
   vi: {
+    extract: "Trích xuất phân đoạn",
     method: "Cách nạp",
     mapped: "Ánh xạ flash",
     copied: "Chép vào RAM",

@@ -68,6 +68,7 @@
             <th>{{ t('binaryUx.fileOffset') }}</th>
             <th>{{ t('binaryUx.address') }}</th>
             <th class="text-end">{{ t('partitions.table.size') }}</th>
+            <th class="text-end">{{ t('segmentUx.extract') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -92,6 +93,11 @@
                 prepend-icon="mdi-flag" class="ms-2" :title="hex(binary.entry)">{{ t('apps.details.entry') }}</v-chip>
             </td>
             <td class="text-end">{{ segment.length.toLocaleString(locale) }} B</td>
+            <td class="text-end">
+              <v-btn icon="mdi-download-outline" variant="text" size="small" color="primary"
+                :disabled="!segment.length" data-testid="segment-download" :title="t('segmentUx.extract')"
+                :aria-label="t('segmentUx.extract') + ' #' + i" @click="emit('extract', i, segment.region)" />
+            </td>
           </tr>
         </tbody>
       </v-table>
@@ -106,7 +112,7 @@ import type { EspBinary } from '../utils/espBinary';
 import { containsEntry, loadMethod, memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
 import { hex } from '../utils/firmware';
 
-const emit = defineEmits<{ hex: [offset: number] }>();
+const emit = defineEmits<{ hex: [offset: number]; extract: [index: number, region: Region] }>();
 const props = defineProps<{ binary: EspBinary; size: number }>();
 const { t, locale } = useI18n();
 const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segmentRegion(props.binary.id, s),

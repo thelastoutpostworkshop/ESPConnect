@@ -165,7 +165,7 @@
               <ImageCompatibility v-if="offline?.kind === 'executable' && serialSupported" class="my-3"
                 :image="offline" :enabled="!busy && !checkingImage" :can-prepare="!protectedMode" :check="checkBoard"
                 @busy="checkingImage = $event" @prepare="reviewOnBoard" />
-              <BinaryDetails v-if="offline?.kind === 'executable'" @hex="jumpImage" :binary="offline.binary" :size="offline.flashBytes" />
+              <BinaryDetails v-if="offline?.kind === 'executable'" @hex="jumpImage" @extract="extractSegment" :binary="offline.binary" :size="offline.flashBytes" />
               <v-card v-else-if="offline?.kind === 'filesystem'" variant="outlined" :title="t('imageUx.info')">
                 <v-card-text>
                   {{ t('binaryUx.volume') }} · {{ offline.entry.label }} · {{ formatBytes(offline.flashBytes) }}
@@ -4394,6 +4394,15 @@ const imageRegions = computed(() => {
   }));
   return [];
 });
+
+function extractSegment(index: number, region: string) {
+  const image = offline.value;
+  if (image?.kind !== 'executable') return;
+  const s = image.binary.segments[index];
+  if (!s?.length || s.offset + s.length > image.bytes.length) return;
+  const name = 'segment-' + index + '-' + region + '-0x' + s.offset.toString(16).toUpperCase() + '.bin';
+  saveBinaryFile(name, image.bytes.slice(s.offset, s.offset + s.length));
+}
 
 function jumpImage(offset: number) {
   hexOffset.value = offset;
