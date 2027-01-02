@@ -19,6 +19,7 @@
         <v-alert v-if="!data.report.sha256 || data.report.partitions.some(p => p.sha256 === null)"
           type="warning" variant="tonal" density="compact" class="mb-3">{{ t('exportUx.unavailable') }}</v-alert>
         <div class="actions">
+          <slot />
           <v-btn variant="tonal" color="primary" prepend-icon="mdi-file-document-outline" data-testid="image-report-text"
             @click="saveText('inspection.txt', textReport(data.report, t))">{{ t('exportUx.text') }}</v-btn>
           <v-btn variant="tonal" color="primary" prepend-icon="mdi-code-json" data-testid="image-report-json"

@@ -225,7 +225,10 @@
             </v-window-item>
             <v-window-item value="exports">
               <ImageExports v-if="activeTab === 'exports' && offline && offline.kind !== 'bundle'" :image="offline"
-                @download="saveBinaryFile" />
+                @download="saveBinaryFile">
+                <ImageSharing v-if="offline.kind === 'backup' && !offline.partial" :image="offline"
+                  :disabled="filesystemDirty || inspectionBusy" :open-image="openLocalFile" @download="saveBinaryFile" />
+              </ImageExports>
             </v-window-item>
             <v-window-item value="health">
               <ImageHealth v-if="offline?.kind === 'backup' && activeTab === 'health'" :image="offline" />
@@ -908,6 +911,7 @@ import type { ImageChange } from './utils/filesystemChanges';
 import ImageBuilder from './components/ImageBuilder.vue';
 import ImageCompatibility from './components/ImageCompatibility.vue';
 import { imageCompatibility, type ExecutableImage } from './utils/imageCompatibility';
+import ImageSharing from './components/ImageSharing.vue';
 import ImageExports from './components/ImageExports.vue';
 import ImageHealth from './components/ImageHealth.vue';
 import OfflineTools from './components/OfflineTools.vue';

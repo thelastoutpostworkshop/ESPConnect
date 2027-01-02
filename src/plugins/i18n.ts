@@ -16,6 +16,7 @@ import { replacementUx } from '../locales/replacementUx';
 import { transferUx } from '../locales/transferUx';
 import { recoveryScanUx } from '../locales/recoveryScanUx';
 import { diffUx } from '../locales/diffUx';
+import { sharingUx } from '../locales/sharingUx';
 import { homeUx } from '../locales/homeUx';
 import { imageLab } from '../locales/imageLab';
 import { hexUx } from '../locales/hexUx';
@@ -99,6 +100,7 @@ export const i18n = createI18n({
       transferUx: transferUx.en,
       recoveryScanUx: recoveryScanUx.en,
       diffUx: diffUx.en,
+      sharingUx: sharingUx.en,
       homeUx: homeUx.en,
       imageLab: imageLab.en,
       hexUx: hexUx.en,
@@ -134,6 +136,7 @@ export const i18n = createI18n({
       transferUx: transferUx.fr,
       recoveryScanUx: recoveryScanUx.fr,
       diffUx: diffUx.fr,
+      sharingUx: sharingUx.fr,
       homeUx: homeUx.fr,
       imageLab: imageLab.fr,
       hexUx: hexUx.fr,
@@ -169,6 +172,7 @@ export const i18n = createI18n({
       transferUx: transferUx.zh,
       recoveryScanUx: recoveryScanUx.zh,
       diffUx: diffUx.zh,
+      sharingUx: sharingUx.zh,
       homeUx: homeUx.zh,
       imageLab: imageLab.zh,
       hexUx: hexUx.zh,
@@ -204,6 +208,7 @@ export const i18n = createI18n({
       transferUx: transferUx.tr,
       recoveryScanUx: recoveryScanUx.tr,
       diffUx: diffUx.tr,
+      sharingUx: sharingUx.tr,
       homeUx: homeUx.tr,
       imageLab: imageLab.tr,
       hexUx: hexUx.tr,
@@ -239,6 +244,7 @@ export const i18n = createI18n({
       transferUx: transferUx.de,
       recoveryScanUx: recoveryScanUx.de,
       diffUx: diffUx.de,
+      sharingUx: sharingUx.de,
       homeUx: homeUx.de,
       imageLab: imageLab.de,
       hexUx: hexUx.de,
@@ -274,6 +280,7 @@ export const i18n = createI18n({
       transferUx: transferUx.cs,
       recoveryScanUx: recoveryScanUx.cs,
       diffUx: diffUx.cs,
+      sharingUx: sharingUx.cs,
       homeUx: homeUx.cs,
       imageLab: imageLab.cs,
       hexUx: hexUx.cs,
@@ -309,6 +316,7 @@ export const i18n = createI18n({
       transferUx: transferUx.es,
       recoveryScanUx: recoveryScanUx.es,
       diffUx: diffUx.es,
+      sharingUx: sharingUx.es,
       homeUx: homeUx.es,
       imageLab: imageLab.es,
       hexUx: hexUx.es,
@@ -344,6 +352,7 @@ export const i18n = createI18n({
       transferUx: transferUx.vi,
       recoveryScanUx: recoveryScanUx.vi,
       diffUx: diffUx.vi,
+      sharingUx: sharingUx.vi,
       homeUx: homeUx.vi,
       imageLab: imageLab.vi,
       hexUx: hexUx.vi,

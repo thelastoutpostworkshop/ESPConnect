@@ -61,6 +61,8 @@ Use the change map in **Compare images** to explore local file pairs. Navigate d
 
 **Export image data** summarizes original bytes in text or JSON and includes SHA-256 when available. Reports omit filenames, partition labels, free-form descriptor text and NVS values. The partition CSV includes labels. The ZIP contains complete partitions and a manifest, excluding the bootloader, table and gaps. Standalone app exports stop after the checksum or appended digest, before later signatures or padding. Keep all raw binary exports private.
 
+For a complete backup, **Export image data → Prepare a copy for sharing** offers a separate file with selected data partitions filled with 0xFF. Review the retained regions. Even a verified copy may still contain private data and may need initialization or fail to boot. Use a report when binary data is unnecessary.
+
 #### Connection controls and diagnostics
 
 Choose the UART baud rate in the toolbar. **Connect** tries automatic reset first. ESPConnect offers BOOT/RESET instructions only if the initial UART synchronization attempts fail. Native USB uses its own reset sequence.
