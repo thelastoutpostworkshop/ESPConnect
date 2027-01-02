@@ -43,8 +43,8 @@
       </v-sheet>
       <h3 class="mt-5 mb-1 text-subtitle-1 font-weight-bold">{{ t('apps.details.segments') }} · {{ binary.count }}</h3>
       <div class="segment-map" aria-hidden="true">
-        <span v-for="(segment, i) in binary.segments" :key="segment.offset"
-          :style="{ flexGrow: segment.length, background: segmentColor(i) }" />
+        <span v-for="segment in rows" :key="segment.offset"
+          :style="{ flexGrow: segment.length, background: colors[segment.region] }" />
       </div>
       <v-table density="compact" class="binary-segments">
         <thead>
@@ -58,11 +58,11 @@
         </thead>
         <tbody>
           <tr v-for="(segment, i) in rows" :key="segment.offset">
-            <td><span class="dot" :style="{ background: segmentColor(i) }" />{{ i }}</td>
+            <td><span class="dot" :style="{ background: colors[segment.region] }" />{{ i }}</td>
             <td>
               <v-tooltip :text="t('segmentUx.' + segment.region)" location="top">
                 <template #activator="{ props: tip }">
-                  <v-chip v-bind="tip" tabindex="0" size="small" variant="tonal" data-testid="segment-type">
+                  <v-chip v-bind="tip" tabindex="0" :color="colors[segment.region]" size="small" variant="tonal" data-testid="segment-type">
                     {{ regionName(segment.region) }}
                   </v-chip>
                 </template>
@@ -92,7 +92,11 @@ const { t, locale } = useI18n();
 const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segmentRegion(props.binary.id, s) })));
 const regionName = (r: Region) => r === 'unknown' ? t('apps.unknown') : r === 'padding' ? t('segmentUx.padding') : r.replace('_', ' ');
 const byteHex = (value: number) => '0x' + value.toString(16).toUpperCase().padStart(2, '0');
-const segmentColor = (i: number) => 'hsl(' + (208 + i * 137) % 360 + ' 70% 55%)';
+const colors: Record<Region, string> = {
+  DROM: '#268bd2', DRAM: '#d08025', IRAM: '#209c71', IROM: '#9161d8',
+  RTC_FAST: '#129dac', RTC_SLOW: '#b69a20', LP_RAM: '#b75791', PSRAM: '#a47a58',
+  SRAM: '#1b968b', FLASH: '#6776db', unknown: '#808890', padding: '#989ca3',
+};
 const revision = (value: number) => 'v' + Math.floor(value / 100) + '.' + value % 100;
 const statusColor = computed(() => ({ valid: 'success', invalid: 'error', unchecked: 'warning' })[props.binary.integrity]);
 const digestStatus = computed(() => {
