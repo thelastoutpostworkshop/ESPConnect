@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { loadMethod, memoryTotals, segmentRegion } from '../utils/segmentMemory';
+import { containsEntry, loadMethod, memoryTotals, segmentRegion } from '../utils/segmentMemory';
 
 const at = (address: number, length = 4, offset = 32) => ({ address, offset, length });
 const s3 = [at(0x3c150020, 692708), at(0x3fc95600, 19516), at(0x40374000, 8648),
@@ -30,4 +30,9 @@ it('does not assume unknown ranges are copied', () => {
   expect(loadMethod('DROM')).toBe('segmentUx.mapped');
   expect(loadMethod('IRAM')).toBe('segmentUx.copied');
   expect(loadMethod('unknown')).toBe('apps.unknown');
+});
+
+it('matches an entry exactly on the second segment boundary and ignores padding', () => {
+  expect(s3.filter(s => containsEntry(s, 0x403761c8))).toEqual([s3[4]]);
+  expect(containsEntry(at(0), 0)).toBe(false);
 });

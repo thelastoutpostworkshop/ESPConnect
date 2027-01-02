@@ -72,3 +72,7 @@ export function loadMethod(region: Region) {
     default: return 'segmentUx.copied';
   }
 }
+
+export function containsEntry(s: Segment, entry: number) {
+  return s.address !== 0 && entry >= s.address && entry < s.address + s.length;
+}

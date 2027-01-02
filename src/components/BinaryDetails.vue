@@ -64,7 +64,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(segment, i) in rows" :key="segment.offset">
+          <tr v-for="(segment, i) in rows" :key="segment.offset" :class="{ 'entry-row': segment.entry }">
             <td><span class="dot" :style="{ background: colors[segment.region] }" />{{ i }}</td>
             <td>
               <v-tooltip :text="t('segmentUx.' + segment.region)" location="top">
@@ -78,7 +78,11 @@
             <td data-testid="segment-load">{{ t(loadMethod(segment.region)) }}</td>
             <td><v-btn size="small" variant="text" color="primary" data-testid="segment-jump" :title="t('hexUx.title')"
               @click="emit('hex', segment.offset)"><code>{{ hex(segment.offset) }}</code></v-btn></td>
-            <td><code>{{ hex(segment.address) }}</code></td>
+            <td>
+              <code>{{ hex(segment.address) }}</code>
+              <v-chip v-if="segment.entry" data-testid="segment-entry" color="primary" size="x-small"
+                prepend-icon="mdi-flag" class="ms-2" :title="hex(binary.entry)">{{ t('apps.details.entry') }}</v-chip>
+            </td>
             <td class="text-end">{{ segment.length.toLocaleString(locale) }} B</td>
           </tr>
         </tbody>
@@ -91,13 +95,14 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { EspBinary } from '../utils/espBinary';
-import { loadMethod, memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
+import { containsEntry, loadMethod, memoryTotals, segmentRegion, type Region } from '../utils/segmentMemory';
 import { hex } from '../utils/firmware';
 
 const emit = defineEmits<{ hex: [offset: number] }>();
 const props = defineProps<{ binary: EspBinary; size: number }>();
 const { t, locale } = useI18n();
-const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segmentRegion(props.binary.id, s) })));
+const rows = computed(() => props.binary.segments.map(s => ({ ...s, region: segmentRegion(props.binary.id, s),
+  entry: containsEntry(s, props.binary.entry) })));
 const totals = computed(() => memoryTotals(rows.value));
 const regionName = (r: Region) => r === 'unknown' ? t('apps.unknown') : r === 'padding' ? t('segmentUx.padding') : r.replace('_', ' ');
 const byteHex = (value: number) => '0x' + value.toString(16).toUpperCase().padStart(2, '0');
@@ -147,6 +152,8 @@ const fields = computed(() => {
 }
 .binary-fields dd { margin: 0; }
 .digest { overflow-wrap: anywhere; user-select: all; }
+.entry-row { background: rgba(var(--v-theme-primary), .07); }
+.entry-row td:first-child { box-shadow: inset 3px 0 rgb(var(--v-theme-primary)); }
 .binary-segments { font-variant-numeric: tabular-nums; }
 .binary-segments :deep(td) { white-space: nowrap; }
 @media (max-width: 960px) {
