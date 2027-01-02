@@ -87,7 +87,7 @@
             <td>
               <v-tooltip :text="t('segmentUx.' + segment.region)" location="top">
                 <template #activator="{ props: tip }">
-                  <v-chip v-bind="tip" tabindex="0" :color="colors[segment.region]" size="small" variant="tonal" data-testid="segment-type">
+                  <v-chip v-bind="tip" tabindex="0" class="region-badge" :style="{ '--accent': colors[segment.region] }" size="small" variant="tonal" data-testid="segment-type">
                     {{ regionName(segment.region) }}
                   </v-chip>
                 </template>
@@ -171,7 +171,8 @@ const fields = computed(() => {
 
 <style scoped>
 .segment-map { display: flex; gap: 2px; height: 26px; border-radius: 5px; overflow: hidden; margin-block: 12px; }
-.segment-map button { min-width: 10px; flex-basis: 0; cursor: pointer; }
+.region-badge { color: color-mix(in srgb, var(--accent) 58%, rgb(var(--v-theme-on-surface))); font-weight: 600; }
+.segment-map button { appearance: none; padding: 0; border: 0; min-width: 10px; flex-basis: 0; cursor: pointer; }
 .segment-map button:is(.highlighted, :focus-visible) { outline: 2px solid currentColor; outline-offset: -2px; }
 .binary-segments tr.highlighted { background-color: rgba(var(--v-theme-primary), .13); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 6px; }

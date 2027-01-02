@@ -156,6 +156,8 @@
                 :open-image="openLocalFile" @download="saveBinaryFile" />
               <ImageTransfer v-if="offline.kind === 'backup' || offline.kind === 'filesystem'" :image="offline"
                 :disabled="filesystemDirty || inspectionBusy" :open-image="openLocalFile" @download="saveBinaryFile" />
+              <ImageContents v-if="activeTab !== 'info' && offline.kind !== 'bundle'" compact
+                :image="offline" :open-image="openLocalFile" @hex="jumpImage" @download="saveBinaryFile" />
               <ImageRecovery v-if="(offline.kind === 'backup' && offline.partial) ||
                 (offline.kind === 'executable' && offline.binary.imageBytes < offline.bytes.length)"
                 :bytes="offline.bytes" :open-image="openLocalFile" @download="saveBinaryFile" />
@@ -207,6 +209,8 @@
                 <OfflineTools v-if="espstubTrial" @build="visitSection('builder')" :busy="busy" :open-backup="openLocalFile" :load-image="loadImage" @download="saveBinaryFile" />
                 <ConnectionHelp />
               </DeviceInfoTab>
+              <ImageContents v-if="offline && offline.kind !== 'bundle'" :image="offline"
+                :open-image="openLocalFile" @hex="jumpImage" @download="saveBinaryFile" />
               <v-btn v-if="offline?.kind === 'bundle'" class="my-3" prepend-icon="mdi-layers-outline" variant="tonal"
                 color="primary" data-testid="build-components" @click="visitSection('builder')">{{ t('builderUx.title') }}</v-btn>
             </v-window-item>
@@ -901,6 +905,7 @@ import { useI18n } from 'vue-i18n';
 import { useDisplay, useTheme } from 'vuetify';
 import { unpackImages } from './utils/imageBundle';
 import ImageTransfer from './components/ImageTransfer.vue';
+import ImageContents from './components/ImageContents.vue';
 import ImageRecovery from './components/ImageRecovery.vue';
 import ImageOverview from './components/ImageOverview.vue';
 import ImageInventory from './components/ImageInventory.vue';
