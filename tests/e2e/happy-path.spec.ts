@@ -86,6 +86,17 @@ test('Disconnect happy path', async ({ page }) => {
   await expect(page.getByTestId('device-summary')).toHaveCount(0);
 });
 
+test('Unplugging an idle board returns to the welcome screen without a warning', async ({ page }) => {
+  await connectHappyPath(page);
+  await page.evaluate(() => navigator.serial.dispatchEvent(new Event('disconnect')));
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+  await expect(page.getByTestId('connection-recovery')).toHaveCount(0);
+  await page.getByText('Session Log', { exact: true }).click();
+  await expect(page.locator('.log-output')).toContainText('Serial port disconnected.');
+  await expect(page.locator('.log-output')).not.toContainText(/\[ESPConnect-Warn\].*disconnect/i);
+});
+
 test('Navigation unlock', async ({ page }) => {
   await connectHappyPath(page);
 

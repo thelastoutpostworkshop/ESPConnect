@@ -1044,6 +1044,7 @@ for (const transport of ['usb', 'uart'] as const) {
     else await page.evaluate(() => window.trial.unplug());
     await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
     await expect(page.getByTestId('device-summary')).toHaveCount(0);
+    await expect(page.getByTestId('connection-recovery')).toHaveCount(0);
     expect(await page.evaluate(() => window.trial.closes)).toBe(1);
     await expect(baud.locator('.v-field')).not.toHaveClass(/v-field--disabled/);
     await expect(baud).not.toContainText('UART baud rate');
@@ -2543,6 +2544,7 @@ for (const action of ['unplug', 'disconnect'] as const) {
     if (action === 'unplug') await page.evaluate(() => window.trial.unplug());
     else await page.getByTestId('disconnect-btn').click();
     await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
+    await expect(page.getByTestId('connection-recovery')).toHaveCount(0);
     await page.getByTestId('connect-btn').click();
     await expect(page.getByTestId('device-summary')).toContainText('ESP32-S3');
     await nav('Serial Monitor').click();
@@ -3531,6 +3533,7 @@ test('Flash programming never repeats an erase if the device disappears before t
   await confirmMutation(page, backup.getByRole('button', { name: 'Erase Entire Flash' }), 'Erase Flash');
   await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
   await expect(page.getByText(/Flash operation failed/)).toBeVisible();
+  await expect(page.getByTestId('connection-recovery')).toContainText('USB disconnected.');
   const { mutations, opens, closes } = await page.evaluate(() => window.trial);
   expect(mutations).toEqual([[0xe5, 0]]);
   expect([opens, closes]).toEqual([2, 2]);
@@ -5416,6 +5419,7 @@ test('discards a late response after unplugging during discovery', async ({ page
   await expect(page.getByTestId('connect-btn')).toBeEnabled();
   await expect(page.getByTestId('connection-status')).toContainText('Disconnected');
   await expect(page.getByTestId('device-summary')).toHaveCount(0);
+  await expect(page.getByTestId('connection-recovery')).toContainText('USB disconnected.');
   expect(await page.evaluate(() => window.trial.commands.at(-1))).toBe(0xe9);
 });
 
@@ -5648,3 +5652,64 @@ test('Board comparison reads matching content only on request', async ({ page })
   expect(await activity()).toEqual([2, 0]);
   expect(forbidden).toEqual([]);
 });
+
+test('idle USB unplugs stay quiet and only interrupted reads count towards repeated disconnects', async ({ page }) => {
+  const forbidden = await connect(page, 'apps-unplug');
+  const connectButton = page.getByTestId('connect-btn');
+  const recovery = page.getByTestId('connection-recovery');
+  const status = page.getByTestId('connection-status');
+  for (let i = 0; i < 2; i++) {
+    await expect(status).toContainText('ESP32-S3');
+    await page.evaluate(() => window.trial.unplug());
+    await expect(status).toContainText('Disconnected');
+    await expect(page.getByTestId('device-summary')).toHaveCount(0);
+    await expect(connectButton).toBeEnabled();
+    await expect(recovery).toHaveCount(0);
+    await expect(page.getByTestId('toast-container')).not.toBeVisible();
+    await connectButton.click();
+  }
+  await openApps(page);
+  await expect(recovery).toContainText('USB disconnected.');
+  await recovery.getByRole('button', { name: 'Retry connection' }).click();
+  await expect(status).toContainText('ESP32-S3');
+  await openApps(page);
+  await expect(recovery).toContainText('Repeated USB disconnects.');
+  expect(forbidden).toEqual([]);
+});
+
+test('unplug with unsaved files explains the discarded edits without cable troubleshooting', async ({ page }) => {
+  await connect(page, 'lfs-usb');
+  const { panel, table } = await openFilesystem(page, 'LittleFS');
+  await expect(table).toContainText('hello.txt');
+  await panel.locator('.upload-picker input').setInputFiles({
+    name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('local'),
+  });
+  await expect(panel).toContainText('Unsaved changes');
+  await page.evaluate(() => window.trial.unplug());
+  await expect(page.getByTestId('connect-btn')).toBeEnabled();
+  await expect(page.getByTestId('connection-recovery')).toHaveCount(0);
+  await expect(page.getByTestId('toast-container')).toContainText('Unsaved filesystem changes were discarded.');
+  expect(await page.evaluate(() => window.trial.mutations)).toEqual([]);
+});
+
+for (const end of ['stop', 'timeout'] as const) {
+  test('Serial Monitor shows USB recovery only for a failed reconnect on ' + end, async ({ page }) => {
+    const { action, output, start, status, stop } = await openMonitor(page, 'monitor-usb');
+    await page.getByRole('checkbox', { name: 'Reconnect to this USB port after reset' }).check();
+    await start.click();
+    await expect(output).toContainText('Boot 1');
+    await action('Reset').click();
+    await expect(output).toContainText('Boot 2');
+    await page.evaluate(() => window.trial.unplug());
+    await expect(status).toHaveText('Waiting for USB');
+    if (end === 'stop') await stop.click();
+    await expect(page.getByTestId('connect-btn')).toBeEnabled({ timeout: 12000 });
+    if (end === 'stop') {
+      await expect(page.getByTestId('connection-recovery')).toHaveCount(0);
+      await expect(page.getByTestId('toast-container')).not.toBeVisible();
+    } else {
+      await expect(page.getByTestId('connection-recovery')).toContainText('USB disconnected.');
+      await expect(page.getByTestId('toast-container')).toContainText('Could not reopen the selected port.');
+    }
+  });
+}

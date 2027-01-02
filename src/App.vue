@@ -4519,7 +4519,12 @@ const drawerOpen = ref(false);
 watch(compactNav, () => { drawerOpen.value = false; });
 const connectionIssue = ref<'interrupted' | 'repeated' | 'failed' | null>(null);
 let lastDrop = 0;
-function noteUsbDrop() {
+function noteUsbDisconnect(interrupted: boolean) {
+  if (!interrupted) {
+    connectionIssue.value = null;
+    lastDrop = 0;
+    return;
+  }
   const now = Date.now();
   connectionIssue.value = now - lastDrop < 60000 ? 'repeated' : 'interrupted';
   lastDrop = now;
@@ -4684,7 +4689,8 @@ function discardImageDraft(offset: number) {
   updateImageDraft(offset);
 }
 
-const filesystemDirty = computed(() => espstubTrial && (imageDrafts.value.length > 0 || spiffsState.dirty || littlefsState.dirty || fatfsState.dirty));
+const hasFilesystemEdits = computed(() => spiffsState.dirty || littlefsState.dirty || fatfsState.dirty);
+const filesystemDirty = computed(() => espstubTrial && (imageDrafts.value.length > 0 || hasFilesystemEdits.value));
 const creatingFilesystem = ref(false);
 const filesystemSaving = computed(() => espstubTrial && (creatingFilesystem.value || spiffsState.saving || littlefsState.saving || fatfsState.saving));
 const filesystemActions = {
@@ -5132,10 +5138,13 @@ const partitionTargets = computed(() => {
   }
   return targets;
 });
-const rowActionBlocked = computed(() => !connected.value || busy.value || inspectionBusy.value ||
-  maintenanceNavigationLocked.value || maintenanceBusy.value || baudChangeBusy.value ||
-  flashInProgress.value || appMetadataLoading.value || filesystemLoading.value || filesystemSaving.value || nvsState.loading ||
+// A live monitor holds the maintenance lock even when it is only listening.
+const deviceOperationInProgress = computed(() => busy.value || baudChangeBusy.value || flashInProgress.value ||
+  maintenanceReturnInProgress.value || (maintenanceBusy.value && !monitorActive.value) ||
+  monitorStarting.value || monitorCommandBusy.value || monitorReconnecting.value ||
+  appMetadataLoading.value || nvsState.loading || filesystemLoading.value || filesystemSaving.value ||
   spiffsState.busy || littlefsState.busy || fatfsState.busy);
+const rowActionBlocked = computed(() => !connected.value || monitorActive.value || deviceOperationInProgress.value);
 
 const filesystemPanels = {
   spiffs: useTemplateRef('spiffsPanel'),
@@ -6850,7 +6859,7 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
   }
   // The in-flight inspection owns both stream locks and its final reset.
   if (pendingInspection) {
-    noteUsbDrop();
+    noteUsbDisconnect(true);
     pendingInspection.abort();
     return;
   }
@@ -6858,11 +6867,16 @@ async function onSerialDisconnectEvent(event: SerialDisconnectEvent) {
     return;
   }
   if (monitorUsbReset?.disconnected(eventPort)) return;
+  const interrupted = deviceOperationInProgress.value;
+  noteUsbDisconnect(interrupted);
+  if (interrupted) {
+    appendLog('USB disconnected during a device operation.', '[ESPConnect-Warn]');
+  }
   if (espstubTrial && (flashInProgress.value || filesystemSaving.value)) {
     showToast(t('flashFirmware.programming.failed'), { color: 'error', timeout: 10000 });
+  } else if (hasFilesystemEdits.value) {
+    showToast(t('boardUx.editsDiscarded'), { color: 'warning', timeout: 10000 });
   }
-  noteUsbDrop();
-  appendLog('Serial device disconnected from USB. Cleaning up connection.', '[ESPConnect-Warn]');
   if (busy.value) {
     await disconnectTransport();
     busy.value = false;
@@ -6953,7 +6967,7 @@ function beginTrialMonitor(record: boolean) {
     maintenanceBusy.value = false;
     if (inspectionReader.value !== reader) return;
     if (lostPort && exit !== 'closeFailed') {
-      noteUsbDrop();
+      noteUsbDisconnect(exit !== 'stopped');
       await disconnect();
       if (exit !== 'stopped') showToast(t('serialUx.expired'), { color: 'warning' });
       return;
