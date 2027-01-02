@@ -42,6 +42,10 @@
               {{ t('compareUx.outside', { count: result.outside.toLocaleString(locale) }) }}
             </span>
           </v-alert>
+          <template v-if="pair">
+            <ImageDiff :images="pair" />
+            <ImageDiffText ref="textViewer" :images="pair" />
+          </template>
           <v-table density="compact" class="fields">
             <thead>
               <tr>
@@ -74,7 +78,13 @@
               <span v-if="row.files && !row.files.length">{{ t('labUx.sameFiles') }}</span>
               <v-virtual-scroll v-if="row.files?.length || row.keys?.length" :items="row.files ?? row.keys ?? []" :max-height="200">
                 <template #default="{ item }">
-                  <div class="text-break">{{ t('labUx.' + item.change) }} · <bdi>{{ item.path }}</bdi></div>
+                  <div class="d-flex align-center flex-wrap ga-2">
+                    <span class="text-break">{{ t('labUx.' + item.change) }} · <bdi>{{ item.path }}</bdi></span>
+                    <v-btn v-if="pair && row.files && item.change === 'modified'" size="small" variant="text"
+                      color="primary" data-testid="diff-text" @click="textViewer?.show(row.offset, item.path)">
+                      {{ t('diffUx.text') }}
+                    </v-btn>
+                  </div>
                 </template>
               </v-virtual-scroll>
             </div>
@@ -95,7 +105,10 @@
   </v-dialog>
 </template>
 <script setup lang="ts">
-import { ref, shallowRef, watch, onBeforeUnmount } from 'vue';
+import { ref, shallowRef, watch, onBeforeUnmount, useTemplateRef } from 'vue';
+import ImageDiff from './ImageDiff.vue';
+import ImageDiffText from './ImageDiffText.vue';
+import type { ImagePair } from '../utils/imageDiff';
 import { useI18n } from 'vue-i18n';
 import type { LocalImage } from '../services/deviceBackend';
 import { compareBoard, compareImages, compareInstalled, comparisonReport, type BoardLayout, type ImageComparison } from '../utils/backupDiff';
@@ -115,11 +128,25 @@ const progress = ref(0);
 const error = ref('');
 const files = ref<(File | undefined)[]>([]);
 const result = shallowRef<ImageComparison>();
+const pair = shallowRef<ImagePair>();
+const textViewer = useTemplateRef('textViewer');
 let controller: AbortController | undefined;
+let retained: LocalImage[] = [];
+
+function release(images: LocalImage[]) {
+  return Promise.allSettled(images.map(image => 'reader' in image ? image.reader.close() : undefined));
+}
+
+function resetResult() {
+  result.value = undefined;
+  pair.value = undefined;
+  void release(retained);
+  retained = [];
+}
 
 function select(index: number, input: File | File[] | null) {
   files.value[index] = Array.isArray(input) ? input[0] : input ?? undefined;
-  result.value = undefined;
+  resetResult();
   error.value = '';
 }
 
@@ -127,7 +154,7 @@ function clear() {
   controller?.abort();
   busy.value = undefined;
   error.value = '';
-  result.value = undefined;
+  resetResult();
   files.value = [];
 }
 watch(open, value => { if (!value) clear(); });
@@ -148,7 +175,7 @@ async function compare(mode: Mode) {
   busy.value = mode;
   progress.value = 0;
   error.value = '';
-  result.value = undefined;
+  resetResult();
   const owned: LocalImage[] = [];
   const load = async (file: File) => {
     const image = await openImage(file);
@@ -158,11 +185,22 @@ async function compare(mode: Mode) {
   };
   try {
     const first = initial ?? await load(a!);
-    const diff = !board ? await compareImages(first, await load(b!), signal)
-      : mode === 'read' ? await compareInstalled(first, board, signal, value => {
-          if (!signal.aborted) progress.value = value;
-        })
-        : compareBoard(first, board);
+    if (!board) {
+      const second = await load(b!);
+      const diff = await compareImages(first, second, signal);
+      signal.throwIfAborted();
+      result.value = diff;
+      // Keep local readers for on-demand text comparisons only while the
+      // result is visible. The caller retains ownership of the initial image.
+      if (first.kind !== 'nvs') {
+        pair.value = [first, second];
+        retained = owned.splice(0);
+      }
+      return;
+    }
+    const diff = mode === 'read' ? await compareInstalled(first, board, signal, value => {
+      if (!signal.aborted) progress.value = value;
+    }) : compareBoard(first, board);
     if (!signal.aborted) result.value = diff;
   } catch (cause) {
     if (!signal.aborted) {
@@ -171,7 +209,7 @@ async function compare(mode: Mode) {
         : reason === 'noMatches' ? 'compareUx.noMatches' : mode === 'read' ? 'compareUx.readError' : 'compareUx.invalid';
     }
   } finally {
-    await Promise.allSettled(owned.map(image => 'reader' in image ? image.reader.close() : undefined));
+    await release(owned);
     if (!signal.aborted) busy.value = undefined;
   }
 }
